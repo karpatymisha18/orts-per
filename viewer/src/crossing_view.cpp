@@ -5,11 +5,15 @@
 #include <cmath>
 #include <cstdio>
 #include <iostream>
+#include <set>
 
 #include <glm/geometric.hpp>
 
 #include <openrts/assets/model_loader.hpp>
 #include <openrts/formats/sound.hpp>
+#include <openrts/simulation/dispatcher.hpp>
+#include <openrts/simulation/signals.hpp>
+#include <openrts/simulation/speed_limits.hpp>
 #include <openrts/simulation/track_traveller.hpp>
 
 namespace openrts::viewer {
@@ -46,7 +50,29 @@ namespace {
 
 CrossingView::CrossingView(std::shared_ptr<const core::Vfs> vfs, core::VirtualPath route, const simulation::TrackNetwork* network)
     : vfs_(std::move(vfs)), route_(std::move(route)), network_(network), bank_(vfs_) {
-    if (network_) crossings_sim_ = std::make_unique<simulation::CrossingSystem>(*network_);
+    if (!network_) return;
+    crossings_sim_ = std::make_unique<simulation::CrossingSystem>(*network_);
+
+    // Register every route crossing at load time, not only those currently
+    // inside the camera's streamed tile radius.
+    std::set<TileKey> crossing_tiles;
+    const auto& database = network_->database();
+    for (std::uint32_t node_index = 1; node_index < network_->node_count(); ++node_index) {
+        const auto* node = network_->node(node_index);
+        if (!node) continue;
+        for (const auto& placed : node->items) {
+            if (placed.item >= database.items.size() ||
+                database.items[placed.item].kind != formats::TrackItemKind::level_crossing) continue;
+            const auto point = network_->point(node_index, placed.offset);
+            if (point) crossing_tiles.emplace(point->tile_x, point->tile_z);
+        }
+    }
+    for (const auto& tile : crossing_tiles) {
+        const auto file = route_.resolve(std::string_view("WORLD")).value_or(route_).resolve(world_file_name(tile.first, tile.second));
+        if (!file) continue;
+        loading_.emplace(tile, std::async(std::launch::async,
+            [vfs = vfs_, path = *file] { return formats::load_world_tile(*vfs, path); }));
+    }
 }
 
 CrossingView::~CrossingView() {
@@ -107,7 +133,26 @@ void CrossingView::start_sound(Crossing& crossing) {
 
 void CrossingView::update(const float elapsed, const std::vector<renderer::StreamedInstance>& visible,
                           const std::vector<const simulation::Train*>& trains, const glm::vec3& listener, audio::VoiceSink* sink,
-                          const float gain, const simulation::SpeedLimits* limits) {
+                          const float gain, const simulation::SpeedLimits* limits, simulation::SignalSystem* signals, const simulation::Dispatcher* dispatcher) {
+    // Complete the background load of all world tiles containing track
+    // crossing items. Their automation is independent of camera visibility.
+    for (auto it = loading_.begin(); it != loading_.end();) {
+        if (it->second.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+            ++it;
+            continue;
+        }
+        const auto tile_key = it->first;
+        auto tile = it->second.get();
+        auto cached = tiles_.emplace(tile_key, std::move(tile)).first;
+        for (const auto& object : cached->second.objects) {
+            if (object.kind != formats::WorldObjectKind::level_crossing) continue;
+            const Key key{tile_key.first, tile_key.second, object.uid};
+            const auto [found, inserted] = crossings_.try_emplace(key, Crossing{.object = object});
+            if (inserted && crossings_sim_) crossings_sim_->add(object);
+        }
+        it = loading_.erase(it);
+    }
+
     for (auto& [_, crossing] : crossings_) crossing.seen = false;
     for (const auto& instance : visible) {
         if (instance.kind != formats::WorldObjectKind::level_crossing) continue;
@@ -122,8 +167,8 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
         found->second.seen = true;
         found->second.position = glm::vec3{instance.transform[3]};
     }
-    // A crossing out of view goes quiet, but its block section stays: the
-    // camera looking away must not open a crossing under a train.
+    // A crossing out of view goes quiet, but its simulation state stays:
+    // camera visibility must never release a crossing under a train.
     for (auto& [_, crossing] : crossings_) {
         if (crossing.seen) continue;
         if (crossing.sound && sink) crossing.sound->stop(*sink);
@@ -133,7 +178,7 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
 
     if (crossings_sim_) {
         crossings_sim_->set_speed_limits(limits);
-        crossings_sim_->update(trains, elapsed);
+        crossings_sim_->update(trains, elapsed, signals, dispatcher);
     }
     for (auto& [_, crossing] : crossings_) {
         const auto& object = crossing.object;
@@ -146,9 +191,8 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
         if (!now && was) crossing.triggers.push_back(4);
         crossing.closed = closed;
         crossing.warned = warned;
-
-        // A real barrier takes 7..9 s; the lights swing to and fro in 2 s
-        // while warned (0x420E7C, PROBABLE times).
+        // A real barrier takes about 7..9 s to move; the 10 s notice delay
+        // before closing is handled by CrossingSystem.
         const float gate_time = std::clamp(object.crossing_timing[2], 7.0f, 9.0f);
         const float target = closed ? 1.0f : 0.0f;
         const float step = elapsed / gate_time;
@@ -167,8 +211,9 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
             crossing.lights_rising = true;
         }
 
-        // The bell: crossing.sms at the crossing, trigger 3 closing, 4 opening.
-        if (!sink) continue;
+        // Sound is spatial and only played while the crossing is streamed;
+        // its simulation state and barrier animation above remain active off-screen.
+        if (!crossing.seen || !sink) continue;
         const float hearing = glm::distance(listener, crossing.position);
         if (hearing > 1500.0f) {
             if (crossing.sound) {

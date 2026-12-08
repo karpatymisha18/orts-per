@@ -1,13 +1,12 @@
-﻿/build/
-cmake-build-*/
-BACKUP-BEFORE-DTRE-*/
-.git/
-*.user
-*.suo
-.vs/
-
-# CMake generated files
-CMakeFiles/
-CMakeCache.txt
-cmake_install.cmake
-
+build/
+tools/mp-capture/*.bin
+tools/mp-capture/*.log
+__pycache__/
+imgui.ini
+debug_views/
+user_paths/
+viewer_state.ini
+openrts.log
+.git-rewrite/
+build-vr/
+scratch/

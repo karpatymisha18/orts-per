@@ -286,14 +286,9 @@ void RoadTraffic::move(Spawner& spawner, const float elapsed, const CrossingView
                 const float half = (std::max)(crossings->crossing_half_width(crossing.item), 5.0f);
                 const double entry = crossing.at - half;
                 const double exit = crossing.at + half;
-                // A car already on the crossing clears it: never stop on the
-                // rails because the barriers came down around it. The car
-                // occupies [along - length, along].
+                // A car already on the crossing clears it; do not stop it on the rails.
                 const double rear = car.along - car.length;
                 if (rear < exit && car.along > entry) continue;
-                // The stop line is 10 m before the crossing edge (the
-                // crossing signal's distance from the nearest rail). A car
-                // whose front is already past it is committed, too.
                 const double stop = entry - 10.0;
                 const float gap = static_cast<float>(stop - car.along);
                 if (gap <= 0.0f) continue;
@@ -332,7 +327,6 @@ void RoadTraffic::move(Spawner& spawner, const float elapsed, const CrossingView
                 car.speed = target;
             }
         }
-        // Standing still at a stop line, not creeping up to it.
         if (target <= 0.0f && car.speed < 0.3f) car.speed = 0.0f;
         car.along += static_cast<double>(car.speed) * elapsed;
         car.wheels = std::fmod(car.wheels + car.speed * elapsed * 10.0f, 20.0f);

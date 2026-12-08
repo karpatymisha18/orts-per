@@ -1,19 +1,13 @@
 #pragma once
 
-// Level crossings as block sections: a train entering the approach section
-// holds the crossing closed until its whole body has passed, as the real
-// approach/removal sections do. The approach length is the real notice
-// distance (docs/world-objects.md, "Level crossings"): the time a car needs
-// to clear the crossing, the apparatus' reaction and a reserve, at the
-// route's speed. The RTS per-frame time (distance / speed) is not used: a
-// stopped train must not open the crossing.
-//
-// The viewer renders the gates and lights from CrossingInfo; RoadTraffic
-// stops cars at the crossing's stop line from it. See docs/world-objects.md.
+// Simulation-owned state of level crossings. The view only animates barriers,
+// lights and bells from this state; camera visibility must not release a crossing.
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include <openrts/formats/route_world.hpp>
@@ -22,22 +16,17 @@
 namespace openrts::simulation {
 
 class SpeedLimits;
+class Dispatcher;
+class SignalSystem;
 class Train;
 
 struct CrossingSettings {
-    // The minimum notice time of a guarded crossing (АПС): 40 s, 50 s with
-    // the attendant's warning signalling. openRTS uses the guarded value.
     double min_notice = 40.0;
-    // t_notice = 0.72 * crossing length + this: 35 s for a crossing the
-    // barriers do not fully cover, 45 s for one they do.
     double notice_base = 45.0;
-    // A train leaving the approach section opens the crossing after the
-    // release relay's delay (8..16 s), not at once: a short loss of shunt
-    // must not open it under a train.
-    double release_delay = 8.0;
+    double close_delay = 10.0;   // user-configured delay before barriers start closing
+    double release_delay = 8.0;  // short release relay delay after the whole train clears
     double min_approach = 50.0;
     double max_approach = 3000.0;
-    // Without a route speed: 30 m/s (108 km/h).
     double fallback_speed = 30.0;
 };
 
@@ -48,29 +37,22 @@ struct CrossingInfo {
     CrossingState state = CrossingState::open;
     bool warned = false;
     bool closed = false;
-    bool occupied = false; // a train's body is on the crossing
-    double approach_length{}; // m, from the crossing back along the track
-    double half_width{};      // m, the crossing's half width over the road
+    bool occupied = false;
+    bool closing_pending = false;
+    double close_remaining{};
+    double approach_length{};
+    double half_width{};
 };
 
 class CrossingSystem {
 public:
     explicit CrossingSystem(const TrackNetwork& network, CrossingSettings settings = {});
-
-    // Adds or replaces a world LevelCr object. Its rail items are the TDB
-    // LevelCrItem ids; road items are what the cars see.
     void add(const formats::WorldObjectPlacement& crossing);
     void remove(std::uint32_t uid);
     void clear();
-
-    // The route's speed limits, for the approach length. May be null (the
-    // fallback speed is used); when it changes the lengths are recomputed.
     void set_speed_limits(const SpeedLimits* limits);
-
-    // One step after the trains moved: marks the approach and removal
-    // sections, latches the crossing closed, and releases it after the
-    // release delay once no train holds it.
-    void update(std::span<const Train* const> trains, double elapsed);
+    void update(std::span<const Train* const> trains, double elapsed, SignalSystem* signals = nullptr,
+                const Dispatcher* dispatcher = nullptr);
 
     [[nodiscard]] CrossingState state(std::uint32_t road_item) const;
     [[nodiscard]] bool warned(std::uint32_t road_item) const;
@@ -94,8 +76,13 @@ private:
         double crossing_length = 0.0;
         bool held = false;
         bool approach_now = false;
+        bool signal_zone_now = false;
+        bool route_reserved_now = false;
         bool occupied_now = false;
+        double close_elapsed = 0.0;
+        double closing_flash_remaining = 0.0;
         double release = 0.0;
+        std::vector<std::uint32_t> repeater_objects;
     };
 
     void recompute(Crossing& crossing);
@@ -104,11 +91,13 @@ private:
     const TrackNetwork& network_;
     CrossingSettings settings_;
     const SpeedLimits* limits_ = nullptr;
-    std::unordered_map<std::uint32_t, Place> item_place_; // TDB item -> node and offset
-    std::unordered_map<std::uint32_t, Crossing> crossings_; // by world object uid
+    std::unordered_map<std::uint32_t, Place> item_place_;
+    std::unordered_map<std::uint32_t, Crossing> crossings_;
     std::unordered_map<std::uint32_t, std::uint32_t> by_road_item_;
     std::unordered_map<std::uint32_t, std::vector<std::uint32_t>> by_rail_item_;
-    std::unordered_map<std::uint64_t, float> last_direction_; // train id -> +1 / -1
+    std::unordered_map<std::uint64_t, float> last_direction_;
+    std::unordered_set<std::uint32_t> flashing_signal_objects_;
+    SignalSystem* flash_system_ = nullptr;
     double max_approach_ = 0.0;
 };
 

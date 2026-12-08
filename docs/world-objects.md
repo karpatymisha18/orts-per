@@ -109,19 +109,7 @@ serious anim )` (60, 60, 5 s), and `TrItemId ( 0 n )` for its track items,
 - **The bell:** `crossing.sms` (the route's `SOUND`, else the global one) at
   the crossing, trigger 3 when it closes or warns, 4 when it opens.
 
-openRTS: `simulation/src/crossings.cpp` (the state), `viewer/src/crossing_view.cpp`
-(the gates, lights and bell).
-
-- **Approach section (openRTS realistic mode, 2026-12-06):**
-  openRTS does not close a crossing from the per-frame `distance / speed`
-  above. Each crossing has a fixed approach section: the real notice time
-  (`max(40 s, 0.72 * crossing length + 45 s)`), at the route's speed limit
-  at the crossing, at least 50 m and at most 3 km. A train entering it
-  closes the crossing at once; it stays closed while any part of the train is
-  in the section or on the crossing, and opens only after the train has left
-  and an 8 s release delay has passed. A stopped train therefore keeps it
-  closed. The cars' stop line is 10 m before the crossing edge, not 10 m
-  from its centre item; a car already on the crossing clears it.
+openRTS: `viewer/src/crossing_view.cpp`.
 
 - **Gates by any name (openRTS, 2026-11-09):** a crossing's shape with
   neither `gate*` nor `signal*` nodes swings every animated node as its
@@ -171,10 +159,7 @@ the road database `<route>.rdb` (the track database format).
   towards the one ahead, a wagon's the other way; openRTS placed them like
   wagons and they drove backwards until 2026-11-06).
 
-openRTS: `viewer/src/road_traffic.cpp`. Cars stop 10 m before the
-crossing's edge (the half width comes from its rail items), not 10 m from the
-central road item; a car already on the crossing drives off even after the
-barriers close.
+openRTS: `viewer/src/road_traffic.cpp`.
 
 ## Water
 

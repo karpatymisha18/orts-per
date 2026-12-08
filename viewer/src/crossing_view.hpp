@@ -1,10 +1,7 @@
 #pragma once
 
-// Level crossings (world LevelCr objects): the simulation's CrossingSystem
-// holds a crossing closed while a train is in its approach section or on the
-// crossing, as the real approach and removal sections do; the view animates
-// its gates and lights from that state, rings crossing.sms, and tells the
-// road its state. See docs/world-objects.md.
+// Level crossings (world LevelCr objects): simulation::CrossingSystem owns
+// the approach/occupancy state; this view only animates gates, lights and bells.
 
 #include <cstdint>
 #include <future>
@@ -38,19 +35,18 @@ public:
     CrossingView(const CrossingView&) = delete;
     CrossingView& operator=(const CrossingView&) = delete;
 
-    // Each frame: the crossings among the streamed objects, the trains'
-    // approach sections and the gates, lights and bells.
-    // `gain`: the share of outside sound that reaches the listener (his room's doors and windows).
+    // Each frame: streamed crossing visuals plus simulation-owned approach
+    // sections. `limits` determines the route-specific approach length.
     void update(float elapsed, const std::vector<renderer::StreamedInstance>& visible,
                 const std::vector<const simulation::Train*>& trains, const glm::vec3& listener, audio::VoiceSink* sink,
-                float gain = 1.0f, const simulation::SpeedLimits* limits = nullptr);
+                float gain = 1.0f, const simulation::SpeedLimits* limits = nullptr,
+                simulation::SignalSystem* signals = nullptr, const simulation::Dispatcher* dispatcher = nullptr);
     void stop_sound(audio::VoiceSink& sink);
     // The gates' and lights' frames of a crossing's shape (nullopt: not a crossing).
     [[nodiscard]] std::optional<std::vector<renderer::NodeAdjustment>> adjustments(const renderer::StreamedInstance& instance,
                                                                                     renderer::ModelLibrary& library);
     // A road database item's state for the cars: 0 open, 1 warned, 2 closed.
     [[nodiscard]] std::uint8_t road_state(std::uint32_t road_item) const;
-    // The crossing's half width over the road (m), for the cars' stop line.
     [[nodiscard]] float crossing_half_width(std::uint32_t road_item) const;
     [[nodiscard]] std::size_t crossings() const noexcept { return crossings_.size(); }
     [[nodiscard]] std::size_t closed() const noexcept;
@@ -71,8 +67,8 @@ private:
         bool seen = false;
     };
 
-    void start_sound(Crossing& crossing);
     [[nodiscard]] const formats::WorldObjectPlacement* world_object(const Key& key);
+    void start_sound(Crossing& crossing);
 
     std::shared_ptr<const core::Vfs> vfs_;
     core::VirtualPath route_;

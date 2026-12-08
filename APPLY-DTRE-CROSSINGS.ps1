@@ -8,6 +8,15 @@ Set-Location $Root
 
 Write-Host "=== OPENRTS v0.65.0 + DTRE CROSSINGS ===" -ForegroundColor Cyan
 
+# This source kit already contains the integrated simulation module. Do not
+# download or apply the upstream patch a second time.
+if ((Test-Path ".\\include\\openrts\\simulation\\crossings.hpp") -and
+    (Test-Path ".\\simulation\\src\\crossings.cpp") -and
+    (Select-String -Path ".\\viewer\\src\\crossing_view.cpp" -Pattern "crossings_sim_" -Quiet)) {
+    Write-Host "DTRE CROSSINGS ВЖЕ ІНТЕГРОВАНО. Повторне застосування patch не потрібне." -ForegroundColor Green
+    exit 0
+}
+
 $version = Select-String -Path ".\CMakeLists.txt" -Pattern 'VERSION\s+0\.65\.0'
 if (-not $version) {
     throw "Цей комплект призначений саме для OpenRTS v0.65.0. Версію не підтверджено."

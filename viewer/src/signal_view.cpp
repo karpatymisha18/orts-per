@@ -375,7 +375,8 @@ void SignalView::collect_lights(const std::span<const renderer::StreamedInstance
             }
             const glm::mat4& frame = instance.transform;
             for (const auto& lit : state->lights) {
-                if (lit.flashing && !(head.flash_timer < type.flash_on)) continue;
+                if (head.crossing_repeater_flash && head.crossing_repeater_timer >= 0.5f) continue;
+                if (!head.crossing_repeater_flash && lit.flashing && !(head.flash_timer < type.flash_on)) continue;
                 const formats::SignalLight* light = nullptr;
                 for (const auto& candidate : type.lights) {
                     if (candidate.index == lit.light) light = &candidate;

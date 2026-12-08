@@ -46,6 +46,8 @@ struct SignalHead {
     float speed = -1.0f; // m/s, -1 = none
     float mode{};        // SignalMode
     float flash_timer{}; // s
+    bool crossing_repeater_flash = false;
+    float crossing_repeater_timer{}; // independent 1 Hz phase
 
     [[nodiscard]] formats::SignalAspect aspect() const noexcept;
 };
@@ -182,6 +184,8 @@ public:
     // stands (0x508520: the front pass and the rear pass). Other trains: the
     // end they last moved towards. No function: no player train.
     void set_player(std::function<bool(const Train&)> is_player);
+    // Flashes repeater heads belonging to the signal object during crossing closure.
+    void set_crossing_repeater_flash(std::uint32_t signal_object, bool on);
     // Overrides by head; the head runs again at the next step.
     void set_override(std::uint32_t head, const SignalOverride& value);
     void clear_override(std::uint32_t head);

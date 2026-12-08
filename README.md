@@ -579,3 +579,8 @@ openRTS распространяется по лицензии **GNU General Pub
 идёт вместе с компилятором шейдеров Microsoft DXC (`dxcompiler.dll`,
 `dxil.dll`, их условия в `licenses/dxc`) — в
 [LICENSE-EXCEPTIONS.md](LICENSE-EXCEPTIONS.md).
+
+
+## DTRE crossing automation
+
+The integrated crossing simulation and its current behaviour are documented in [`docs/crossings-automation-uk.md`](docs/crossings-automation-uk.md).
