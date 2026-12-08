@@ -206,6 +206,7 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
         const bool warned = info && info->warned;
         const bool old_closed = crossing.closed;
         const bool old_warned = crossing.warned;
+        const bool old_emergency = info && info->emergency_open;
         const float old_gates = crossing.gates;
         const bool was = old_closed || old_warned;
         const bool now = closed || warned;
@@ -213,6 +214,11 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
         if (!now && was) crossing.triggers.push_back(4);
         if (warned && !old_warned) {
             event_log_.push_back(trf("Crossing %u: warning started", object.uid));
+        }
+        if (info && info->emergency_open && !old_emergency) {
+            event_log_.push_back(trf("Crossing %u: emergency opening", object.uid));
+        } else if (info && !info->emergency_open && old_emergency) {
+            event_log_.push_back(trf("Crossing %u: emergency mode reset", object.uid));
         }
         if (closed && !old_closed) {
             event_log_.push_back(trf("Crossing %u: barriers closing", object.uid));
@@ -227,6 +233,10 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
         const float target = closed ? 1.0f : 0.0f;
         const float step = elapsed / gate_time;
         crossing.gates = crossing.gates < target ? (std::min)(target, crossing.gates + step) : (std::max)(target, crossing.gates - step);
+        if (crossings_sim_) crossings_sim_->set_barrier_position(object.uid, crossing.gates);
+        if (closed && old_gates < 0.999f && crossing.gates >= 0.999f) {
+            event_log_.push_back(trf("Crossing %u: barriers fully closed", object.uid));
+        }
         if (!warned && !closed && old_gates > 0.001f && crossing.gates <= 0.001f) {
             event_log_.push_back(trf("Crossing %u: fully open", object.uid));
         }
@@ -299,20 +309,49 @@ void CrossingView::draw_panel(bool* open) {
         if (info->closing_pending) {
             ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "%s: %.0f %s",
                                tr("Warning before closing"), info->close_remaining, tr("seconds"));
+        } else if (info->closed && crossing.gates < 0.999f) {
+            ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.20f, 1.0f), "%s", tr("Barriers lowering"));
         } else if (info->closed) {
             ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.30f, 1.0f), "%s", tr("Closed"));
+        } else if (crossing.gates > 0.001f) {
+            ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "%s", tr("Barriers raising"));
         } else {
             ImGui::TextColored(ImVec4(0.35f, 0.85f, 0.45f, 1.0f), "%s", tr("Crossing open"));
         }
         ImGui::SameLine();
         ImGui::TextDisabled("(%s)", info->manual ? tr("Manual mode") : tr("Automatic mode"));
+        ImGui::ProgressBar(crossing.gates, ImVec2(-1.0f, 0.0f), tr("Barrier position"));
+
+        // Ukrainian road-crossing indication: two alternating red lamps while
+        // the crossing is protected, and a white lunar lamp while it is open.
+        const ImVec2 lamp = ImGui::GetCursorScreenPos();
+        const bool road_red = info->warned || info->closed || crossing.gates > 0.001f;
+        const bool first_red = road_red && crossing.lights >= 0.5f;
+        const bool second_red = road_red && crossing.lights < 0.5f;
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        draw->AddCircleFilled(ImVec2(lamp.x + 8.0f, lamp.y + 8.0f), 6.0f,
+                              first_red ? IM_COL32(255, 35, 35, 255) : IM_COL32(65, 20, 20, 255));
+        draw->AddCircleFilled(ImVec2(lamp.x + 28.0f, lamp.y + 8.0f), 6.0f,
+                              second_red ? IM_COL32(255, 35, 35, 255) : IM_COL32(65, 20, 20, 255));
+        draw->AddCircleFilled(ImVec2(lamp.x + 48.0f, lamp.y + 8.0f), 6.0f,
+                              road_red ? IM_COL32(45, 45, 45, 255) : IM_COL32(225, 235, 245, 255));
+        ImGui::Dummy(ImVec2(60.0f, 16.0f));
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", tr("Road signal"));
+        if (road_red) {
+            ImGui::TextDisabled("%s", tr("Red lights"));
+            if (crossing.sound) {
+                ImGui::SameLine();
+                ImGui::TextDisabled("· %s", tr("Sound warning"));
+            }
+        } else ImGui::TextDisabled("%s", tr("White moon light"));
         if (info->occupied) ImGui::TextDisabled("%s", tr("Train on crossing"));
         else if (info->protected_by_train) ImGui::TextDisabled("%s", tr("Train approaches"));
         bool automatic = !info->manual;
         if (ImGui::Checkbox(tr("Automatic control"), &automatic))
             crossings_sim_->set_manual_mode(uid, !automatic);
         ImGui::SameLine();
-        ImGui::BeginDisabled(info->closed || info->occupied);
+        ImGui::BeginDisabled(info->closed || info->occupied || info->closing_pending);
         if (ImGui::Button(tr("Close crossing"))) crossings_sim_->manual_close(uid);
         ImGui::EndDisabled();
         if (info->occupied) ImGui::TextDisabled("%s", tr("Manual closing is blocked while a train is on the crossing"));
@@ -323,6 +362,27 @@ void CrossingView::draw_panel(bool* open) {
         ImGui::EndDisabled();
         if (unsafe_to_open)
             ImGui::TextDisabled("%s", tr("Opening is blocked while a train has authority, approaches, or occupies the crossing"));
+        if (info->emergency_open) {
+            ImGui::TextColored(ImVec4(1.0f, 0.25f, 0.20f, 1.0f), "%s", tr("Emergency mode"));
+            if (ImGui::Button(tr("Reset emergency mode"))) crossings_sim_->reset_emergency_mode(uid);
+        } else {
+            const bool emergency_blocked = info->occupied || info->train_approaching || info->train_in_signal_zone;
+            ImGui::BeginDisabled(emergency_blocked);
+            if (ImGui::Button(tr("Emergency opening"))) ImGui::OpenPopup(tr("Confirm emergency opening"));
+            ImGui::EndDisabled();
+            if (ImGui::BeginPopupModal(tr("Confirm emergency opening"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+                ImGui::TextWrapped("%s", tr("This will keep the protecting train signal at STOP while emergency mode is active."));
+                if (ImGui::Button(tr("Yes"))) {
+                    crossings_sim_->emergency_open(uid);
+                    ImGui::CloseCurrentPopup();
+                }
+                ImGui::SameLine();
+                if (ImGui::Button(tr("Cancel"))) ImGui::CloseCurrentPopup();
+                ImGui::EndPopup();
+            }
+            if (emergency_blocked)
+                ImGui::TextDisabled("%s", tr("Emergency opening is blocked while a train approaches or occupies the crossing"));
+        }
         ImGui::Separator();
         ImGui::PopID();
     }

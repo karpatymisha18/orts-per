@@ -101,6 +101,8 @@ int main() {
     set_ui_language(UiLanguage::ukrainian);
     check(std::strcmp(tr("Language"), "Мова") == 0, "Ukrainian language selection translates the interface");
     check(std::strcmp(tr("Save"), "Зберегти") == 0, "Ukrainian common UI text");
+    check(std::strcmp(tr("Emergency opening"), "Аварійне відкриття") == 0, "Ukrainian crossing emergency control");
+    check(std::strcmp(tr("White moon light"), "Місячно-білий вогонь") == 0, "Ukrainian crossing road signal indication");
     check(std::strcmp(tr("Untranslated test key"), "Untranslated test key") == 0, "untranslated Ukrainian keys fall back to English");
     set_ui_language(UiLanguage::russian);
     check(std::strcmp(tr("Track control (Ctrl+Alt+F7)###track_control"), "Трек-контроль (Ctrl+Alt+F7)###track_control") == 0,
@@ -109,7 +111,11 @@ int main() {
     const char* unknown = "no such text in the table";
     check(tr(unknown) == unknown, "unknown text comes back as it is");
     check(trf("path %s set", "kuban.pat") == "маршрут kuban.pat задан", "trf translates and formats");
+    set_ui_language(UiLanguage::russian);
+    check(std::strcmp(tr("Emergency opening"), "Аварийное открытие") == 0, "Russian crossing emergency control");
+    check(std::strcmp(tr("Barriers raising"), "Шлагбаумы поднимаются") == 0, "Russian barrier movement status");
     set_ui_language(UiLanguage::english);
+    check(std::strcmp(tr("Emergency opening"), "Emergency opening") == 0, "English crossing emergency control");
     const char* key = "Teleport here";
     check(tr(key) == key, "English: the key itself");
     check(trf("path %s set", "a") == "path a set", "English trf");

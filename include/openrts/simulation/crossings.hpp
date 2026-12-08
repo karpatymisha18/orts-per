@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <unordered_map>
 #include <unordered_set>
@@ -12,12 +13,12 @@
 
 #include <openrts/formats/route_world.hpp>
 #include <openrts/simulation/track_network.hpp>
+#include <openrts/simulation/signals.hpp>
 
 namespace openrts::simulation {
 
 class SpeedLimits;
 class Dispatcher;
-class SignalSystem;
 class Train;
 
 struct CrossingSettings {
@@ -38,12 +39,17 @@ struct CrossingInfo {
     bool warned = false;
     bool closed = false;
     bool occupied = false;
+    bool train_approaching = false;
+    bool train_in_signal_zone = false;
     bool protected_by_train = false;
     bool closing_pending = false;
     bool manual = false;
+    bool emergency_open = false;
     double close_remaining{};
     double approach_length{};
     double half_width{};
+    double barrier_position{}; // 0 fully raised .. 1 fully lowered
+    bool barriers_fully_closed = false;
 };
 
 class CrossingSystem {
@@ -66,6 +72,14 @@ public:
     bool set_manual_mode(std::uint32_t uid, bool manual);
     bool manual_close(std::uint32_t uid);
     bool manual_open(std::uint32_t uid);
+    // Emergency road release is permitted only before a train enters the
+    // physical approach/signal section; any reserved route's protecting
+    // signals are held at STOP until the emergency is reset.
+    bool emergency_open(std::uint32_t uid);
+    bool reset_emergency_mode(std::uint32_t uid);
+    // The view reports the animated barrier position back to the simulation;
+    // a protecting train signal is not released until the barriers are down.
+    void set_barrier_position(std::uint32_t uid, double position);
     [[nodiscard]] std::size_t closed_count() const;
     [[nodiscard]] std::size_t size() const noexcept { return crossings_.size(); }
 
@@ -83,6 +97,7 @@ private:
         double crossing_length = 0.0;
         bool held = false;
         bool manual_closed = false;
+        bool emergency_open = false;
         bool approach_now = false;
         bool signal_zone_now = false;
         bool route_reserved_now = false;
@@ -105,6 +120,8 @@ private:
     std::unordered_map<std::uint32_t, std::vector<std::uint32_t>> by_rail_item_;
     std::unordered_map<std::uint64_t, float> last_direction_;
     std::unordered_set<std::uint32_t> flashing_signal_objects_;
+    std::unordered_set<std::uint32_t> interlocked_signal_heads_;
+    std::unordered_map<std::uint32_t, std::optional<SignalOverride>> saved_signal_overrides_;
     SignalSystem* flash_system_ = nullptr;
     double max_approach_ = 0.0;
 };
