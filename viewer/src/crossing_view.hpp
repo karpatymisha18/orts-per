@@ -49,7 +49,7 @@ public:
     [[nodiscard]] std::uint8_t road_state(std::uint32_t road_item) const;
     [[nodiscard]] float crossing_half_width(std::uint32_t road_item) const;
     // R-rrcros_lighters are separate Static objects: associate each with its nearest LevelCr and
-    // animate only while that crossing is warning, closed, or its gates are still moving.
+    // stay visible at rest while open; animate while warning, closed, or gates move.
     [[nodiscard]] std::optional<bool> crossing_lighter_active(const renderer::StreamedInstance& instance) const;
     [[nodiscard]] std::size_t crossings() const noexcept { return crossings_.size(); }
     [[nodiscard]] std::size_t closed() const noexcept;

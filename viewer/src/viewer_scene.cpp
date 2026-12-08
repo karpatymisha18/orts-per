@@ -1517,10 +1517,9 @@ public:
             auto* model = pick.model;
             std::optional<bool> crossing_lighter;
             if (crossings_) crossing_lighter = crossings_->crossing_lighter_active(instance);
-            // R-rrcros_lighters is a separate Static shape. Do not draw it at
-            // all while its associated crossing is open; this also suppresses
-            // its shadow. When active, animate it regardless of StaticFlags.
-            if (crossing_lighter && !*crossing_lighter) continue;
+            // R-rrcros_lighters is a separate Static shape. Keep the model
+            // visible while the crossing is open; only its animation is stopped.
+            // When active, animate it regardless of StaticFlags.
             // Its tag (the instance's place + 1): its lamps carry it (collect_lights).
             const auto owner = static_cast<std::uint32_t>(k + 1);
             if (pick.kind == Pick::shadow) {
@@ -1557,6 +1556,10 @@ public:
                 renderer.set_moving(true);
                 renderer.submit(*model, instance.transform, at);
                 renderer.set_moving(false);
+            } else if (crossing_lighter) {
+                // Open crossing: draw the repeater at its rest frame instead
+                // of hiding the model or letting StaticFlags restart blinking.
+                renderer.submit(*model, instance.transform, 0.0f);
             } else if (const auto looped = (instance.static_flags & renderer::rts::static_flag_animate) != 0 ? model->animation()
                                                                                                          : renderer::ModelAnimationInfo{};
                        looped.frame_count > 0) {
