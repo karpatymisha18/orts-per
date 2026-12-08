@@ -304,8 +304,10 @@ int run_window(std::string_view mode, std::string_view path, const std::vector<s
     openrts::viewer::apply_settings_defaults();
     // The interface language chosen last time (Russian by default): the
     // log's lines from here on are in it.
-    openrts::viewer::set_ui_language(openrts::viewer::remembered("language").value_or("ru") == "en" ? openrts::viewer::UiLanguage::english
-                                                                                                     : openrts::viewer::UiLanguage::russian);
+    const auto saved_language = openrts::viewer::remembered("language").value_or("ru");
+    openrts::viewer::set_ui_language(saved_language == "en" ? openrts::viewer::UiLanguage::english :
+                                     saved_language == "uk" ? openrts::viewer::UiLanguage::ukrainian :
+                                                              openrts::viewer::UiLanguage::russian);
     openrts::viewer::WindowOptions options;
     // The volume last set (viewer panel or the start menu); --volume overrides it.
     if (const auto volume = openrts::viewer::remembered("volume")) {

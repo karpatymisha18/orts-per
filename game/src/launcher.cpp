@@ -1515,12 +1515,14 @@ void Launcher::State::draw_settings(const float height) {
                     registry_missing = false;
                 }
             }
-            int language = viewer::ui_language() == viewer::UiLanguage::russian ? 0 : 1;
-            const char* languages[] = {"Русский", "English"};
-            form_row("Язык / Language");
-            if (ImGui::Combo("##language", &language, languages, 2)) {
-                viewer::set_ui_language(language == 0 ? viewer::UiLanguage::russian : viewer::UiLanguage::english);
-                remember("language", language == 0 ? "ru" : "en");
+            int language = viewer::ui_language() == viewer::UiLanguage::russian ? 0 :
+                           viewer::ui_language() == viewer::UiLanguage::english ? 1 : 2;
+            const char* languages[] = {"Русский", "English", "Українська"};
+            form_row(tr("Language"));
+            if (ImGui::Combo("##language", &language, languages, 3)) {
+                viewer::set_ui_language(language == 0 ? viewer::UiLanguage::russian :
+                                         language == 1 ? viewer::UiLanguage::english : viewer::UiLanguage::ukrainian);
+                remember("language", language == 0 ? "ru" : language == 1 ? "en" : "uk");
             }
             int layout = viewer::key_layout() == viewer::KeyLayout::rts ? 0 : 1;
             const char* layouts[] = {tr("RTS (Num0 / Num1)"), tr("openRTS (no numeric keypad)")};

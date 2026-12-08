@@ -1394,12 +1394,13 @@ private:
                 }
             }
             // Language of the interface (Russian by default), remembered.
-            int language = ui_language() == UiLanguage::russian ? 0 : 1;
-            const char* languages[] = {"Русский", "English"};
+            int language = ui_language() == UiLanguage::russian ? 0 : ui_language() == UiLanguage::english ? 1 : 2;
+            const char* languages[] = {"Русский", "English", "Українська"};
             ImGui::SetNextItemWidth(220.0f);
-            if (ImGui::Combo("Язык / Language", &language, languages, 2)) {
-                set_ui_language(language == 0 ? UiLanguage::russian : UiLanguage::english);
-                remember("language", language == 0 ? "ru" : "en");
+            if (ImGui::Combo(tr("Language"), &language, languages, 3)) {
+                set_ui_language(language == 0 ? UiLanguage::russian :
+                                 language == 1 ? UiLanguage::english : UiLanguage::ukrainian);
+                remember("language", language == 0 ? "ru" : language == 1 ? "en" : "uk");
             }
             // The engineer's keys: RTS's (numeric keypad) or openRTS's.
             int layout = key_layout() == KeyLayout::rts ? 0 : 1;

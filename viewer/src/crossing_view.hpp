@@ -48,8 +48,12 @@ public:
     // A road database item's state for the cars: 0 open, 1 warned, 2 closed.
     [[nodiscard]] std::uint8_t road_state(std::uint32_t road_item) const;
     [[nodiscard]] float crossing_half_width(std::uint32_t road_item) const;
+    // R-rrcros_lighters are separate Static objects: associate each with its nearest LevelCr and
+    // animate only while that crossing is warning, closed, or its gates are still moving.
+    [[nodiscard]] std::optional<bool> crossing_lighter_active(const renderer::StreamedInstance& instance) const;
     [[nodiscard]] std::size_t crossings() const noexcept { return crossings_.size(); }
     [[nodiscard]] std::size_t closed() const noexcept;
+    void draw_panel(bool* open = nullptr);
 
 private:
     using Key = std::tuple<std::int32_t, std::int32_t, std::uint32_t>; // world tile, UiD
@@ -77,6 +81,7 @@ private:
     std::map<Key, Crossing> crossings_;
     std::map<TileKey, std::future<formats::WorldTile>> loading_;
     std::map<TileKey, formats::WorldTile> tiles_;
+    std::vector<std::string> event_log_; // latest crossing state transitions shown in the control window
     audio::SoundBank bank_;
     std::shared_ptr<const formats::SoundScript> bell_;
     core::VirtualPath bell_path_;

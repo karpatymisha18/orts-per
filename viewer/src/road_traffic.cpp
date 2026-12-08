@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <iostream>
+#include <limits>
 
 #include <glm/ext/matrix_transform.hpp>
 #include <glm/geometric.hpp>
@@ -291,7 +292,16 @@ void RoadTraffic::move(Spawner& spawner, const float elapsed, const CrossingView
                 if (rear < exit && car.along > entry) continue;
                 const double stop = entry - 10.0;
                 const float gap = static_cast<float>(stop - car.along);
-                if (gap <= 0.0f) continue;
+                if (gap <= 0.0f) {
+                    // The car has reached/passed its stopping point but its
+                    // front is still before the crossing: hold it here.
+                    if (car.along <= entry && 0.0f < free) {
+                        target = 0.0f;
+                        free = 0.0f;
+                        strongest = (std::numeric_limits<float>::max)();
+                    }
+                    continue;
+                }
                 if (gap < free) {
                     const float braking = car.speed / (std::max)(gap, 0.5f);
                     if (braking > strongest) {

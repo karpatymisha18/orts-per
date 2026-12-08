@@ -279,6 +279,7 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
         const bool approach = crossing.approach_now || crossing.route_reserved_now;
         const bool occupied = crossing.occupied_now;
         crossing.info.occupied = occupied;
+        crossing.info.protected_by_train = occupied || approach || crossing.signal_zone_now;
 
         if (occupied) {
             // A train already on the crossing always holds it closed.
@@ -327,6 +328,20 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
                 crossing.info.closed = true;
                 crossing.info.state = CrossingState::closed;
             }
+            continue;
+        }
+
+        // A dispatcher may hold a crossing closed manually. Automatic train
+        // protection above always has priority; a manual OPEN never overrides
+        // an occupied, approaching, or route-reserved train.
+        if (crossing.info.manual && crossing.manual_closed) {
+            crossing.held = true;
+            crossing.release = 0.0;
+            crossing.info.closing_pending = false;
+            crossing.info.close_remaining = 0.0;
+            crossing.info.warned = true;
+            crossing.info.closed = true;
+            crossing.info.state = CrossingState::closed;
             continue;
         }
 
@@ -409,6 +424,41 @@ double CrossingSystem::half_width(const std::uint32_t road_item) const {
 const CrossingInfo* CrossingSystem::info(const std::uint32_t uid) const {
     const auto found = crossings_.find(uid);
     return found == crossings_.end() ? nullptr : &found->second.info;
+}
+
+bool CrossingSystem::set_manual_mode(const std::uint32_t uid, const bool manual) {
+    const auto found = crossings_.find(uid);
+    if (found == crossings_.end()) return false;
+    found->second.info.manual = manual;
+    if (!manual) found->second.manual_closed = false;
+    return true;
+}
+
+bool CrossingSystem::manual_close(const std::uint32_t uid) {
+    const auto found = crossings_.find(uid);
+    if (found == crossings_.end() || found->second.info.occupied || found->second.occupied_now) return false;
+    found->second.info.manual = true;
+    found->second.manual_closed = true;
+    found->second.info.closing_pending = false;
+    found->second.info.close_remaining = 0.0;
+    found->second.info.warned = true;
+    found->second.info.closed = true;
+    found->second.info.state = CrossingState::closed;
+    found->second.held = true;
+    found->second.release = 0.0;
+    return true;
+}
+
+bool CrossingSystem::manual_open(const std::uint32_t uid) {
+    const auto found = crossings_.find(uid);
+    if (found == crossings_.end()) return false;
+    auto& crossing = found->second;
+    // Never let a manual command raise barriers into a train's path.
+    if (crossing.info.occupied || crossing.approach_now || crossing.route_reserved_now || crossing.signal_zone_now) return false;
+    crossing.info.manual = true;
+    crossing.manual_closed = false;
+    crossing.release = 0.0;
+    return true;
 }
 
 std::size_t CrossingSystem::closed_count() const {

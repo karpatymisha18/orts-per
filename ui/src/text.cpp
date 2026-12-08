@@ -20,6 +20,7 @@ std::atomic<UiLanguage> current{UiLanguage::russian};
 const std::unordered_map<std::string_view, const char*>& russian() {
     static std::unordered_map<std::string_view, const char*> table{
         {"Track control (Ctrl+Alt+F7)", "Трек-контроль (Ctrl+Alt+F7)"},
+        {"Language", "Язык"},
         {"A train here may have several owners: a coupling or the dispatcher makes a player one; each sits in his own cab.",
          "Здесь у поезда может быть несколько владельцев: совладельцем делает сцепка или диспетчер; каждый сидит в своей кабине."},
         {"Train %s is yours with others; the server runs it.", "Поезд %s — ваш вместе с другими; его ведёт сервер."},
@@ -3037,6 +3038,138 @@ const std::unordered_map<std::string_view, const char*>& russian() {
     return table;
 }
 
+const std::unordered_map<std::string_view, const char*>& ukrainian() {
+    // Ukrainian interface translations. Untranslated entries deliberately fall back to their English key.
+    static const std::unordered_map<std::string_view, const char*> table{
+        {"Track control (Ctrl+Alt+F7)", "Керування коліями (Ctrl+Alt+F7)"},
+        {"Language", "Мова"},
+        {"Map (Ctrl+Alt+F7)", "Мапа (Ctrl+Alt+F7)"},
+        {"Jump to train", "Перейти до поїзда"},
+        {"Drive it (keyboard)", "Керувати (клавіатура)"},
+        {"Standing", "Стоїть"},
+        {"Save", "Зберегти"},
+        {"Load", "Завантажити"},
+        {"Cancel", "Скасувати"},
+        {"Close", "Закрити"},
+        {"Open", "Відкрити"},
+        {"Apply", "Застосувати"},
+        {"Reset", "Скинути"},
+        {"Back", "Назад"},
+        {"Start", "Почати"},
+        {"Continue", "Продовжити"},
+        {"Exit", "Вийти"},
+        {"Yes", "Так"},
+        {"No", "Ні"},
+        {"On", "Увімкнено"},
+        {"Off", "Вимкнено"},
+        {"Enabled", "Увімкнено"},
+        {"Disabled", "Вимкнено"},
+        {"Automatic", "Автоматично"},
+        {"Manual", "Вручну"},
+        {"Game", "Гра"},
+        {"Settings", "Налаштування"},
+        {"Keys", "Клавіші"},
+        {"RTS folder", "Папка RTS"},
+        {"Read", "Прочитати"},
+        {"Browse...", "Огляд..."},
+        {"From the registry", "З реєстру"},
+        {"Language / Language", "Мова / Language"},
+        {"Russian", "Російська"},
+        {"English", "Англійська"},
+        {"Ukrainian", "Українська"},
+        {"Key hints at the bottom of the screen", "Підказки клавіш унизу екрана"},
+        {"Mouse sensitivity", "Чутливість миші"},
+        {"Volume", "Гучність"},
+        {"Sound", "Звук"},
+        {"Graphics", "Графіка"},
+        {"Fullscreen", "Повноекранний режим"},
+        {"Window", "Вікно"},
+        {"Main menu", "Головне меню"},
+        {"Start game", "Почати гру"},
+        {"Route", "Маршрут"},
+        {"Select route", "Вибрати маршрут"},
+        {"No route selected", "Маршрут не вибрано"},
+        {"Train", "Поїзд"},
+        {"Trains", "Поїзди"},
+        {"Station", "Станція"},
+        {"Track", "Колія"},
+        {"Signal", "Світлофор"},
+        {"Crossing", "Переїзд"},
+        {"Level crossing", "Залізничний переїзд"},
+        {"Barriers", "Шлагбауми"},
+        {"Cars", "Автомобілі"},
+        {"Dispatcher", "Диспетчер"},
+        {"Player", "Гравець"},
+        {"Server", "Сервер"},
+        {"Connect", "Підключитися"},
+        {"Disconnect", "Відключитися"},
+        {"Network", "Мережа"},
+        {"Address", "Адреса"},
+        {"Port", "Порт"},
+        {"Password", "Пароль"},
+        {"Name", "Назва"},
+        {"Search", "Пошук"},
+        {"Find", "Знайти"},
+        {"Delete", "Видалити"},
+        {"Remove", "Прибрати"},
+        {"Add", "Додати"},
+        {"Edit", "Редагувати"},
+        {"New", "Новий"},
+        {"Clear", "Очистити"},
+        {"Error", "Помилка"},
+        {"Warning", "Попередження"},
+        {"Information", "Інформація"},
+        {"Loading", "Завантаження"},
+        {"Please wait...", "Зачекайте..."},
+        {"Ready", "Готово"},
+        {"Done", "Завершено"},
+        {"Open the route", "Відкрити маршрут"},
+        {"Key hints at the bottom of the screen", "Підказки клавіш унизу екрана"},
+        {"Cars stop before a closed crossing", "Автомобілі зупиняються перед закритим переїздом"},
+        {"Close crossing", "Закрити переїзд"},
+        {"Open crossing", "Відкрити переїзд"},
+        {"The crossing is open", "Переїзд відкритий"},
+        {"The crossing is closed", "Переїзд закритий"},
+        {"Route loading", "Завантаження маршруту"},
+        {"No trains", "Поїздів немає"},
+        {"Paused", "Пауза"},
+        {"Resume", "Продовжити"},
+        {"Save path as", "Зберегти маршрут як"},
+        {"Load path", "Завантажити маршрут"},
+        {"Cancel path", "Скасувати маршрут"},
+        {"Stop editing the path", "Завершити редагування маршруту"},
+        {"Uncouple cars", "Розчепити вагони"},
+        {"Jump to train", "Перейти до поїзда"},
+        {"Keys", "Клавіші"},
+        {"Help", "Допомога"},
+        {"Crossing control", "Керування переїздами"},
+        {"Crossing control###crossing_control", "Керування переїздами###crossing_control"},
+        {"Crossing system is not available", "Система керування переїздами недоступна"},
+        {"Crossings", "Переїзди"},
+        {"Closed", "Закрито"},
+        {"Crossing open", "Відкритий"},
+        {"Warning before closing", "Попередження перед закриттям"},
+        {"seconds", "с"},
+        {"Train on crossing", "Поїзд на переїзді"},
+        {"Manual mode", "Ручний режим"},
+        {"Automatic mode", "Автоматичний режим"},
+        {"Automatic control", "Автоматичне керування"},
+        {"Opening is blocked while a train has authority, approaches, or occupies the crossing",
+         "Відкриття заблоковано: поїзд має маршрут, наближається або перебуває на переїзді"},
+        {"No crossings found on this route", "На цьому маршруті переїздів не знайдено"},
+        {"Loading crossings...", "Завантаження переїздів..."},
+        {"Train approaches", "Поїзд наближається"},
+        {"Event log", "Журнал подій"},
+        {"No crossing events yet", "Подій переїздів поки немає"},
+        {"Manual closing is blocked while a train is on the crossing", "Ручне закриття заблоковано, поки поїзд перебуває на переїзді"},
+        {"Crossing %u: warning started", "Переїзд %u: почалося попередження"},
+        {"Crossing %u: barriers closing", "Переїзд %u: шлагбауми опускаються"},
+        {"Crossing %u: barriers opening", "Переїзд %u: шлагбауми піднімаються"},
+        {"Crossing %u: fully open", "Переїзд %u: повністю відкритий"},
+    };
+    return table;
+}
+
 } // namespace
 
 void set_ui_language(const UiLanguage language) noexcept {
@@ -3049,6 +3182,20 @@ UiLanguage ui_language() noexcept {
 
 const char* tr(const char* english) {
     if (!english || current == UiLanguage::english) return english;
+    if (current == UiLanguage::ukrainian) {
+        const auto& table = ukrainian();
+        if (const auto it = table.find(english); it != table.end()) return it->second;
+        // Keep ImGui IDs intact when only the visible label is translated.
+        const std::string_view text(english);
+        const auto hashes = text.find("##");
+        if (hashes == std::string_view::npos || hashes == 0) return english;
+        const auto it = table.find(text.substr(0, hashes));
+        if (it == table.end()) return english;
+        static std::unordered_map<std::string, std::string> joined;
+        auto& slot = joined[std::string(text)];
+        if (slot.empty()) slot = std::string(it->second) + std::string(text.substr(hashes));
+        return slot.c_str();
+    }
     const auto& table = russian();
     if (const auto it = table.find(english); it != table.end()) return it->second;
     // "label##id": the label translated, the id kept (the UI thread only).

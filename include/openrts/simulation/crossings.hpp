@@ -38,7 +38,9 @@ struct CrossingInfo {
     bool warned = false;
     bool closed = false;
     bool occupied = false;
+    bool protected_by_train = false;
     bool closing_pending = false;
+    bool manual = false;
     double close_remaining{};
     double approach_length{};
     double half_width{};
@@ -59,6 +61,11 @@ public:
     [[nodiscard]] bool closed(std::uint32_t road_item) const;
     [[nodiscard]] double half_width(std::uint32_t road_item) const;
     [[nodiscard]] const CrossingInfo* info(std::uint32_t uid) const;
+    // Manual commands are safety-interlocked: opening is refused while a train
+    // occupies, approaches, or has a reserved route through the crossing.
+    bool set_manual_mode(std::uint32_t uid, bool manual);
+    bool manual_close(std::uint32_t uid);
+    bool manual_open(std::uint32_t uid);
     [[nodiscard]] std::size_t closed_count() const;
     [[nodiscard]] std::size_t size() const noexcept { return crossings_.size(); }
 
@@ -75,6 +82,7 @@ private:
         double min_distance = 50.0;
         double crossing_length = 0.0;
         bool held = false;
+        bool manual_closed = false;
         bool approach_now = false;
         bool signal_zone_now = false;
         bool route_reserved_now = false;

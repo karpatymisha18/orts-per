@@ -10,11 +10,18 @@
 #include <glm/geometric.hpp>
 
 #include <openrts/assets/model_loader.hpp>
+#include <openrts/core/virtual_path.hpp>
 #include <openrts/formats/sound.hpp>
 #include <openrts/simulation/dispatcher.hpp>
 #include <openrts/simulation/signals.hpp>
 #include <openrts/simulation/speed_limits.hpp>
 #include <openrts/simulation/track_traveller.hpp>
+
+#include "ui_text.hpp"
+
+#ifdef OPENRTS_HAS_IMGUI
+#include <imgui.h>
+#endif
 
 namespace openrts::viewer {
 namespace {
@@ -44,6 +51,18 @@ namespace {
     char name[32];
     std::snprintf(name, sizeof name, "w%+07d%+07d.w", tile_x, tile_z);
     return name;
+}
+
+[[nodiscard]] double route_x(const formats::RoutePosition& p) {
+    return static_cast<double>(p.tile_x) * formats::route_tile_size + p.x;
+}
+
+[[nodiscard]] double route_z(const formats::RoutePosition& p) {
+    return static_cast<double>(p.tile_z) * formats::route_tile_size + p.z;
+}
+
+[[nodiscard]] bool is_crossing_lighter(const core::VirtualPath& path) {
+    return core::fold_case(path.filename()) == "r-rrcros_lighters.s";
 }
 
 } // namespace
@@ -185,10 +204,21 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
         const auto* info = crossings_sim_ ? crossings_sim_->info(object.uid) : nullptr;
         const bool closed = info && info->closed;
         const bool warned = info && info->warned;
-        const bool was = crossing.closed || crossing.warned;
+        const bool old_closed = crossing.closed;
+        const bool old_warned = crossing.warned;
+        const float old_gates = crossing.gates;
+        const bool was = old_closed || old_warned;
         const bool now = closed || warned;
         if (now && !was) crossing.triggers.push_back(3);
         if (!now && was) crossing.triggers.push_back(4);
+        if (warned && !old_warned) {
+            event_log_.push_back(trf("Crossing %u: warning started", object.uid));
+        }
+        if (closed && !old_closed) {
+            event_log_.push_back(trf("Crossing %u: barriers closing", object.uid));
+        } else if (!closed && old_closed) {
+            event_log_.push_back(trf("Crossing %u: barriers opening", object.uid));
+        }
         crossing.closed = closed;
         crossing.warned = warned;
         // A real barrier takes about 7..9 s to move; the 10 s notice delay
@@ -197,8 +227,13 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
         const float target = closed ? 1.0f : 0.0f;
         const float step = elapsed / gate_time;
         crossing.gates = crossing.gates < target ? (std::min)(target, crossing.gates + step) : (std::max)(target, crossing.gates - step);
+        if (!warned && !closed && old_gates > 0.001f && crossing.gates <= 0.001f) {
+            event_log_.push_back(trf("Crossing %u: fully open", object.uid));
+        }
+        if (event_log_.size() > 50) event_log_.erase(event_log_.begin(), event_log_.begin() + 10);
         const float light_step = elapsed / 2.0f;
-        if (warned) {
+        const bool lights_active = warned || closed || crossing.gates > 0.001f;
+        if (lights_active) {
             if (crossing.lights_rising) {
                 crossing.lights = (std::min)(1.0f, crossing.lights + light_step);
                 if (crossing.lights >= 1.0f) crossing.lights_rising = false;
@@ -235,6 +270,75 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
         crossing.sound->update(elapsed, inputs, *sink);
         crossing.triggers.clear();
     }
+}
+
+
+void CrossingView::draw_panel(bool* open) {
+#ifdef OPENRTS_HAS_IMGUI
+    if (!ImGui::Begin(tr("Crossing control###crossing_control"), open)) {
+        ImGui::End();
+        return;
+    }
+    if (!crossings_sim_) {
+        ImGui::TextDisabled("%s", tr("Crossing system is not available"));
+        ImGui::End();
+        return;
+    }
+    ImGui::Text("%s: %zu    %s: %zu", tr("Crossings"), crossings_.size(), tr("Closed"), crossings_sim_->closed_count());
+    ImGui::Separator();
+    if (crossings_.empty()) {
+        ImGui::TextDisabled("%s", loading_.empty() ? tr("No crossings found on this route") : tr("Loading crossings..."));
+    }
+    for (auto& [key, crossing] : crossings_) {
+        (void)key;
+        const auto uid = crossing.object.uid;
+        const auto* info = crossings_sim_->info(uid);
+        if (!info) continue;
+        ImGui::PushID(static_cast<int>(uid));
+        ImGui::Text("%s #%u", tr("Crossing"), uid);
+        if (info->closing_pending) {
+            ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "%s: %.0f %s",
+                               tr("Warning before closing"), info->close_remaining, tr("seconds"));
+        } else if (info->closed) {
+            ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.30f, 1.0f), "%s", tr("Closed"));
+        } else {
+            ImGui::TextColored(ImVec4(0.35f, 0.85f, 0.45f, 1.0f), "%s", tr("Crossing open"));
+        }
+        ImGui::SameLine();
+        ImGui::TextDisabled("(%s)", info->manual ? tr("Manual mode") : tr("Automatic mode"));
+        if (info->occupied) ImGui::TextDisabled("%s", tr("Train on crossing"));
+        else if (info->protected_by_train) ImGui::TextDisabled("%s", tr("Train approaches"));
+        bool automatic = !info->manual;
+        if (ImGui::Checkbox(tr("Automatic control"), &automatic))
+            crossings_sim_->set_manual_mode(uid, !automatic);
+        ImGui::SameLine();
+        ImGui::BeginDisabled(info->closed || info->occupied);
+        if (ImGui::Button(tr("Close crossing"))) crossings_sim_->manual_close(uid);
+        ImGui::EndDisabled();
+        if (info->occupied) ImGui::TextDisabled("%s", tr("Manual closing is blocked while a train is on the crossing"));
+        ImGui::SameLine();
+        const bool unsafe_to_open = info->protected_by_train || info->closing_pending;
+        ImGui::BeginDisabled(!info->closed || unsafe_to_open);
+        if (ImGui::Button(tr("Open crossing"))) crossings_sim_->manual_open(uid);
+        ImGui::EndDisabled();
+        if (unsafe_to_open)
+            ImGui::TextDisabled("%s", tr("Opening is blocked while a train has authority, approaches, or occupies the crossing"));
+        ImGui::Separator();
+        ImGui::PopID();
+    }
+    ImGui::Spacing();
+    ImGui::TextUnformatted(tr("Event log"));
+    ImGui::BeginChild("##crossing_event_log", ImVec2(0.0f, 130.0f), true);
+    if (event_log_.empty()) {
+        ImGui::TextDisabled("%s", tr("No crossing events yet"));
+    } else {
+        const auto first = event_log_.size() > 12 ? event_log_.size() - 12 : 0;
+        for (std::size_t i = first; i < event_log_.size(); ++i)
+            ImGui::TextWrapped("%s", event_log_[i].c_str());
+    }
+    ImGui::EndChild();
+    ImGui::End();
+#endif
 }
 
 void CrossingView::stop_sound(audio::VoiceSink& sink) {
@@ -276,6 +380,34 @@ std::optional<std::vector<renderer::NodeAdjustment>> CrossingView::adjustments(c
         }
     }
     return nodes;
+}
+
+std::optional<bool> CrossingView::crossing_lighter_active(const renderer::StreamedInstance& instance) const {
+    if (instance.kind != formats::WorldObjectKind::static_object || !is_crossing_lighter(instance.source_path))
+        return std::nullopt;
+
+    // The flashing-light shape is a separate Static in MSTS world files, not
+    // a child of LevelCr. Associate it spatially with the nearest crossing.
+    // A 150 m limit prevents unrelated signal/lamp statics being captured.
+    constexpr double max_distance_squared = 150.0 * 150.0;
+    const double x = route_x(instance.position);
+    const double z = route_z(instance.position);
+    const Crossing* nearest = nullptr;
+    double nearest_distance_squared = max_distance_squared;
+    for (const auto& [_, crossing] : crossings_) {
+        const double dx = x - route_x(crossing.object.position);
+        const double dz = z - route_z(crossing.object.position);
+        const double distance_squared = dx * dx + dz * dz;
+        if (distance_squared < nearest_distance_squared) {
+            nearest_distance_squared = distance_squared;
+            nearest = &crossing;
+        }
+    }
+    if (!nearest) return false;
+
+    // Keep the separate R-rrcros_lighters animation alive through the complete
+    // gate-opening movement; it goes dark only once both barriers are fully up.
+    return nearest->warned || nearest->closed || nearest->gates > 0.001f;
 }
 
 std::uint8_t CrossingView::road_state(const std::uint32_t road_item) const {

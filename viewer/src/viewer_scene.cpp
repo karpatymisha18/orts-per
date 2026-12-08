@@ -1515,6 +1515,12 @@ public:
             if (pick.kind == Pick::skip) continue;
             const auto& instance = visible[k];
             auto* model = pick.model;
+            std::optional<bool> crossing_lighter;
+            if (crossings_) crossing_lighter = crossings_->crossing_lighter_active(instance);
+            // R-rrcros_lighters is a separate Static shape. Do not draw it at
+            // all while its associated crossing is open; this also suppresses
+            // its shadow. When active, animate it regardless of StaticFlags.
+            if (crossing_lighter && !*crossing_lighter) continue;
             // Its tag (the instance's place + 1): its lamps carry it (collect_lights).
             const auto owner = static_cast<std::uint32_t>(k + 1);
             if (pick.kind == Pick::shadow) {
@@ -1543,6 +1549,14 @@ public:
                                                     : std::vector<renderer::NodeAdjustment>{};
                        !hidden.empty()) {
                 renderer.submit(*model, instance.transform, hidden);
+            } else if (crossing_lighter && *crossing_lighter && model->animation().frame_count > 0) {
+                const auto animation = model->animation();
+                const double rate = static_cast<double>((std::max)(animation.frame_rate, 1u));
+                const auto at = static_cast<float>(std::fmod(last_clock_.time_of_day_exact * rate,
+                                                              static_cast<double>(animation.frame_count)));
+                renderer.set_moving(true);
+                renderer.submit(*model, instance.transform, at);
+                renderer.set_moving(false);
             } else if (const auto looped = (instance.static_flags & renderer::rts::static_flag_animate) != 0 ? model->animation()
                                                                                                          : renderer::ModelAnimationInfo{};
                        looped.frame_count > 0) {
@@ -2545,6 +2559,11 @@ public:
         {
             bool tape_open = tape_view_.is_open();
             if (ImGui::Checkbox(tr("Speed recorder tape (Ctrl+F9)"), &tape_open)) tape_view_.toggle();
+        }
+        if (crossings_) {
+            ImGui::SameLine();
+            ImGui::Checkbox(tr("Crossing control"), &crossing_panel_open_);
+            if (crossing_panel_open_) crossings_->draw_panel(&crossing_panel_open_);
         }
         // The rest is for developers (F12): where the camera is, counts, culling, labels.
         if (developer_mode()) draw_world_debug(camera);
@@ -3704,6 +3723,7 @@ private:
     std::unique_ptr<SignalView> signals_;
     bool snapshot_signals_ = false; // the snapshot's aspects wait for the signals to load
     std::unique_ptr<CrossingView> crossings_;
+    mutable bool crossing_panel_open_ = false;
     std::unique_ptr<CargoView> cargo_; // pickups and the cars' cargo (docs/cargo.md)
     std::unique_ptr<SpeedPostView> posts_;                        // the speed posts' numbers
     std::unique_ptr<renderer::ScreenQuadRenderer> post_digits_;

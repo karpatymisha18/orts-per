@@ -98,6 +98,11 @@ int main() {
     using namespace openrts::viewer;
     set_ui_language(UiLanguage::russian);
     check(std::strcmp(tr("Teleport here"), "Телепортироваться сюда") == 0, "a key gives its Russian text (UTF-8)");
+    set_ui_language(UiLanguage::ukrainian);
+    check(std::strcmp(tr("Language"), "Мова") == 0, "Ukrainian language selection translates the interface");
+    check(std::strcmp(tr("Save"), "Зберегти") == 0, "Ukrainian common UI text");
+    check(std::strcmp(tr("Untranslated test key"), "Untranslated test key") == 0, "untranslated Ukrainian keys fall back to English");
+    set_ui_language(UiLanguage::russian);
     check(std::strcmp(tr("Track control (Ctrl+Alt+F7)###track_control"), "Трек-контроль (Ctrl+Alt+F7)###track_control") == 0,
           "a window title keeps its ### id");
     check(std::strcmp(tr("Override %s%s##%u"), "Переопределить %s%s##%u") == 0, "a format with an id");
