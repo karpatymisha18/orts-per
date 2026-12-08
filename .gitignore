@@ -1,4 +1,4 @@
-﻿build/
+﻿/build/
 cmake-build-*/
 BACKUP-BEFORE-DTRE-*/
 .git/
@@ -10,3 +10,4 @@ BACKUP-BEFORE-DTRE-*/
 CMakeFiles/
 CMakeCache.txt
 cmake_install.cmake
+
