@@ -1,0 +1,33 @@
+# ED4M-0050, 4 cars, driven from its rear head car: the consist turns the
+# last two cars (Flip), so that cab faces the other way. «Двери левые»
+# there must open the train's other side than the front cab's. The DLL in
+# a turned cab sends GM_DOOR_OPEN with the side of a car not turned (2 for
+# its left doors); the host takes the GlobalID so and turns it for each
+# turned car. Taken as the sending car's side, the rear cab opened the
+# front cab's left doors (testers 2026-11-30, the ED4M and ER9P).
+#
+#   openrts-train-check <RTS root> --dll consist "ED4M-0050 4vag" --script tests/data/ed4m_rear_doors.script
+1    voltage 3000 0
+# The front cab: its door control off, the reverser to neutral; into the
+# rear cab, whose DLL sends the doors (car 3's GM_DOOR_OPEN).
+1.5  switch 7 0
+1.7  switch 8 0
+2    switch 1 1
+3    enter 3
+4    switch 1 2
+4.5  switch 35 1
+# Its door control on (A_03, A_02), the left doors (A_00).
+5    switch 7 1
+5.2  switch 8 1
+6    switch 25 0
+# Car 0 (not turned): GlobalID 2 (DOOR_A, DOOR_B, x +1.7), not 1.
+10   door 0 4 open
+10   door 0 5 open
+10   door 0 2 closed
+10   door 0 3 closed
+# Car 3 (turned, the cab driven): its GlobalID 1 (DOOR_D, DOOR_E), the
+# same side of the train.
+10   door 3 2 open
+10   door 3 3 open
+10   door 3 4 closed
+10   door 3 5 closed

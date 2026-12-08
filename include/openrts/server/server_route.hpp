@@ -1,0 +1,185 @@
+#pragma once
+
+#include <thread>
+#include <atomic>
+#include <cstdint>
+#include <filesystem>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <openrts/core/vfs.hpp>
+#include <openrts/formats/rolling_stock.hpp>
+#include <openrts/simulation/stock_rules.hpp>
+#include <openrts/formats/route_database.hpp>
+#include <openrts/formats/train_path.hpp>
+#include <openrts/net/snapshot.hpp>
+#include <openrts/server/station_routes.hpp>
+#include <openrts/simulation/electrification.hpp>
+#include <openrts/simulation/signals.hpp>
+#include <openrts/simulation/track_network.hpp>
+#include <openrts/simulation/track_traveller.hpp>
+#include <openrts/simulation/train.hpp>
+
+// The route an openRTS server plays (docs/server.md): its track network, its
+// signals running their scripts, the paths and the rolling stock the
+// dispatcher makes trains from, and the counts a client checks at the login.
+namespace openrts::server {
+
+// The four counts of the login reply. rts1.exe compares them with its own
+// route's (0x47A1A0, 0x47AAEE..0x47AB42) and refuses a route that differs:
+// "Route count of tdb items / track items / electric substations /
+// electrosections doesn't match server's". CONFIRMED against the live
+// capture of 2026-11-05 (Kuban: 1653 nodes = 921 vector + 555 junction + 177
+// end, 4074 items, 3, 3).
+struct RouteCounts {
+    std::uint32_t nodes{};       // TDB TrackNodes
+    std::uint32_t items{};       // TDB TrItemTable
+    std::uint32_t substations{}; // .electrotype substations
+    std::uint32_t sections{};    // .electrodb electrosections
+};
+
+// A consist made a train: the cars for the server's simulation and their
+// records for the network.
+struct ConsistTrain {
+    std::vector<simulation::CarSetup> cars;
+    std::vector<net::TrainCar> records;
+    float top_speed{}; // m/s: the consist's MaxVelocity, else its first engine's
+    std::string error;
+    [[nodiscard]] bool ok() const noexcept { return error.empty() && !cars.empty(); }
+};
+
+class ServerRoute {
+public:
+    // `root`: the RTS installation; `route`: its folder under ROUTES.
+    // `data`: where the server keeps its files (never the installation); a
+    // route database saved there (save_signal_defaults) is read in place of
+    // the installation's.
+    [[nodiscard]] static std::unique_ptr<ServerRoute> load(const std::filesystem::path& root, const std::string& route,
+                                                           std::string& error, const std::filesystem::path& data = {});
+    ~ServerRoute();
+    ServerRoute(const ServerRoute&) = delete;
+    ServerRoute& operator=(const ServerRoute&) = delete;
+
+    [[nodiscard]] const std::string& folder() const noexcept { return folder_; }
+    // The content and the route's folder in it (the trains the server runs
+    // itself load their DLLs from there).
+    [[nodiscard]] const core::Vfs& vfs() const noexcept { return vfs_; }
+    [[nodiscard]] const core::VirtualPath& route_path() const noexcept { return route_; }
+    [[nodiscard]] const std::string& route_id() const noexcept { return route_id_; } // the .trk RouteID
+    [[nodiscard]] const RouteCounts& counts() const noexcept { return counts_; }
+    [[nodiscard]] simulation::TrackNetwork& network() noexcept { return *network_; }
+    // nullptr when the route's signals did not load (the server runs without).
+    [[nodiscard]] simulation::SignalSystem* signals() noexcept { return signals_.get(); }
+    // The route's line (.electrotype, .electrodb) as the clients load it:
+    // its substations and electrosections for the dispatcher (GameServer's
+    // power_*); nullptr on a route not electrified by sections.
+    [[nodiscard]] simulation::Electrification* electrification() noexcept { return electrification_.get(); }
+    [[nodiscard]] const std::vector<formats::TrainPath>& paths() const noexcept { return paths_; }
+    // A path by file stem or TrPathName, case ignored.
+    [[nodiscard]] const formats::TrainPath* path(std::string_view name) const;
+    // The consists of the installation (TRAINS/CONSISTS_RTS, then CONSISTS,
+    // and the folders under them: the MDD build keeps its freight trains in
+    // "Грузовые поезда РЖД/..."), by name, the first of a name kept.
+    [[nodiscard]] std::vector<std::string> consist_names() const;
+    // The same with each one's file (a path consist() takes as it is).
+    struct ConsistFile {
+        std::string name; // the file's stem
+        std::string path; // e.g. "TRAINS/CONSISTS/Грузовые поезда РЖД/Крытые/x.con"
+    };
+    [[nodiscard]] std::vector<ConsistFile> consist_files() const;
+    // What the placement generator needs of each consist whose cars are
+    // installed, read on a thread of its own (the MDD build's 2800
+    // consists take some 12 s; the server goes on meanwhile): started by
+    // start_consist_summaries() (the session's start), null until read.
+    struct ConsistSummary {
+        std::string name, path;
+        bool passenger = false, freight = false;
+        // An engine alone (up to 4 sections, 70 m: 3ТЭ10М, ВЛ80С by 2); a
+        // multiple unit: its cars all engines (RTS's ЭР9 and ЭД9М trailers
+        // are engines too), not an engine alone; a rake: no engine at all.
+        bool locomotive = false, multiple_unit = false, rake = true;
+        float mass = 0.0f; // t
+        double length = 0.0;
+        // Each electric engine's WorksOnLineVoltages (empty: any line).
+        std::vector<std::vector<formats::LineVoltageRange>> electric;
+    };
+    void start_consist_summaries();
+    [[nodiscard]] const std::vector<ConsistSummary>* consist_summaries() const noexcept;
+    [[nodiscard]] std::pair<std::size_t, std::size_t> consist_summaries_read() const noexcept { return {summaries_read_, summaries_total_}; }
+    // A consist's cars; `number` goes into each car's uid (number << 18 |
+    // index). The wagon files are read once and kept for the server's life.
+    [[nodiscard]] ConsistTrain consist(std::string_view name, std::uint32_t number);
+    // Several consists one after another as one train (the placement
+    // generator's engine at a rake's head); its top speed the lowest given.
+    [[nodiscard]] ConsistTrain consist_of(const std::vector<std::string>& names, std::uint32_t number);
+    // The same from the cars alone (a console's consist): `max_velocity` the
+    // consist's (m/s, 0 none).
+    [[nodiscard]] ConsistTrain cars(const std::vector<formats::ConsistEntry>& entries, float max_velocity, std::uint32_t number);
+    // The front of a train `length` m long whose rear stands at the path's
+    // start (`back` m behind it), facing along the path's first leg (as the
+    // single player's explore start, TrainView::place_on_path).
+    [[nodiscard]] std::optional<simulation::TrackTraveller> path_front(const formats::TrainPath& path, double length, double back = 0.0);
+    // Problems met while loading (signals without scripts and the like).
+    [[nodiscard]] const std::vector<std::string>& notes() const noexcept { return notes_; }
+    // The TDB signal items named `name` in the route database (the
+    // signals' "литеры", <RouteID>.rtsdb), case ignored.
+    [[nodiscard]] std::vector<std::uint32_t> signal_items(std::string_view name) const;
+    // Every signal name with its items, by name.
+    [[nodiscard]] const std::vector<std::pair<std::string, std::uint32_t>>& signal_names() const noexcept { return signal_names_; }
+    // The route database's station routes on the network (the dispatcher's
+    // segments, GameServer::add_segment).
+    [[nodiscard]] const StationRoutes& station_routes() const noexcept { return station_routes_; }
+    // The route database as read (the server's saved copy when there is one).
+    [[nodiscard]] const formats::RouteDatabase& route_database() const noexcept { return route_database_; }
+    // How the signals' modes were set at the load (from the route database).
+    [[nodiscard]] const std::string& signal_modes() const noexcept { return signal_modes_; }
+    // The route database the server writes and reads first:
+    // <data>/server/<route folder>/<the installation's file name>.
+    [[nodiscard]] std::filesystem::path saved_database_path() const;
+    // The server's placements of this route: <data>/server/<route>/placements.
+    [[nodiscard]] std::filesystem::path placements_folder() const;
+    // rts_server.exe's "Сохранить всё" for the signals (0x448914): the route
+    // database with every signal unit's defaults (UnitFlags bits 2 and 4,
+    // DefaultAspect, the name and the other flags as they were) and the
+    // types shown as normal, the rest of it as it was, written to
+    // saved_database_path() (the one there before kept as .bak).
+    // `result`: where, or why not.
+    bool save_signal_defaults(std::string& result);
+
+private:
+    ServerRoute() = default;
+
+    std::thread summaries_thread_;
+    std::atomic<bool> summaries_stop_{false}, summaries_ready_{false};
+    std::atomic<std::size_t> summaries_read_{0}, summaries_total_{0};
+    std::vector<ConsistSummary> summaries_; // written once, before summaries_ready_
+
+    core::Vfs vfs_;
+    std::shared_ptr<simulation::StockRules> stock_rules_; // TRAINS/OPENRTS/STOCK, read with the first car
+    core::VirtualPath route_;
+    std::string folder_;
+    std::string route_id_;
+    RouteCounts counts_;
+    std::unique_ptr<simulation::TrackNetwork> network_;
+    std::shared_ptr<const formats::SignalConfig> signal_config_;
+    std::shared_ptr<const formats::SignalScriptFile> signal_scripts_;
+    std::unique_ptr<simulation::SignalSystem> signals_;
+    std::unique_ptr<simulation::Electrification> electrification_;
+    std::vector<formats::TrainPath> paths_;
+    std::map<std::string, std::unique_ptr<formats::WagonDefinition>> wagons_; // by folder\name.ext, lower case
+    std::vector<std::pair<std::string, std::uint32_t>> signal_names_;           // name, TDB item; by name
+    std::string signal_modes_;
+    std::filesystem::path data_;
+    std::string database_name_;                      // the route database's file name
+    std::optional<core::VirtualPath> database_file_; // the installation's
+    formats::RouteDatabase route_database_;          // as read (the saved one when there is one)
+    std::vector<std::int32_t> unit_records_;         // by signal unit: its SignalUnit in route_database_, -1 none
+    StationRoutes station_routes_;                   // points into route_database_
+    std::vector<std::string> notes_;
+};
+
+} // namespace openrts::server

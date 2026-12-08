@@ -1,0 +1,12 @@
+﻿build/
+cmake-build-*/
+BACKUP-BEFORE-DTRE-*/
+.git/
+*.user
+*.suo
+.vs/
+
+# CMake generated files
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake

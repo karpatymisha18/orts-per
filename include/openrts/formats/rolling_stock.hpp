@@ -1,0 +1,490 @@
+#pragma once
+
+// Consists (.con) and rolling stock (.wag, .eng with their .rtswag / .rtseng
+// companions and RTSInclude files), read as rts1.exe reads them: values,
+// defaults and units follow the RTS loaders (0x4770E0 / 0x477928 consists,
+// 0x44247C wagons and engines, 0x566944 file merging). See
+// docs/reverse/rolling-stock.md.
+
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include <openrts/core/vfs.hpp>
+
+namespace openrts::formats {
+
+// Brake shoes (openRTS; their friction under the realistic air,
+// simulation/brake_shoes.hpp): not given, cast iron, composite, disc pads,
+// wood (the first railways'; they char and catch fire).
+enum class BrakeShoe : std::uint8_t { unknown, cast_iron, composite, disc, wood };
+// A shoe type's name as the files give it, in any case: "cast_iron" /
+// "cast", "composite", "disc", "wood"; anything else is unknown.
+[[nodiscard]] BrakeShoe brake_shoe_from(std::string_view name);
+// Its name as written: "cast_iron", "composite", "disc", "wood", "" for unknown.
+[[nodiscard]] const char* brake_shoe_name(BrakeShoe shoe) noexcept;
+
+// The brake distributor (ВР) a car carries under the realistic air
+// (openRTS): ORTSBrakeDistributor's built-in names. inferred: none given,
+// the simulation infers it from the car (simulation::distributor_kind: EP
+// equipment 305, Type ( Freight ) 483, the rest 292). RTS and MSTS content
+// cannot tell a multiple unit's car from a locomotive's train, so a player
+// chooses it in the car menu, kept in a mod (docs/train.md).
+enum class BrakeDistributor : std::uint8_t {
+    inferred,
+    vr483,      // ВР 483 (freight)
+    vr292,      // ВР 292 (passenger)
+    evr305,     // ЭВР 305-000 with a 292: coaches of a locomotive's train
+    evr305_001, // ЭВР 305-001 with a 292: multiple units (a faster release)
+};
+// A built-in name in any case: "483" / "vr483", "292" / "vr292", "305" /
+// "305-000" / "evr305", "305-001" / "evr305-001"; anything else (a Luau
+// file) is none.
+[[nodiscard]] std::optional<BrakeDistributor> brake_distributor_from(std::string_view name);
+// Its name as written: "483", "292", "305-000", "305-001", "" for inferred.
+[[nodiscard]] const char* brake_distributor_name(BrakeDistributor distributor) noexcept;
+
+// ---- consists ---------------------------------------------------------------
+
+// FreightAnim of a consist entry (RTS "FreightAnim description"): a cargo or
+// another object fastened to the car, with its mass.
+struct ConsistFreight {
+    std::string shape;                 // FreightAnimShape, relative to the car's folder
+    std::uint32_t shape_location{};    // its second value
+    std::array<float, 3> position{};   // FreightAnimPosition, in the car
+    float mass{};                      // FreightAnimMass, kg
+    float volume{};                    // FreightAnimVolume, m³
+    std::string cargo_type;            // FreightAnimCargoType
+    std::int32_t cargo_id{};           // FreightAnimCargoID
+    // FreightAnimRemove ( ): not an object; takes the .wag's own FreightAnim
+    // off the car (RTS: "remove one of the standard FreightAnims written in
+    // the car's .wag"), the one of its shape, or any when it names none.
+    bool remove = false;
+};
+
+struct ConsistEntry {
+    bool engine = false;
+    std::uint32_t uid{};
+    std::string name;   // file stem, e.g. vl10k-1461a
+    std::string folder; // TRAINSET subfolder
+    bool flipped = false;
+    bool cold = false;                  // engines
+    std::optional<float> handbrake;     // HandbrakePercent
+    // PlaceDrag ( n ): chocks under the car, 1 its end towards the train's
+    // front, 2 towards the rear, 3 both (RTS 0x477928: car flags << 24).
+    std::uint8_t place_drag{};
+    std::vector<ConsistFreight> freight; // FreightAnim blocks
+    // openRTS: ORTSBrakeShoes ( front [rear] ): the shoes of the car's front
+    // and rear bogie (by the car's own ends), one value for both; unknown:
+    // the car's own (ORTSBrakeShoeType, else by its kind).
+    std::array<BrakeShoe, 2> shoes{};
+};
+
+struct ConsistDefinition {
+    std::string name;
+    float max_velocity{};  // MaxVelocity, first value (m/s)
+    float durability = 1.0f;
+    std::vector<ConsistEntry> entries; // front to back
+    std::string error;
+    [[nodiscard]] bool ok() const noexcept { return error.empty(); }
+};
+
+[[nodiscard]] ConsistDefinition parse_consist(std::string_view bytes);
+// `name` as RTS takes it (TRAINS\CONSISTS_RTS\<name>.con, then
+// TRAINS\CONSISTS\<name>.con), or a virtual path to a .con file.
+[[nodiscard]] ConsistDefinition load_consist(const core::Vfs& vfs, std::string_view name);
+[[nodiscard]] std::optional<core::VirtualPath> find_consist(const core::Vfs& vfs, std::string_view name);
+
+// ---- wagons and engines -----------------------------------------------------
+
+enum class WagonKind : std::uint8_t { freight, passenger, engine, tender, unknown };
+enum class EngineKind : std::uint8_t { electric, diesel, steam, unknown };
+
+// One coupling end (RTS 40-byte block).
+struct Coupling {
+    std::uint8_t type{};  // 0 automatic, 1 bar, 2 chain, 3 other
+    bool rigid = false;   // CouplingHasRigidConnection
+    float stiffness_tension{}, stiffness_compression{}; // N/m
+    float damping_tension{}, damping_compression{};     // N/m/s
+    float break_tension{}, break_compression{};         // N
+    float r0_tension{}, r0_compression{};               // m
+    float velocity{};
+};
+
+// MSTS Friction: the first five values (the second row is not used by RTS).
+struct Friction {
+    float c1{}, e1{}, transition{}, c2{}, e2{};
+};
+
+struct BrakeEquipment {
+    std::uint16_t equipment{}; // 1 triple_valve, 2 auxilary_reservoir, 4 ep_brake, 8 handbrake, 0x10 vacuum
+    std::uint16_t system{};    // 1 air_single_pipe, 2 ep, 4 twin / charge pipe, 8 vacuum_single_pipe
+    float max_handbrake_force{};        // N
+    float max_brake_force{};            // N
+    float triple_valve_ratio = 1.0f;
+    float max_release_rate{};           // atm/s
+    float max_application_rate{};       // atm/s
+    float max_auxiliary_charging_rate{}; // atm/s
+    float cylinder_pressure_for_max_force{}; // atm
+    float train_pipe_leak_rate{};       // atm/s
+    // openRTS: ORTSBrakeShoeType ( cast_iron | composite | disc | wood ).
+    BrakeShoe shoe = BrakeShoe::unknown;
+    // openRTS: ORTSBrakeForce ( N ): the brake force at the full cylinder
+    // (BrakeCylinderPressureForMaxBrakeBrakeForce) at 40 km/h for the
+    // realistic air's shoes, in place of MaxBrakeForce (which RTS's model
+    // keeps); 0: not given. Not scaled by ScaleBrakeForce / AddBrakeForce.
+    float realistic_brake_force{};
+    // openRTS: ORTSBrakeDistributor ( "483" | "292" | "305-000" | "305-001" ),
+    // a built-in distributor (BrakeDistributor), or ( "file.luau" ), one in
+    // Luau for the realistic air model (docs/scripting.md), its file next to
+    // the .wag / .eng; the source as read (load_wagon), or why not.
+    BrakeDistributor distributor = BrakeDistributor::inferred;
+    // The one the car has with no companion naming one (the file's, else the
+    // stock rules', else inferred), and whether a companion names it (the
+    // car menu's choice, kept in a mod).
+    BrakeDistributor default_distributor = BrakeDistributor::inferred;
+    bool distributor_in_companion = false;
+    // openRTS: ORTSBrakeSensor418 ( 0 | 1 ), the 418 (the pipe's break
+    // sensor) on a locomotive; none: as its distributor gives (a locomotive
+    // with the 483 has it, testers 2026-11-20). Only a locomotive with the
+    // 483 has one: 1 adds none to a 292 (simulation::sensor418_fitted).
+    std::optional<bool> sensor418;
+    // Open Rails's ORTSFreightAnims ( WagonEmptyWeight ( 22t ) ...
+    // FreightWeightWhenFull ( 70t ) ), kg, 0: not given: the car's tare and
+    // its freight's mass when full (the 265А-1 auto mode's load,
+    // simulation/auto_mode.hpp).
+    float empty_mass{};
+    float freight_full_mass{};
+    std::string distributor_script;
+    std::string distributor_source;
+    std::string distributor_error;
+};
+
+// EngExtended EngineParameters / AuxLibraryParameters entry (names lower
+// case, as RTS reads the file).
+struct EngineParameter {
+    std::string name;
+    float value{};
+    std::string text; // the quoted form, when the value is a string
+};
+
+// EngExtended AuxLibraries ( AuxLibrary ( ... ) ): an extra DLL run around
+// the main one (docs/reverse/train-dll.md section 7).
+// One state of a light (RTS keeps the first for a steady light).
+struct LightState {
+    std::uint32_t colour = 0xFFFFFFFFu; // LightColour, AARRGGBB
+    float duration{};
+    std::array<float, 3> position{};    // in the car's shape
+    std::array<float, 3> azimuth{};     // degrees: [1] turns it about the vertical (180: backwards)
+    std::array<float, 3> elevation{};   // degrees: [0] up / down
+    float transition{};
+    float radius{};                     // a glow's half size; a beam's reach, m
+    float angle{};                      // a beam's half angle, degrees
+    float source_radius{};
+};
+
+// An exterior light of a car (Lights / RTSLights). Type 0 is a glow sprite
+// (LightTexture), 1 a spotlight, 2 a sphere, 3 orthogonal, 4 a cone: the
+// light sources RTS's shaders take. A DLL switches them (LightObj Flags 8).
+struct LightDefinition {
+    std::uint8_t type{};
+    // Conditions: Headlight, Control, Service, Unit, TimeOfDay, Weather.
+    std::uint8_t headlight{}, control{}, service{}, unit{}, time_of_day{}, weather{};
+    float fade_in{}, fade_out{}, cycle{};
+    std::string texture;                // relative to TRAINS/TRAINSET
+    std::vector<LightState> states;
+    std::array<float, 3> attenuation{2.0f, 0.6f, 0.4f}; // kind (2 linear), start share, length share
+    float spot_exponent = 64.0f;        // SpotExponent x 128
+    // openRTS's photometric light (renderer/photometric.hpp; the experimental
+    // path): ORTSCandela, ORTSLumens, ORTSKelvin; 0 not given.
+    float candela{}, lumens{}, kelvin{};
+    // openRTS's own label (ORTSName ( "..." )), to tell lights apart in the
+    // inspector; RTS skips it.
+    std::string name;
+};
+
+// AuxLibrarySoundType: AMBIENT (no position), WAGON (at the car, with its
+// sound variables), ROUTEFORWAGON (a wagon sound looked up in the route's
+// SOUND first, then next to the engine).
+enum class AuxSoundType : std::uint8_t { ambient, wagon, route_for_wagon };
+
+struct AuxLibraryDefinition {
+    std::string name;   // AuxLibraryName
+    std::string module; // AuxLibraryModule, relative to the .eng folder
+    std::uint32_t variable_stack{};
+    std::vector<EngineParameter> parameters;
+    std::vector<std::pair<std::string, int>> calls; // AuxCall ( "run" order ), lower case
+    std::string sound;  // AuxLibrarySound, relative to the .eng folder
+    AuxSoundType sound_type = AuxSoundType::wagon;
+    std::array<float, 3> sound_position{}; // AuxLibrarySoundPosition, in the car
+    bool sound_external = false;    // AuxLibrarySoundExternal: fades with distance
+    bool sound_own_stack = false;   // AuxLibrarySoundOwnStack: no Var1..8 from the engine
+    bool sound_single_wagon = false; // AuxLibrarySoundSingleWagon: only with the player in the car
+};
+
+// One LineVoltage ( MinVoltage MaxVoltage MinFreq MaxFreq ) of
+// WorksOnLineVoltages: V and Hz (0 0 for DC).
+struct LineVoltageRange {
+    float min_voltage{}, max_voltage{};
+    float min_frequency{}, max_frequency{};
+    [[nodiscard]] bool contains(const float voltage, const float frequency) const noexcept {
+        return voltage >= min_voltage && voltage <= max_voltage && frequency >= min_frequency && frequency <= max_frequency;
+    }
+};
+
+// DieselSpecialEffects ( ExhaustN ( x y z  dx dy dz  size  [RTS:] Colour
+// Density Mass Magnitude Rate Dispersion Texture ) ) as rts1.exe 0x44247C
+// reads it, its defaults and limits; the smoke itself: 0x50D3B4.
+struct DieselExhaust {
+    std::array<float, 3> position{};
+    std::array<float, 3> direction{};
+    float size{};                       // the nozzle's width, m
+    std::uint32_t colour = 0xCF656577u; // ARGB
+    float density{};
+    float mass = 1.0f;                  // 0.5..5 when used
+    std::array<float, 2> magnitude{};   // idle, full load
+    std::array<float, 2> rate{};        // puffs a second: idle, full load
+    float dispersion = 1.0f;
+    std::string texture;                // relative to the engine's folder; empty: GLOBAL t_diesel_smoke.ace
+};
+
+struct EngineDefinition {
+    EngineKind kind = EngineKind::unknown;
+    float max_power{};            // W
+    float max_force{};            // N
+    float max_continuous_force{}; // N
+    float max_velocity{};         // m/s (used for the overspeed penalty)
+    float max_current{};
+    float sanding_speed{};
+    float max_sanding_time = -1.0f; // MaxSandingTime, s of sand (-1: unlimited)
+    float max_diesel_level = -1.0f; // MaxDieselLevel, l of fuel (-1: not given; RTS's DLL host starts it at 5000)
+    float main_reservoir_volume{};
+    // AirBrakesMainMaxAirPressure and AirBrakesCompressorRestartPressure: the
+    // compressor governor's cut-out and cut-in, atm (psi unless the file gives
+    // bar / kPa / inHg); 0: not given.
+    float main_reservoir_max{};
+    float compressor_restart{};
+    // openRTS: ORTSCompressorCapacity ( m³ of free air a minute ), the
+    // compressor's delivery under the realistic air; 0: a КТ-6's 5.3 (the
+    // stock rules give the multiple units' theirs).
+    float compressor_capacity{};
+    float dynamic_brake_max_force{};
+    std::uint32_t throttle_notches{};
+    std::string library_module; // EngExtended LibraryModule (legacy DLL), relative to the .eng folder
+    std::uint32_t library_param{}; // its second value (Locomotive::LibParam)
+    bool cab_view = false;      // CabView ( .cvf ): a driving cab (a motor car's Cabin may be a salon)
+    std::string cabin;          // EngExtended Cabin: the cab shape
+    std::uint32_t cabin_param{};
+    // EngExtended DoNotHideExtInCabin ( n ) & 3 (RTS 0x44247C): non-zero
+    // keeps the exterior shape drawn while the player is in the cab.
+    std::uint8_t keep_exterior_in_cab{};
+    std::uint32_t variable_stack{};
+    std::string series;         // LocomotiveSeries (CanWorkWith)
+    std::uint32_t num_engines{}; // NumEngines
+    std::uint32_t num_axles{};   // NumAxles
+    // NumEngines ( n EngineAxles ( k a1 .. ak ) ... ): the axles (from 0)
+    // each traction motor turns. RTS checks each motor's force against its
+    // axles' adhesion and spins those wheels when it slips (0x424488).
+    std::vector<std::vector<std::uint8_t>> engine_axles;
+    std::uint32_t max_slaves{};  // MaxNumSlaveLoco
+    std::array<std::uint8_t, 2> sme_cable{}; // SMECable ( front rear ): multiple-unit control cable
+    std::array<std::uint8_t, 2> hv_bus{};    // HVBus ( front rear )
+    // Pantographs without a DLL (rts1.exe 0x44247C, used by the AI logic in
+    // 0x424488): bit n-1 is pantograph n.
+    std::uint8_t exclude_pantographs{};  // ExcludePantograph ( n ), repeated: never raised
+    std::uint8_t always_use_panto{};     // AlwaysUsePanto ( bitmask ): raised whatever the direction
+    std::uint8_t lower_panto_on_stop{};  // LowerPantoOnStop ( bitmask ): lowered at a stop
+    float raise_second_panto_below{};    // RaiseSecondPantoWhenSpeedBelow, m/s (0: never)
+    // MaxLineCurrentVelocityIncrease ( MLC_B MLC_A ): the wire cools by
+    // MLC_B + MLC_A * speed a second (negative read as none).
+    std::array<float, 2> line_current_cooling{};
+    // EngExtended ORTSTrainPlugin: a native openRTS plugin (train_plugin.h),
+    // relative to the .eng folder. With it the legacy LibraryModule is not run.
+    std::string train_plugin;
+    std::vector<EngineParameter> parameters; // EngineParameters
+    std::vector<AuxLibraryDefinition> aux_libraries;
+    // MaDaDev's Brakes.dll among them (an AuxLibrary whose module is
+    // Brakes.dll), from its parameters: the cab control of its 395 valve
+    // (BR_395ID1), the display of its equalising reservoir gauge (BR_MANU1),
+    // the charging pressure (BR_ZARPRESS, atm), the cab controls of the
+    // charging pressure reducer (BR_REDID1), of the combined valve усл. 114
+    // (BR_KKID1), of the blocking device усл. 367 (BR_367ID1) and the
+    // state it works in (BR_367OPPOL); -1 / 0 when not given.
+    // BR_KPTID1: the КПТ, a second handle of the train brake (the ЭП2Д's,
+    // its states named as its 395's; Brakes.dll works the pipe from either).
+    struct BrakesLibrary {
+        bool present = false;
+        std::int32_t valve = -1;
+        std::int32_t controller = -1;
+        std::int32_t equalising_gauge = -1;
+        float charging{};
+        std::int32_t reducer = -1;
+        std::int32_t combined = -1;
+        std::int32_t block = -1;
+        std::int32_t block_operating = -1;
+        // The separating cock between the 395 and the brake pipe (BR_RAZID1,
+        // "Кран тормозной магистрали" on the ЭД9М): only with BR_RAZOBSHK
+        // non-zero; open while its switch is not 0 (Brakes.dll Run).
+        std::int32_t separating = -1;
+        // A locomotive with several cabs in one car (BR_NUMCABS; the ЭП20:
+        // BR_395ID2 ( 200 ) ... for its second): each cab's switches
+        // (BR_...ID1, ID2, ...). The fields above are the first cab's.
+        struct CabIds {
+            std::int32_t valve = -1, controller = -1, equalising_gauge = -1, reducer = -1, combined = -1, block = -1,
+                         separating = -1;
+        };
+        std::vector<CabIds> cabs;
+        // These settings with cab `k`'s switches (k from 0), no `cabs`.
+        [[nodiscard]] BrakesLibrary for_cab(const std::size_t k) const {
+            BrakesLibrary one = *this;
+            one.cabs.clear();
+            if (k < cabs.size()) {
+                const auto& c = cabs[k];
+                one.valve = c.valve;
+                one.controller = c.controller;
+                one.equalising_gauge = c.equalising_gauge;
+                one.reducer = c.reducer;
+                one.combined = c.combined;
+                one.block = c.block;
+                one.separating = separating >= 0 || c.separating >= 0 ? c.separating : -1;
+            }
+            return one;
+        }
+    };
+    BrakesLibrary brakes_library;
+    // EngExtended WorksOnLineVoltages: the supplies it works on, in file
+    // order (RTS gives the middle of the first on a route without an
+    // .electrotype, docs/electrification.md).
+    std::vector<LineVoltageRange> line_voltages;
+    float max_line_current{};          // MaxLineCurrent, A per raised pantograph
+    float max_line_current_burn_time{}; // MaxLineCurrentCatenaryBurnTime, s
+    // DieselSmokeEffect* (defaults for the exhausts' Magnitude and Rate).
+    float smoke_initial_magnitude{}, smoke_max_magnitude{}, smoke_initial_rate{}, smoke_max_rate{};
+    std::vector<DieselExhaust> exhausts;
+};
+
+struct WagonDefinition {
+    std::string name;
+    // load_wagon: Name ( "VL80s-606" ) of the Engine block, else of the
+    // Wagon block, as the file writes it (RTS reads the files lower-cased);
+    // for people only (the Discord profile). Empty without one.
+    std::string display_name;
+    WagonKind kind = WagonKind::unknown;
+    std::string shape;          // RTSWagonShape, else WagonShape
+    // FreightAnim ( shape Y1 Y2 ): a shape drawn with the car's, where the
+    // car's own is (its cargo, details, a shadow under it); its .rtswag's
+    // first. Y1 / Y2 (RTS: the shift empty and full) are not read: the
+    // content models the shape in place and writes "0 0", "1 1", "0.01 1",
+    // "3.25 3.25" alike.
+    std::string freight_shape;
+    float width{}, height{}, length{}; // Size, m
+    float mass{};               // kg (RTS reads tonnes)
+    float wheel_radius{};       // m
+    std::uint8_t wheels{};      // NumWheels
+    // Coupling blocks in file order; the second is a copy of the first when
+    // the file has one. RTS uses [0] at the joint behind a car and [1] at the
+    // joint ahead of it (swapped for a flipped car), see 0x505414.
+    std::array<Coupling, 2> couplings;
+    Friction friction;
+    std::array<float, 4> adhesion{};
+    float pantograph_raise_time = 3.0f; // PantographRaiseTime, s (RTS default 3; <= 0 is 3)
+    // PassengerCapacity: who boards at a stop (RTS 0x44247C: 200 for a
+    // Carriage without it, 0 for anything else; negative read as 0).
+    float passenger_capacity{};
+    float derail_rail_height{};
+    float derail_rail_force = 240000.0f;
+    float derail_buffer_force{};
+    // Body on its springs (RTS 0x44247C, used by 0x4F5B34).
+    double frame_spring_stiffness{}; // FrameSpringStiffness, default mass * 30
+    double frame_spring_damping{};   // FrameSpringDamping, default mass * 1.25
+    // FrameOscCorrection: lateral amplitude, lateral frequency, vertical
+    // amplitude factors (default 1, negative read as 0).
+    float frame_osc_correction[3]{1.0f, 1.0f, 1.0f};
+    BrakeEquipment brakes;
+    std::string sound;          // RTSExteriorSound, else Sound
+    std::string cab_sound;      // RTSCabinSound
+    // A passenger car's salon (RTS 0x44247C, loaded by 0x515434): Wagon
+    // Interior ( InteriorFile ( "x.s" flipped ) SoundInt ( "x.sms" )
+    // DoNotHideExtInSalon ( n ) ). The file is relative to the car's folder
+    // (a .repaint too), turned round in the car when flipped & 3 is not 0;
+    // the sound is relative to its SOUND folder; DoNotHideExtInSalon & 3 not
+    // 0 keeps the exterior drawn while the player is inside. RTS reads the
+    // last two only with an InteriorFile.
+    std::string interior;
+    std::uint8_t interior_flipped{};
+    std::string interior_sound;
+    std::uint8_t keep_exterior_in_salon{};
+    // Lights ( n Light ( ... ) ) and RTSLights: by LightID (RTS 0x44247C,
+    // 0x50036C); an entry that was never given has no states.
+    std::vector<LightDefinition> lights;
+    // SMECable / HVBus ( front rear ) in the Wagon block of a car without
+    // an engine: the cables run through it (a DMU's or an EMU's trailers,
+    // .rtswag: Д1, ЭР2К; without them a motor car behind the trailers was
+    // no slave of the head car, and the Д1's second diesel did not start).
+    std::array<std::uint8_t, 2> sme_cable{};
+    std::array<std::uint8_t, 2> hv_bus{};
+    std::optional<EngineDefinition> engine;
+    std::string error;
+    [[nodiscard]] bool ok() const noexcept { return error.empty(); }
+    // The car's cable ends ( front rear ): an engine's from EngExtended, a
+    // wagon's from its Wagon block.
+    [[nodiscard]] const std::array<std::uint8_t, 2>& cable_ends(const bool hv) const noexcept {
+        if (engine) return hv ? engine->hv_bus : engine->sme_cable;
+        return hv ? hv_bus : sme_cable;
+    }
+};
+
+// Parses one wagon / engine text (already merged with its companions).
+[[nodiscard]] WagonDefinition parse_wagon(std::string_view bytes);
+// TRAINS\TRAINSET\<folder>\<name>.wag or .eng with its .rtswag / .rtseng
+// companion and RTSInclude files merged as RTS does, then openRTS's own
+// companion (wagon_override_path) merged the same way over them.
+// What openRTS's stock rules (simulation::StockRules, Luau) give a car over
+// its file: the file < the rules < the companion. A distributor the file
+// names (or a Luau one) stays; the compressor's governor goes over the
+// file's.
+struct WagonOverrides {
+    std::optional<BrakeDistributor> distributor;
+    std::optional<float> compressor_on, compressor_off; // atm
+    std::optional<float> compressor_capacity;           // m³ of free air a minute
+};
+// The car as parsed, its folder, its file (with the extension), an .eng.
+using WagonRules = std::function<WagonOverrides(const struct WagonDefinition& car, std::string_view folder, std::string_view file,
+                                                bool engine)>;
+[[nodiscard]] WagonDefinition load_wagon(const core::Vfs& vfs, std::string_view folder, std::string_view name,
+                                         bool engine, const WagonRules& rules = {});
+[[nodiscard]] core::VirtualPath wagon_path(std::string_view folder, std::string_view name, bool engine);
+// A car whose files this computer does not have, of the size (m) and mass
+// (kg) a network game's train gives it: a plain freight car with an air
+// brake, put in its place so the train is still there (openRTS, testers
+// 2026-12-05: the ДСП saw no train whose locomotive he lacked).
+[[nodiscard]] WagonDefinition stand_in_wagon(float width, float height, float length, float mass);
+// openRTS's companion of a .wag / .eng: <name>.wag.openrts / .eng.openrts,
+// in the file's syntax (Wagon ( ... ) / Engine ( ... ) blocks), merged as RTS
+// merges its .rtswag (its values found first). A mod carries it
+// (MODS_OPENRTS/<mod>/TRAINS/TRAINSET/<folder>/...), so a player's choice
+// (the car menu's distributor) changes nothing of the content's own files.
+[[nodiscard]] core::VirtualPath wagon_override_path(std::string_view folder, std::string_view name, bool engine);
+// `text` (a companion's, may be empty) with its Wagon block's
+// ORTSBrakeDistributor set to `distributor`, or taken out for inferred; the
+// rest kept. Empty when nothing is left in it.
+[[nodiscard]] std::string set_override_distributor(std::string_view text, BrakeDistributor distributor);
+// The same with ORTSBrakeSensor418 ( 0 | 1 ), taken out for none.
+[[nodiscard]] std::string set_override_sensor418(std::string_view text, std::optional<bool> fitted);
+// The lights as a companion's Lights block (every light, by LightID) and an
+// empty RTSLights (the file's own would be added after them).
+[[nodiscard]] std::string write_lights(const std::vector<LightDefinition>& lights);
+// `text` (a companion's) with its Lights / RTSLights blocks replaced by
+// `lights`' (the inspector's lamps), or taken out for none.
+[[nodiscard]] std::string set_override_lights(std::string_view text, const std::optional<std::vector<LightDefinition>>& lights);
+
+// RTS value readers, exposed for tests.
+[[nodiscard]] double rts_quantity_value(std::string_view token);
+[[nodiscard]] double rts_product_value(std::string_view token);
+
+} // namespace openrts::formats

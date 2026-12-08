@@ -1,0 +1,1475 @@
+# Experimental path: shadows, every lamp, ambient occlusion, haze
+
+RTS never had these. They belong to the experimental shading path
+(`ShadingPath::experimental`); the RTS-compatible path does not use them and
+draws as RTS does. The code is `renderer::SceneEffects`
+(`include/openrts/renderer/scene_effects.hpp`, `renderer/src/scene_effects.cpp`),
+read by the model and terrain shaders as bind group 2.
+
+## The frame
+
+1. The scene submits its models (`ModelRenderer::begin_frame`, `submit`),
+   then `ModelRenderer::prepare` builds the draws and uploads the frame data
+   once for every pass that follows.
+2. `SceneEffects::begin_frame`: the cascades, the light lists and the
+   effects uniform for this camera.
+3. `SceneEffects::record`, before the main pass:
+   - each shadow cascade: a depth pass of the terrain and every model that
+     writes depth and is not blended, the cab included;
+   - the camera's depth pre-pass (single-sampled), GTAO from it, a
+     depth-aware blur;
+   - the light clusters (a compute pass).
+   Each depth pass culls what it draws by its own frustum: model instances
+   by their bounding spheres (every slot has its own run of instance ids),
+   terrain patches by theirs, neighbouring patches drawn in one call.
+4. The main pass: the experimental shaders read the shadow map, the
+   occlusion, the clusters and the haze parameters.
+
+### The frame's encoding (2026-11-16, PBR stage 0)
+
+With `--hdr` the scene is drawn into an RGBA16F frame and a tone curve
+makes the screen's picture. Until 2026-11-16 that frame held display
+colours (gamma 2.2) on both paths: the experimental shaders computed in
+linear light and encoded their result, and the tone mapper decoded it again.
+Now the experimental path's HDR frame holds linear light (the ground for
+PBR: blending, MSAA's resolve, the bloom's filtering all in linear light);
+the RTS path's frame, and any frame without `--hdr`, keeps RTS's display
+colours, blended as RTS blends them. `renderer::frame_encoding()` says which
+for the frame: the window sets it once a frame before anything writes its
+uniforms (the HDR frame there, the experimental path, `linear_hdr()`), and
+every pass that writes the frame or reads it takes it from there, so a
+frame has one encoding throughout and the path can be switched at any frame.
+
+| Pass | In a linear frame | Otherwise |
+|---|---|---|
+| Models, experimental shader | the light as computed (no shoulder); RTS's fog (aerial perspective off) mixed in linear light | display-encoded, the shoulder without HDR |
+| Models, RTS shader | RTS's display colour decoded (`pow 2.2`) | as RTS |
+| Terrain (both shaders), the openRTS water | as the models | as before |
+| openRTS's sky, the frame's slot | its light as it is, over the moon by what the clouds let through | gamma 2.2; the water's probe faces always gamma |
+| RTS's sky dome and satellites | per draw (the draw uniform's `padding`, slot 0): decoded | as RTS; the probe faces gamma |
+| Light sprites (signals, headlights, rain, smoke) | added: `(texel x colour x alpha)^2.2`; laid over: `(texel x colour)^2.2 x alpha`, premultiplied | as before |
+| Track and signal lines, helper lines | the colour decoded (the line uniform; the wide lines on the CPU) | as before |
+| Cab screens (straight and supersampled) | the display colour decoded | as before |
+| Lightning | decoded | as before |
+| The clear colour | decoded | as given |
+| Bloom (reads the frame and its lights' source) | reads linear light; the night's "bright texture" test re-encodes | decodes `pow 2.2` |
+| Light shafts | their own scene-linear image, unchanged | |
+| Tone mapper | linear in; the curve "none" encodes again | decodes `pow 2.2` |
+
+The occlusion probe writes no colour; the panels are drawn on the screen
+after the tone curve; captures are taken of the screen. No pass keeps a
+history in the frame's encoding (the clouds' history and the lightning's
+glow hold their own light, the bloom and the light shafts are made anew
+each frame), so a switch of path leaves nothing behind.
+
+An opaque surface comes out the same in either encoding; what blends
+changes: glass, blended foliage edges, rain and smoke laid over, overlapping
+glows, the MSAA's edges, RTS's fog with the aerial perspective off.
+
+The switch to compare: the viewer panel's «HDR-кадр в линейном свете»
+beside the tone curve, or `--hdr-encoding linear|gamma` (linear by
+default); it goes once the PBR stages have been checked against it.
+`tools/render-check/render_check.py` runs the stage's eight scenes in each
+encoding and on the RTS path and prints the HDR frame's light by region
+(`--capture` with `--hdr` prints it: the luminance decoded to linear light
+whatever the encoding, so the two compare), the GPU's time, the bindings and
+the video memory; `--capture-switch-path` switches the path at a third of
+the capture's time and back at two thirds.
+
+Checked on 2026-11-16 (`render_check.py`, 1280 x 720, MSAA 4x): every
+scene in both encodings and on the RTS path without a WebGPU error. Linear
+against gamma 2.2, the mean linear luminance: the open stretch by day
++0.6 %, the shiny locomotive +1.0 %, the tunnel +4 % (a hundredth of the day's light), the works' lit
+windows at night 0 %, the sky +0.3 %, the station at night +1.6 % (its
+middle ninth +5 %: thin wires and lines resolved in linear light), the cab
+by day +1.4 %, the cab's glass in rain at dusk +3.4 %; the 99th percentile
+within 1 %, 3 % in the rain. Switched to the RTS path and back during a capture (day, cab,
+night) the frame came out as without the switch, to four decimals. Against
+v0.14.6 (the same scenes, the captured screens): the RTS path and the
+experimental path in gamma 2.2 the same but for a few pixels of the moving
+traffic and rain (the cab by day differs by the light in the cab, added the
+same day). The bindings and the textures of each scene are the same in
+either encoding; the GPU's time did not change beyond its run-to-run spread.
+
+### HDR output (2026-11-26)
+
+To a monitor with HDR on in Windows: the launcher's "HDR output" (with
+HDR, DirectX 12; `--hdr-output`). The swap chain is RGBA16Float, which
+DirectX 12 presents as scRGB (linear Rec.709, 1 = 80 nits). The tone curve
+writes light there instead of an 8-bit picture: an ordinary white (the
+SDR picture's 1) at the **paper white** (200 nits by default), the
+highlights (the sun, lamps, the bloom) rolled off by Khronos PBR Neutral to
+the **monitor's peak** (1000 nits by default) rather than cut at the white;
+AgX and the night as the SDR picture at the paper white. The panels are
+drawn into an 8-bit texture of their own and laid over at the paper white
+(`renderer/hdr_output.hpp`, `UiCompositor`). Both brightnesses in the
+launcher and live in the game's tone settings (`--hdr-paper-white`,
+`--hdr-peak`). The "HDR calibration" button (by them in the game) shows
+two patterns: the peak (a square at the peak set on a field at 10 000
+nits: gone once it is the display's own) and the white (greys at the
+paper white, a bar at the peak). Not on Vulkan or OpenGL (their float swap chain stays SDR),
+in VR or in a capture.
+
+### Physically based light (2026-11-16, PBR stage 1)
+
+In the linear HDR frame the experimental path lights a surface by a
+physically based BRDF instead of its Blinn-Phong: the sun, every lamp
+(clustered or RTS's rings, as given by their shapes and the physical
+falloff), and the cab's and salon's lamps. The reflection is GGX
+(Trowbridge-Reitz) with the height-correlated Smith visibility and Schlick's
+Fresnel; what is not reflected is Lambert. It is in the scene's light scale:
+a white Lambert surface facing a light shows that light (RTS's sun is about
+1 at noon), so Lambert is the albedo times the light and a reflection is the
+specular BRDF times pi. The way to a lamp is taken from its light space (the
+light at the origin, an orthogonal light along +z, an array's nearest
+element). The sky light, the ground bounce and the light in the cab by day
+stay Lambert on the albedo until the sky lights the scene itself (stage 2, below);
+FullBright and the unlit shaders, HalfBright, DarkShade and the vertex
+colour's emission keep their light as before.
+
+A surface's parameters are glTF's, so openRTS's own materials (stage 4) set
+the same fields and export as glTF would have them: roughness, metallic, a
+dielectric's F0 (4 %: IOR 1.5) and KHR_materials_specular's specularFactor
+(the Fresnel term times it, at grazing angles too; what is not reflected is
+Lambert). Until then they come from RTS's data alone, the primitive's light
+material (`include/openrts/renderer/pbr.hpp`, the per-draw `surface` of the
+models' draws and the terrain's frame):
+
+| RTS light material | Roughness | Specular | Why |
+|---|---|---|---|
+| HiShine (-7) | 0.35 | 1 | the highlight's peak as the old Blinn-Phong's (0.6): x1.1 |
+| LoShine (-6) | 0.5 | 1 | as its old one (0.25): x0.64, its width alike |
+| Normal (-5) and any other | 1 | 0.1 | matte; see below |
+| Circumference (-9), DarkShade (-12) | - | 0 | Lambert alone |
+| The ground (terrain) | 1 | 0 | Lambert alone; see below |
+
+Everything is a dielectric: nothing in RTS's data says metal. The first try
+gave every surface a full dielectric reflection, and the captures showed why
+that is wrong for RTS's content: the open stretch by day came out 23 %
+brighter (median), its trees and bushes white, and towards a low sun the
+ballast of the tracks a silver sheet. Trees, bushes and grass tufts are
+Circumference, their normals made to point up so they light evenly: a
+reflection on them is of a surface that is not there. The ground's and the
+ballast's textures show grass, earth and stones drawn on a flat face; their
+blades and stones hide most of their own reflection, while the flat face
+gives a smooth plane's sheen, which at grazing angles is many times the
+Lambert light (Fresnel and Smith grow there). Normal stands as much for such
+faces as for paint, so it is fully rough with a tenth of the reflection;
+the ground none, until a route's materials say more. The author chose the
+shine by the light material, so LoShine and HiShine reflect fully.
+
+Normal's values were first roughness 0.7 and a quarter of the reflection
+(the sun still showing on a painted side). At night under a lamp ahead the
+track's sleepers and ballast (Normal in MSTS's track shapes) then looked
+glossy and flat, their texture lost in an even sheen: at the lamp's grazing
+mirror angle the reflection came to about 1.2 of the lamp's light, against
+the ballast's own tenth or so. Fully rough with a tenth it is 0.06 there
+(`tests/pbr_material_test`), about the old faint highlight's, and the
+highlight at normal incidence is 2.5 % of the old Blinn-Phong one. Checked
+(2026-11-16, PBR on against off): the station at night +1.6 % (was +5.7 %),
+the cab's glass in rain at dusk +1 % (was +12 %), the ballast's spread of
+light as without PBR (its darkest 5 % no longer lifted).
+
+The switch: the panel's «Физически корректный свет (PBR: отражения GGX;
+выкл.: как раньше)» at the top of the new renderer's settings, kept as
+`pbr` (on by default); `--pbr on|off` for a run. It needs the HDR frame in
+linear light: without HDR, or with the frame in gamma 2.2, it is greyed and
+the reason shown beside it, and the path lights as before. Off, the light is
+computed exactly as before stage 1 (the old formula is kept apart, not
+rewritten).
+
+Checked on 2026-11-16 (`render_check.py --variants=linear,pbr`, with two
+scenes of a low sun added): every scene without a WebGPU error. The mean
+linear luminance with PBR against without: the open stretch by day -0.1 %,
+at a low sun +0.6 % (its middle third +3.7 %: the far tracks' ballast and
+the wires towards the sun), the shiny locomotive +0.3 %, at a low sun 0 %,
+the cab by day +0.5 %, the station at night +5 % (its middle ninth +11 %:
+the lamps' reflections on the locomotive and the rails), the cab's glass in
+rain at dusk +12 % (the station's lamps ahead on the wet-looking ballast),
+the tunnel and the works' windows at night 0 %, the sky's view -0.4 % (the
+ground -4 %: what is reflected away from the eye is taken from the Lambert
+part). Switched to the RTS path and back during a capture, the frame came
+out as without the switch. The RTS path, the experimental path in gamma
+2.2 and the linear one with PBR off against stage 0's captures: the same
+within two runs' own spread (93-99.98 % of the pixels identical, at most a
+few levels: the clouds and the traffic move between runs).
+
+### The sky's light (2026-11-16, PBR stage 2)
+
+With the physically based light the sky lights the scene itself, image
+based: what a surface takes from the sky and the ground under it is what
+the sky's probe shows (`include/openrts/renderer/sky_light.hpp`,
+`renderer::SkyLight`), no longer the environment's ambient colour with its
+corrections. Each frame, after the main pass:
+
+- **The probe** (`SkyRenderer::render_reflection_probe`, 128 x 128 a face,
+  one face a frame) is drawn while this light is on, not only for the
+  openRTS water: openRTS's sky (atmosphere, clouds, the moon) or RTS's
+  dome. It keeps the frame's encoding of the water's (gamma 2.2 in the HDR
+  format); the light is made from it decoded to linear light, every part
+  not a finite number dropped, each texel at most 16 (the sun's disc,
+  thousands of times the sky round it, is the direct light's).
+- **The ground** under the horizon: the probe holds the horizon's haze or
+  RTS's clear colour there, not the land. It is replaced by a Lambert plane
+  of the ground's reflectance (`ground_bounce`, 0.2 by default) lit by the
+  sun and by the sky over it, `ground_bounce * (sun * sun.y + sky up)`: the
+  ground's bounce as the lower hemisphere; the separate bounce term is off.
+- **SH9** (a compute pass, 64 x 64 ways a face, each by its solid angle):
+  the sky over the horizon as spherical harmonics of the 3rd order, the
+  ground added as its hemisphere's closed form. A surface's Lambert light
+  is their irradiance over pi (Ramamoorthi and Hanrahan).
+- **The prefiltered cube** (compute): the source (the probe linear with the
+  ground, 128 .. 1 in mips) prefiltered by GGX into five mips, roughness
+  0, 1/4, 1/2, 3/4, 1 (128 .. 8 a face), 48 samples a texel, each from the
+  source's mip its solid angle fits (filtered importance sampling).
+- **The split sum's table** (64 x 64, made once on the CPU): F0's scale and
+  bias at n.v and roughness, GGX with the height-correlated Smith
+  visibility as the direct light's.
+
+A surface then takes, in the model and terrain shaders:
+
+- Lambert: the SH9's light at its normal, times the ambient occlusion,
+  less the share its reflection takes;
+- its reflection: the prefiltered cube the way it reflects most (Lagarde's
+  dominant direction), times `specular * (F0 * A + B)` (the specular factor
+  of stage 1: Normal a tenth, Circumference and the ground none), less
+  what the occlusion hides of it (Lagarde's specular occlusion).
+
+**RTS's environment at night.** openRTS's sky gives almost nothing at night
+(the night's glow; the moon is a small disc in the probe), where RTS's
+environments give the night's sky light (Kuban: its moon's ambient), which
+the night sky light factor scales. That light, where the environment's sun
+is gone (`sky colour * night factor * (1 - the sun's strength)`), is the
+least the sky gives, Lambert and reflection: taken where it is more than the
+sky's own, never added to it. Nights look as before (the station at night
+and the works' windows: 0 %).
+
+**Units, checked by numbers** (`tests/sky_light_test`, R11). openRTS's sky
+is scaled so a white surface in the sun shows about 1 (`native_sky_sun`).
+Its light on a white surface facing up, clear sky, 300 m above the sea:
+
+| sun | light facing up (rgb) |
+|---|---|
+| 60 deg | 0.150 0.280 0.521 |
+| 30 deg | 0.145 0.258 0.452 |
+| 10 deg | 0.130 0.195 0.288 |
+| 2 deg | 0.087 0.084 0.092 |
+
+About a quarter of the sun's light, and blue: a hazy clear summer sky
+gives 0.1 .. 0.3 of the direct sun on a level surface. Kuban's summer
+environment (`Badlands_SummerClear.env`) has the sun ffffffff (1.0 linear)
+and the ambient 808080 (0.218); the experimental path's old sky light took
+35 % of it by full sun, 0.076 facing up: shadows a third as bright as the
+sky makes them. So by day the scene is brighter where the sky lights it:
+the open stretch's median +44 %, the cab's +34 %.
+
+**The sky round the eye.** The probe sees the sky from above the land; in a
+tunnel there is none of it. Ways of the view above the horizon (8 x 6 over
+the view) are tested by the occlusion probe twice each: 6 m out (past the
+cab or salon round the eye: a way out through a window) and on the far plane
+(the sky itself). Each way out counts for its bin round the eye in the
+world (12 azimuths by 3 heights above the horizon): the bin keeps the share
+of its ways that reached the sky and where the eye was. The openness is the
+bins' mean, those seen 30 m and more away weighing less (e^-d/30 m),
+`clamp(2 * mean - 0.1, 0.1, 1)`, eased (opening in about half a second,
+closing in one). Turning the head leaves it as it is; until 2026-11-17 it
+took the view's ways alone, and in a cab the sky's light dimmed looking at a
+dark corner and rose at the windows, an auto exposure the wrong way round
+(testers). The sky's light is taken by it within 150 m of the eye,
+fading out to 400 m (the land beyond a tunnel's mouth keeps its light). A
+tenth at least: what a tunnel's mouths let in, thrown about; deep in it the
+train's lamps light it. In the cab or salon (its box, `ModelRoom`) the light
+thrown about the room (`indoor_light`) takes the sky's light facing up
+instead of the environment's ambient, and a surface's reflection of the sky
+is a third (it reflects mostly the room; about the windows' share).
+
+**The switch.** Under «Физически корректный свет»: «Свет неба от самого
+неба (IBL; выкл.: старый свет неба, для проверки)», not kept; `--sky-light
+on|off` for a run. Off, the light is stage 1's. `--native-sky on|off`
+chooses openRTS's sky or RTS's dome for a run.
+
+**Checked** on 2026-11-16 (`render_check.py`, variants `pbr1` the old sky
+light, `pbr` the sky's own, and `pbr1_dome` / `pbr_dome` under RTS's dome;
+1280 x 720, 4x MSAA): every scene without a WebGPU error. The median of the
+linear luminance, the sky's own against the old:
+
+| scene | openRTS's sky | RTS's dome |
+|---|---|---|
+| open stretch by day | 0.103 -> 0.148 (+44 %) | 0.101 -> 0.140 (+40 %) |
+| shiny locomotive by day | 0.108 -> 0.138 (+28 %) | 0.106 -> 0.132 (+25 %) |
+| cab by day | 0.049 -> 0.066 (+34 %) | 0.048 -> 0.064 (+33 %) |
+| open stretch, low sun | 0.076 -> 0.108 (+43 %) | |
+| locomotive, low sun | 0.065 -> 0.086 (+32 %) | |
+| station at night (mean) | 0.0203 -> 0.0204 | 0.0187 -> 0.0187 |
+| works' windows at night | 0 % | |
+| tunnel (mean) | 0.0027 -> 0.0027 | |
+| the sky's view (mean) | -0.3 % | |
+
+The openness measured: the open stretch, the cab by day and the cab in rain
+at dusk 1, the tunnel 0.1 (without the floor its walls went black). The
+probe costs 0.04 .. 0.11 ms of the GPU, the sky's light 0.16 .. 0.27 ms
+(RTX 4070 Ti SUPER). The shadows turn bluish and lighter, as under a real
+sky; the dome's probe gives about the same light as openRTS's sky.
+
+What it does not do yet: the openness is the eye's, so a tunnel's far walls
+past 400 m take the full sky; a cab reflects a fixed third of the sky, not
+what its windows show; the probe is a face a frame behind (six frames for a
+turn of the sun). Local probes (stations, tunnels) and screen-space
+reflections are later.
+
+**Tuning it** (2026-11-17; under the switch, kept with the other effects,
+`SceneEffectSettings::sky_light_*`; for one run the flags):
+
+| Setting | Default | Flag | What |
+|---|---|---|---|
+| Sky light strength | 1 (0..2) | `--sky-light-strength` | the diffuse part, a factor |
+| Sky reflections strength | 1 (0..2) | `--sky-reflections` | the reflections, a factor |
+| Sky reflections in the cab and salon | 0.35 (0..1) | `--sky-reflections-indoors` | their share indoors (the third above) |
+| Sky light in a tunnel, at least | 0.1 (0..0.5) | `--sky-light-tunnel` | the least of it near the eye (the floor above) |
+
+"Sky light: defaults" puts all four back. The probe's openness is taken
+from 0 now; the floor is the setting's. Checked (`render_check.py`, the
+variants `pbr_sky_dim` 0.5 / 0.5 and `pbr_sky_bright` 1.5 / 1.5): the open
+stretch by day, the frame's median 0.077 / 0.105 / 0.134, the bottom
+0.058 / 0.079 / 0.101, the sky itself unchanged.
+
+### Auto exposure (2026-11-17, PBR stage 3)
+
+The eye getting used to the light: out of a tunnel the picture is too bright
+for a moment, in a cab by day the dashboard is seen without turning the
+exposure up by hand. On by default since 2026-11-17, gently (strength 0.21,
+at most 3 stops either way: the user's own tuning after a drive, 0.15, 1.5
+and 1 stops before; with the sky's openness held by direction, below); it works with the experimental
+renderer, HDR and a tone curve only, the RTS path is drawn as before
+(«Автоэкспозиция» under the exposure in the HDR panel and in the start
+menu's Graphics; `--auto-exposure on|off` for one run). With it the night
+exposure's default went from 2 to 1.5: the auto exposure brightens a night
+by itself (a night by the station's lamps x 1.53, x 2.3 with the night
+exposure). All of it on the GPU, nothing waits for the frame to come back
+(`renderer::AutoExposure`, `renderer/src/auto_exposure.cpp`):
+
+- **Measuring.** A compute pass reads every few pixels of the HDR frame
+  (about 640 a row) and counts the log2 of their luminance in a histogram of
+  128 bins from 2^-14 to 2^6, black in a bin of its own; the middle of the
+  picture weighs three times its edges.
+- **The level.** A second pass takes the histogram's mean without the
+  darkest and the brightest tenth (a lamp or the sun in view does not
+  darken the whole picture, a black corner does not brighten it) and the
+  adapted level follows it, `adapted += (measured − adapted)(1 − e^(−dt·rate))`,
+  rate 3/s towards light and 1/s towards the dark (times the speed setting):
+  the eye is dazzled briefly and gets used to the dark slowly.
+- **The factor.** `2 ^ clamp(strength · (key − adapted), −down, up)`, key
+  −3.0, the log2 luminance the open stretch at noon measures: there the
+  exposure stays as set. The tone curve multiplies the set exposure (the
+  night's too) by it, read straight from the GPU's buffer; the Exposure
+  slider becomes a correction on top («Поправка экспозиции»).
+
+A strength under 1 keeps the scenes' own character: a tunnel or a night
+stays darker than a sunny field, only less so. While a route is loading the
+level starts from the frame at once (no bright flash after the loading
+screen's dark), and again each time it is turned on.
+
+| Setting | Default | Key in `viewer_state.ini` | What |
+|---|---|---|---|
+| Auto exposure | on | `auto_exposure` | on or off (`--auto-exposure on\|off`) |
+| How far it follows the light | 0.21 (0..1) | `auto_exposure_strength` | 1: every scene to the key (`--auto-exposure-strength`) |
+| Darkens a bright scene by at most | 3 stops (0..3) | `auto_exposure_down` | |
+| Brightens a dark scene by at most | 3 stops (0..3) | `auto_exposure_up` | the night curve already brightens a night twice |
+| How fast it gets used to the light | 1 (0.1..5) | `auto_exposure_speed` | a factor on both rates |
+
+The panel shows the factor now («сейчас: x 1.76 (+0.8 ступени)»), read a
+frame or two late without waiting; a capture's log has the measured and
+adapted levels and the factor (`auto exposure: ...`). Measured
+(`render_check.py`, the variant `pbr_ae` against `pbr`, the picture's mean
+on the screen, 0..255; the factor at the first tuning's strength 0.7 and at
+the default 0.15; the render check turns it off but in `pbr_ae`):
+
+| scene | measured log2 | factor, 0.7 | factor, 0.15 | the picture's mean, 0.7 |
+|---|---|---|---|---|
+| the open stretch at noon | −2.92 | 0.96 | 0.99 | 99.0 -> 97.1 |
+| shiny day | −3.18 | 1.09 | 1.02 | |
+| low sun | −3.62 | 1.35 | 1.07 | |
+| the cab by day | −4.16 | 1.76 | 1.13 | 57.9 -> 82.4 |
+| night, the station's lamps | −7.11 | 2 (the limit) | 1.53 | 16.2 -> 27.1 |
+| night, textures | −8.31 | 2 (the limit) | 1.74 | |
+| the cab in rain at dusk | −9.46 | 2 (the limit) | 1.96 | |
+
+At a strength this low the limits are not reached (the brightening's 1 stop
+takes a scene 6.7 stops under the key); they matter from about 0.5 up.
+
+It costs 0.033 .. 0.035 ms of the GPU (RTX 4070 Ti SUPER, 1920 x 1080; the
+pass «auto exposure» in the panel's Performance). `tests/auto_exposure_test.cpp`
+checks it on a headless device: a grey frame measures as its log2, the
+factor is 1 at the key, the limits hold, and the adaptation takes 95 % of
+the way towards light and 63 % towards the dark in a second.
+
+What it does not do yet: the factor is the frame's, not the eye's spot (a
+bright window in a dark cab is the frame's mean), and the dazzle out of a
+tunnel is the tone curve's, not a glare of its own.
+
+### openRTS materials (2026-11-17, PBR stage 4)
+
+Beyond RTS's light materials a surface's roughness, metallic, occlusion,
+normal map and emission come from openRTS's material files, JSON5 in the
+VFS: `body.material.json5` beside `body.ace` for every model drawing it,
+`loco.s.material.json5` beside a shape for some of its parts, merged field
+by field over RTS's. Without them nothing changes (checked: the eight
+scenes' captures before and after match to the frame's noise). The whole
+of it, the format, the tools (`openrts-shape export` to glTF, the
+inspector's "PBR material", the debug views `--material-view`) and how to
+make one: [pbr-materials.md](pbr-materials.md).
+
+## Sun shadows
+
+By default three cascades of a 2048 x 2048 depth array up to 250 m from the
+camera (practical split, lambda 0.8: about 0-17 m, 17-45 m and 45-250 m; a
+shadow map texel of about 1-2 cm, 3-4 cm and 15-20 cm). Each cascade is the bounding sphere of its
+slice of the view seen orthographically from the sun, its origin snapped to
+whole texels so the shadows do not swim as the camera moves, and 300 m more
+towards the sun for casters out of view. Objects out of view within the
+shadow distance are submitted as shadow casters only
+(`ModelRenderer::submit_shadow_caster`). The depth passes are biased by the
+slope; the lookup pushes the point off its surface by a texel (more on
+slopes and with the softness) and filters 16 compares on a disc (a Vogel
+disc turned per pixel), its radius the softness in texels. Shadows go with
+the sun's strength, out over its last degree above the horizon (until
+2026-11-21 from 8 degrees down to 1 while its light stayed: a rising sun
+shone through walls, a cab's back wall cast nothing on the desk, testers),
+and out over the last tenth of the distance; at night there are none. A low
+sun's light is the clouds' too: where their shadow map does not reach (it
+fades out below some 7 degrees), the cover takes it (CloudShadow::low_sun).
+
+Settings (panel, under «Тени от солнца»; `--shadow-settings
+distance,size,cascades,softness` for one run):
+- «Дальность теней» 100-1000 m (`shadow_distance`);
+- «Качество теней»: each cascade's map 1024, 2048 or 4096 texels a side
+  (`shadow_quality`; 4096 is 64 MB a cascade);
+- «Каскады теней» 2-4 (`shadow_cascades`);
+- «Мягкость теней» 0.5-4 texels (`shadow_softness`).
+
+Measured as below: off 2.57 ms, 250 m / 2048 / 3 / 1.0 3.83 ms, 100 m /
+1024 / 2 2.99 ms, 1000 m / 4096 / 4 4.28 ms; the softness costs nothing.
+
+Where the time goes (2026-11-17, Ultra 453 m / 4096 / 4, the 2ЭС6's cab by
+day, RTX 4070 Ti SUPER; the cascades' GPU pass 1.88 ms, the cab's map
+0.51): the terrain 0.17 ms of it, the models the rest, the alpha-tested
+ones (trees, fences: a texture read and a discard per fragment, layer over
+layer) 1.2 ms. The pass scales with the maps' texels (2048: 0.83 ms; three
+cascades: 1.18), not with the bytes: a 16-bit map gained nothing and was
+left. In each shadow pass the opaque casters go first, then the
+alpha-tested ones, each batch's instances nearest to the light first, so
+the depth already there turns fragments away before their shader runs
+(1.88 to 1.76 ms; the maps hold the same depths).
+
+**The shadow cache** (2026-11-17; «Кэш теней (неподвижное)», `shadow_cache`,
+`--shadow-cache on|off`, on): what does not move, the terrain and the
+world's objects, is drawn into a layer of its own a cascade and kept there
+toroidally, each texel of the light's plane at its place modulo the map's
+size. As the window moves (the camera, the view turning) only the strips it
+enters are drawn, each piece through a viewport and scissor of its own;
+every frame the working map is that layer read at the window's offset (a
+full-screen pass writing the depth), then what moves over it: trains, road
+traffic, crossing gates and switch blades (`ModelRenderer::set_moving`).
+Drawn whole again when the sun has turned (0.57 degrees: the cache keeps
+the basis it was drawn in until then), when the depth's anchor no longer
+holds the slice (150 m of room each way), when the window jumped a map or
+more, when the map is new, and every 30 frames or so a cascade (each its
+own period): objects whose model came in after their strip, a model at
+another distance level, signal arms. A cascade's map is no longer drawn
+with a tenth more room. Video memory: a map more a cascade (Ultra: 64 MB
+each, 256 in all; High: 16 each).
+
+Ultra (453 m / 4096 / 4), RTX 4070 Ti SUPER: the 2ЭС6's cab standing, the
+cascades 2.26 ms whole every frame against 1.17 + 0.05 (the cache's pieces)
+with the cache, 123 to 143 fps; flying at 28 m/s over the station
+(`--fly-test 28`), 2.06 against 0.76 + 0.17, 148 to 182 fps. Standing, what
+is left is the unwrap of four maps and the locomotive itself (it moves, so
+it is drawn every frame).
+
+`--shadow-cache-check` draws every cascade whole as well into a scratch
+array and counts the texels that differ, every 120 frames: standing 0; on
+the move and turning 0.0004-0.02 %, in bursts up to 0.15 % as models load
+(drawn whole again within half a second).
+
+**Maps kept while nothing moves** (2026-11-17): the renderer hashes what
+moves (`ModelRenderer::moving_signature`: each moving instance's model,
+distance level, place and node poses, to a millimetre and a ten-thousandth).
+A cascade whose cache drew nothing this frame, whose window stayed and whose
+moving casters hashed the same keeps last frame's working map: no pass at
+all. The cab's interior (RTS pass 3: its needles and displays live every
+frame) is left out of that hash while the cab's map is on, which covers the
+cab and is looked up first there; the cab's map itself takes the full hash
+and is drawn again at least every 30 frames. The 2ЭС6's cab standing
+(Ultra): the cascades 1.22 ms to nothing, 143 to 158 fps; the cab's map
+(0.46 ms) is still drawn, its needles moving. Pictures as before.
+
+The sky's light and the light shafts measured for cheaper ways (the open
+stretch by day): without the sky's reflection the main pass is 0.16 ms
+shorter, with one SH coefficient instead of nine 0.14 ms, the shafts at
+24 steps instead of 32 0.08 ms; each changes the picture, none was taken.
+
+## Every lamp (clustered lights)
+
+RTS keeps nine further lights a ring (shape-rendering.md, Light rings). Here
+every light the scene adds (`LightRings::all`: the trains' lights and the
+burning scenery lamps the RTS selection keeps) is clustered: a 16 x 9 grid
+of screen tiles by 24 slices of log depth (0.1 m to the far plane), each
+cluster holding the lights whose sphere (the light's own reach and spread)
+reaches it, the brightest there first, at most «Фонарей на точку» of them
+(below); at most 512 lights. A fragment loops over
+its cluster's lights with the same light shapes as the rings (lights.glsl,
+or the physical falloff). The cab's own lamps stay as they are.
+
+A cone light (headlights, searchlights, lamps shining down; one lamp, not
+an array) is kept out of the clusters its cone misses (2026-11-17): the
+cluster's bounding sphere against the cone from its apex (a spotlight's
+source radius moves the apex back to where its sides meet), its reach and
+the tangent of its half angle (Wronski, "Cull that cone!"). Before, its
+sphere was its whole reach round the lamp, so a headlight came into every
+cluster near the train and every pixel there tried it. At a night station
+with eight trains (56 lights) the main pass went from 5.8 to 3.6 ms
+(RTX 4070 Ti SUPER, 1440p, MSAA 4x), 110 to 159 fps; Novokuznetsk's works
+at night 7.9 to 4.9 ms. The pictures are the same (at most 1/255 apart).
+
+«Фонарей на точку, самые яркие» (`lamps_per_cluster`, 4..64; `--effects
+...,lamps<n>`): the lights a cluster keeps (2026-12-04). Until then it kept
+the 64 nearest to the eye, and Kievskij_hod's Москва-Пасс., lit by 125
+station floodlights shining down with a reach of 150-390 m, put every one of
+them into every cluster: each pixel tried 64 lamps (testers: the main pass
+101 ms on an RX 580). Now each light is weighed by its light at the
+cluster's nearest point (its fall-off as the shaders give it: RTS's linear
+one, the physical or the photometric inverse square) and the brightest
+stay; the rest light that cluster too little to see. The presets: low 8,
+medium 16, high 24 (the default), ultra 32, «жжём ватты» 64. There, from
+above at night (720p, RTX 4070 Ti SUPER at 30 fps; the GPU's frame, the
+median of 540 frames, two runs each): 10.6 ms with 64, 8.3 with 24, 6.7
+with 8, 9.3 with RTS's rings (the clusters off), 7.5 at noon (no lamps);
+the platforms lit as with 64, the far ends of the station a little darker
+with 8.
+
+Deferred shading would not help here: the depth pre-pass already shades
+each pixel once, and the cost is how many lamps a pixel weighs, the same
+for a G-buffer's lighting pass.
+
+Two settings widen what lights the scene:
+- «Дальность света» (`light_range`, `--light-range <m>`): scenery lamps
+  light the scene while their object is this near instead of RTS's
+  `MaxLightDistance` (400 m installed), each lamp's own `Distance` stretched
+  in the same proportion; 0 keeps RTS's. Only lamps defined as light sources
+  (`ESD_LightSources`) count: the installed routes have 194; most station
+  floodlight masts are shapes with a lit night texture and light nothing,
+  in RTS too.
+- «Дальность прожекторов поезда» (`headlight_reach`, `--headlight-reach
+  <factor>`, x1..x5): the trains' headlights and searchlights reach that
+  many times their `.eng` `Radius` (the ED9M's 100 m), the beam's shape and
+  fall-off stretched with it.
+
+## Ambient occlusion (GTAO)
+
+Ground-truth ambient occlusion (Jimenez et al. 2016, laid out as XeGTAO):
+from the depth pre-pass, normals from the depth, two slices a pixel with six
+steps each way within 1.2 m, interleaved-gradient noise, then a 5 x 5 blur
+that keeps to surfaces of about the same depth. A slice of a tilted surface
+can see more than 1; the value is clamped only after the blur, where the
+slices average out (clamping before darkened flat ground by several
+percent). It darkens the sky (ambient) light only, not the sun or the lamps.
+Blended surfaces (glass) take none (2026-11-11): they are not in the
+pre-pass, so the occlusion at their pixels is that of what lies behind (a
+yellow sticker on an ED9M door's glass showed the seats' shading). The
+pre-pass keeps the portals into the next car (`docs/reverse/rolling-stock.md`).
+
+Two qualities (2026-11-09), the panel's «Качество затенения: низкое /
+высокое», remembered as `effect_ao_quality` (`low` / `high`, high by
+default):
+
+- high: the above, at the frame's size;
+- low: a texel for each 2 x 2 pixels (a quarter of them, the depth pixel
+  at twice its place), one slice of four steps each way, the reach capped
+  at 64 pixels instead of 96; the blur becomes the way back to the frame's
+  size: 3 x 3 of those texels round each pixel (as far as high's 5 x 5),
+  each weighed by its depth against the pixel's, a floor of 0.001 so a
+  pixel no texel's surface covers (a thin pole) takes their mean.
+
+The cost is the pre-pass (the scene drawn once more), then about 29 depth
+reads a pixel scattered up to 96 pixels away and the blur's 50 reads, all
+at the frame's size: a GTX 1650 in a cab at Kuban ran 60 fps without GTAO
+and 10 with it (a player's report). Low reads about a ninth of that in the
+occlusion and a third in the blur; the pre-pass stays.
+
+Cheaper since 2026-11-21, as XeGTAO does it: a prefilter (in the
+occlusion's pass and its time) turns the pre-pass depth into view distance
+once and builds three smaller levels of it, each texel the 2 x 2 above it
+weighed towards the farthest (a near sliver does not pull a far wall in),
+all four in one dispatch (a group a 16 x 16 tile, the small levels through
+its shared memory; four storage textures, WebGPU's least). GTAO's steps
+read that distance, a step `round(log2(its pixels) - 3.3)` levels down (at
+most 3: the 96 pixels' reach), the place from its view ray instead of the
+inverse projection a read; the blur reads its tile of the occlusion and
+the distance into its group's shared memory once. A ВЛ80С's cab by day at
+720p (DirectX 12, the medians of three runs each in turn): GTAO 0.19 ->
+0.11 ms, the blur 0.056 -> 0.027; a station's view, where the steps are
+short, 0.10 -> 0.11 and 0.055 -> 0.024. The occlusion is the same within
+the far steps' smoothing (the cab's buffer within 56 of 255 at 0.02 % of
+its pixels; the lit frame within 14).
+
+## Aerial perspective
+
+Instead of RTS's linear fog: extinction by distance through a haze thinning
+with height (scale height 1.5 km), a third of the light left at RTS's fog
+end (the sky dome's edge); the sky's light (the environment's ambient
+colour) scattered in, a Henyey-Greenstein (g 0.76) glow towards the sun;
+over the last quarter of that distance it turns into RTS's fog colour so the
+end of the land stays hidden, as strongly as RTS fogs: by the alpha of its
+fog colour (`Effects.haze.w`). The sky makes that alpha 0 once the sun is
+2 degrees below the horizon, and the colour black. Until 2026-11-09 the
+alpha was left out, and after sunset the far land turned black behind a
+light haze (Novokuznetsk at Luzhba, 22:38 in summer).
+
+Under the openRTS sky (below) the haze is clearer and has no single
+colour: its distance is the land's end (4096 m, see Fog there), 0.6 of
+the light lost there before the edge; what it scatters in, and the land's
+end turns into, is that sky's horizon behind the point (`Effects.fog_ring`).
+
+## Settings
+
+The viewer panel (experimental renderer): «Тени от солнца», «Все источники
+света, кластеры», «Затенение углов, GTAO», «Атмосферная перспектива»,
+remembered in `viewer_state.ini` (`effect_shadows`, `effect_clusters`,
+`effect_ao`, `effect_aerial`; the occlusion's quality `effect_ao_quality`), the two ranges above (`light_range`,
+`headlight_reach`), the ground bounce (`ground_bounce`, see below) and the light in the cab by day (`indoor_light`, below).
+`--effects shadows,clusters,ao,aerial,shafts | none` sets them for one run; `show-ao` shows the occlusion itself as the colour.
+
+The start menu's Graphics tab shows every one of them too, grouped, with
+its load on the CPU and the GPU, and five presets (2026-11-09,
+`viewer/src/graphics_settings`; the game reads the same keys through it).
+A preset sets the sun shadows (on; distance, map size, cascades, the cab's
+map), the ambient occlusion and its quality, the lamp shadows and the cloud
+shadows; the rest is left, anti-aliasing too (since 2026-11-14 a choice of
+its own: off, 2x, 4x, 8x; 2x and 8x where the video card takes them, else
+4x, `renderer::supported_sample_count`):
+
+| | Low | Medium | High (the defaults) | Ultra | Watt-burning |
+|---|---|---|---|---|---|
+| shadow distance | 150 m | 250 m | 250 m | 500 m | 1000 m |
+| shadow map | 1024 | 2048 | 2048 | 4096 | 4096 |
+| cascades | 2 | 3 | 3 | 4 | 4 |
+| cab shadow map | off | on | on | on | on |
+| ambient occlusion | off | low | high | high | high |
+| lamp shadows | 0 | 1 | 3 | 8 | 8 |
+| cloud shadows | off | on | on | on | on |
+| shadows by rays | as chosen | as chosen | as chosen | as chosen | on |
+| the sky's light by rays | off | off | off | off | 2 rays a pixel, 100 m |
+| the light thrown back by rays | off | off | off | off | on |
+
+"Watt-burning" (2026-12-02, its name bold and red in the menu and the
+panel): everything at its most, for the strongest video cards; the rays
+where the card has ray tracing (docs/ray-tracing.md).
+
+A setting is saved only when it changes (a default not touched stays a
+default, and follows a later version's).
+
+### Presets of one's own, to share (2026-11-16)
+
+"Your presets (to share with other players)", in the start menu's Graphics
+tab and the game's panel (`viewer/src/graphics_presets_ui`):
+
+- **Save the current settings as a preset** writes every graphics setting
+  above (anti-aliasing, the renderer, HDR and the tone curve, shadows,
+  lamps, sky, water, the world, BC7 smoothing) to `graphics_presets/<name>.ini`
+  in the settings folder: viewer_state.ini's keys, one `key=value` a line,
+  `name=` first. A name's characters a file name may not have become `_`.
+- **Copy the code of the current settings** puts a line in the clipboard:
+  `openRTS-graphics:1:` and that text deflated, in base64url (about 650
+  characters: a Discord message holds it).
+- **Paste a preset from the clipboard** finds the code anywhere in the text
+  (a message copied whole), applies it and saves it among the presets (a
+  name taken by other settings gets " (2)"). Keys a code does not have
+  (an older version's) stay as the player has them. A code of a later
+  version (`:2:`) or a damaged one is refused.
+- A file put in the presets folder (sent as a file) shows in the list
+  after "Refresh"; "Open the presets folder" opens it.
+- In the game a preset's renderer is switched at once (as F10);
+  anti-aliasing and HDR are the start's and take effect from the next one.
+
+## Cost
+
+ED9M on Kuban, the camera outside, 1280 x 720, 4x MSAA, RTX 4070 Ti SUPER,
+`--no-vsync` (frame times from `--capture`, which now prints them):
+
+| | ms a frame |
+|---|---|
+| RTS path | 2.17 |
+| experimental, no effects | 2.48 |
+| + shadows | 3.21 |
+| + GTAO | 3.00 |
+| all four | 3.74 |
+
+The clusters and the haze cost next to nothing. GTAO scales with the
+resolution (four times the pixels at 2560 x 1440).
+
+### Each pass's GPU time
+
+The panel's Performance shows each pass's GPU time and its share of the
+GPU's frame (the first pass's start to the last one's end), coloured from
+10 % on; the log's `perf gpu:` line every 10 s has the same
+(`renderer::GpuPassTimer`, 2026-11-09). Every pass asks the timer for its
+timestamps as it begins, on whatever thread records it; a command buffer of
+the timer's own resolves them after the frame's others. A pass not drawn
+every frame (the far cascades, the cloud shadows) counts at its share of a
+frame. Before, only the main pass was timed, and the passes before it (the
+shadows, the pre-pass, GTAO, the clouds) were not seen at all.
+
+Kuban, the camera at the start, 1920 x 1080, 4x MSAA, defaults (High),
+RTX 4070 Ti SUPER held at 30 frames/s (its clocks low: the shares count,
+not the milliseconds), four 10 s averages:
+
+| pass | occlusion high, ms | occlusion low, ms |
+|---|---|---|
+| depth pre-pass | 0.47 .. 0.81 | 0.50 .. 0.70 |
+| GTAO | 0.89 .. 1.24 | 0.08 .. 0.14 |
+| GTAO blur | 0.68 .. 1.49 | 0.28 .. 0.51 |
+| main pass | 1.71 .. 2.69 | 1.96 .. 3.30 |
+| clouds | 0.31 .. 0.57 | 0.34 .. 0.57 |
+| cloud shadows | 0.15 .. 0.26 | 0.17 .. 0.27 |
+| sun shadows | 0.08 .. 0.14 | 0.09 .. 0.14 |
+| the GPU's frame | 5.3 .. 8.2 | 4.2 .. 7.5 |
+
+At high the occlusion with its pre-pass is about half of the GPU's frame,
+and the 5 x 5 blur costs as much as GTAO itself; low takes GTAO down about
+ten times and the blur three, and leaves the pre-pass.
+
+## Threads
+
+The frame is limited by the CPU, not the GPU (the main pass takes about
+0.6 ms of GPU time at 1280 x 720). Most of the effects' CPU cost was wgpu's
+work when the command buffer is finished (tracking and translating every
+pass): about 0.3-0.4 ms a cascade, all on one thread.
+
+With «Многопоточная запись» (`parallel_recording`, `--parallel-recording
+on|off`, on by default) each shadow cascade, and the depth pre-pass with GTAO
+and the clusters, is recorded and finished in a command buffer of its own on
+a worker thread (`renderer::TaskPool`, up to five threads that live as long
+as the window), while the main thread records the main pass; the buffers go
+in one `QueueSubmit`, the workers' first. What the depth passes use is made
+before they start (`ModelRenderer::prepare`, `TerrainRenderer::prepare_depth`);
+during them each writes only its own slot's data.
+
+| | one thread | parallel |
+|---|---|---|
+| 250 m, 2048, 3 cascades | 3.88 ms | 2.87 ms |
+| 1000 m, 4096, 4 cascades | 4.93 ms | 3.09 ms |
+
+The frames are the same. The GPU still runs the passes one after another
+(WebGPU has one queue): only the CPU side is shortened.
+
+Then (2026-11-02):
+- **Far cascades kept** (until 2026-11-17, now the shadow cache above;
+  `shadow_cache`, `--shadow-cache on|off`): the last two cascades of 3 or 4 (the last of
+  2) are drawn with a tenth more room and kept; each is drawn again every
+  other frame (the two alternating), and at once when its map no longer
+  covers this frame's slice, the sun moved or the map was made again.
+  250 m / 2048 / 3: 2.78 -> 2.69 ms; 1000 m / 4096 / 4: 3.30 -> 2.97 ms.
+- **Scene culling on the workers**: which instances are drawn or only cast
+  a shadow is decided in chunks of 512 on the pool, each instance's model
+  found once a set of tiles (`RouteStreamer::visible_generation`); switches,
+  signal parts and the submission stay in order on the render thread.
+  0.44 -> 0.37 ms.
+- **Batching (`prepare`)**: the depth passes' draws only when there are
+  depth passes, grouped by a hash map on a worker while the main draws are
+  batched (each draw's own binding: a texture override does not reach a
+  cut-out's shadow); the per-instance data in chunks on the pool, the normal
+  matrix from the 3 x 3 part. Without effects 0.85 -> 0.45 ms, with them
+  0.86 -> about 0.6 ms.
+- **All cascades in one pass: not done.** Measured, an empty pass costs wgpu
+  about 5 microseconds (40 of them added 0.19 ms): one pass instead of
+  three or four would save some 20 microseconds and lose the parallel
+  recording.
+
+- **Trains culled** (`TrainView::submit`, both paths): a car out of the
+  frustum is not drawn, only given as a shadow caster within the shadow
+  range; one beyond the draw distance is left out; the engineer's car is
+  always drawn. 2TE10M with 300 gondolas, 133 cars in view: the simulation
+  0.11 ms, posing and submitting 0.16 ms; the gondolas drawn as instances
+  (120 cars, 56 draw calls). Frames unchanged.
+
+- **Many kinds of cars** (2026-11-07, a player's station on a server: 8
+  trains, about 500 cars, 1550 instances in view; `perf:` lines, the capture's
+  draw report, the same view and server snapshot opened offline):
+  - The frame was CPU-bound: 6.5 ms of work, the GPU pass 2.6 ms. Most of
+    it: `finish` (wgpu closing the pass) 2.24 ms, `prepare` 1.58, `cull`
+    1.0, `models` 0.52.
+  - **Not a matter of instancing.** Cars of a kind were already one call per
+    part. The 4400 calls came from 200 to 290 kinds of models of some 20
+    parts each, nearly every part with a material of its own (3211 parts,
+    3001 materials at the nearest level): no merging by material is left.
+  - **The cost was a bind group per part.** Each part had its own group (its
+    texture and a uniform slice of its constants), set before every call.
+    Now a model's part constants are a storage buffer (`array<Draw>`, 144
+    bytes a part) and a group is per model, texture, filter and unlit
+    (`RenderModel::Impl::bindings`). Each instance id is a pair (instance,
+    part slot): the vertex shader reads the part, the fragment shader gets
+    its slot as a flat input.
+  - **Multi-draw indirect** («Multi-draw indirect» in Performance,
+    `--multi-draw on|off`, the remembered `multi_draw`; needs the device's
+    `IndirectFirstInstance`, asked for at start): a model's consecutive
+    parts with one group are one `MultiDrawIndexedIndirect`, in their order
+    (an opaque decal after its body). The main pass's arguments are written
+    in `prepare`, each depth slot's in its own region in `render_depth`.
+    4419 calls become 1793 commands.
+  - Measured: `finish` 2.24 -> 1.2 ms, `models` 0.52 -> 0.34, the node
+    matrices of animated instances (8950 a frame) once per node from the
+    parent's and the normal matrix from the 3 x 3 part: `cull` 1.0 -> 0.85.
+    About 1.5 ms less a frame. Multi-draw on or off made no difference
+    there: the calls are cheap, the groups were not.
+  - Frames unchanged: pixel for pixel within the run-to-run noise (Vulkan,
+    both paths, day and night; DirectX 12 identical byte for byte, OpenGL
+    4 pixels).
+  - **Shared buffers** (2026-11-20): a group was a model's, as were its
+    buffers and bindings, so a station's track pieces, fences and houses
+    were a command each however many shared a texture (Kuban, a station:
+    585 calls, 541 commands, the CPU's `encode` 1 ms of a 2.2 ms frame;
+    each command some 1.2 us in wgpu). Now the models' vertices and
+    indices are ranges of shared pages (`ModelPools`: 1 M vertices and 4 M
+    indices a page; a normal-mapped model keeps its own buffers beside its
+    tangents) and their MaterialUniforms ranges of shared storage pages
+    (65536 slots of 224 bytes; a draw's slot is its place there), so a
+    binding is a material page and textures, shared by every model with
+    them; the draws take their offsets as `first_index` and `base_vertex`.
+    The groups go by pipeline, buffers and binding (the blended ones and
+    the cab's as before), so one multi-draw takes every model's parts with
+    the same textures; an opaque depth pass's by the material page alone
+    (it samples no texture). Measured (DirectX 12, 1280 x 720, MSAA 4x):
+    the station at night 541 -> 221 commands, `encode` 0.99 -> 0.61 ms,
+    the frame 2.22 -> 1.84 ms; by day with the sun's shadows 509 -> 221,
+    2.68 -> 2.06 ms; the ВЛ80С's cab by day 785 -> 338, 3.42 -> 2.68 ms.
+    Frames unchanged (within 5 of 255, the cars on the roads apart).
+    `OPENRTS_SHARED_MODEL_BUFFERS=0` gives every model its own as before
+    (a check).
+- **What `finish` was** (2026-11-07): the stage is now four, `end` (the
+  main pass ended), `post` (the depth copy for ReShade, the HDR tone pass
+  and the panel), `encode` (`wgpuCommandEncoderFinish`) and `join` (waiting
+  for the workers' passes); each worker's pass is timed too (`perf:`, the
+  capture's effects line). On the station: `end` 0.001 ms, `post` 0.02,
+  `encode` 1.2-1.5, `join` 0.001. The workers are done long before (the
+  cascades 0.3-0.8 ms each, the camera's pre-pass 1.4-1.6): nothing waits
+  for the shadows. wgpu takes the main pass's commands when the command
+  buffer is finished, on the render thread: that is the cost, some 1800
+  commands with their state changes.
+- **Render bundles for the main pass: not done.** The opaque draws in four
+  bundles (three on a pool of their own, one on the render thread): `encode`
+  1.2 -> 1.0 ms but `models` 0.35 -> 0.65 (waiting for them), about 0.2 ms
+  in all, and a run hung (wgpu: bundles finished beside the shadow passes
+  and their buffer writes on other threads). Fewer state changes (models'
+  geometry in shared buffers, textures in arrays) would be the way.
+
+At 1280 x 720 the frame with four 4096 cascades is now near what the GPU
+needs; the RTS path takes about 2.3 ms.
+
+### The cab's own shadow map
+
+The nearest cascade spans some 18 m of the view: 26 mm a texel at 2048,
+37 mm with four 4096 cascades over 1000 m, a staircase on the desk. In the
+cab (`SceneEffects::set_focus`, after the scene's submit) one more layer of
+the shadow array is fitted to a 4.5 m sphere around the engineer's place,
+seen from the sun with the cab's forward as its up and not snapped, so its
+texels stay put on the cab while the train runs straight; the sphere sits
+in cab coordinates and follows the eye only once he has moved a metre (the
+body's sway does not shake it). It is drawn every frame in depth slot 5
+with every caster in its box (300 m more towards the sun, as the
+cascades). A point is looked up in it first while it lies inside with the
+filter's reach to spare, otherwise in the cascades; the filter is at least
+4 mm wide (the sun's penumbra about a metre behind a window frame).
+Texels: 4.4 mm at 2048, 2.2 mm at 4096. Cost: within the noise at 2048,
++0.36 ms with four 4096 cascades. Setting «Чёткие тени в кабине»
+(`shadow_cab`, `--cab-shadows on|off`, on).
+
+The shadow passes already draw both faces of every triangle (no culling):
+MSTS models are often one-sided, and a wall turned away from the sun must
+still cast.
+
+Checked on ED9M at 10:00 against the cascades alone: 1.25 % of the frame
+darker in 147 coherent patches (99 % of those pixels in patches over
+4 px), unchanged with a four times larger offset off the surface, so new
+shadows of thin parts, not acne.
+
+### Lamps by day
+
+RTS lays a lamp over the vertex lighting with max() in display space
+(shape.frag); by day the environments' ambient is full (SummerClear
+ffffffff), so a cab lamp hardly shows. Here lamps add in linear light to
+an ambient cut to 35 % in full sun, and the sun's shadows leave little
+else: a cab lamp made for the night painted every shadow its colour. Now
+the lamps (the clustered and ring lamps, the cab's, on models and terrain)
+are scaled by `1 - Effects.lamps.x`: with the brighter of the sun's and
+the sky's linear luma L, daylight = smoothstep over L 0.1..0.6, the
+strength 1 - daylight * (1 - lamps_in_daylight). Setting «Лампы днём»
+(`lamps_daylight`, `--lamps-daylight`, 0.25). ED9M at noon, cab lamps on:
+mean change of the frame +14.4 -> +7.0; at night unchanged. Since
+2026-11-15 the cab's and salon's lamps keep at least half of it by day
+(`Effects.lamps.z`, `cab_lamps_in_daylight` 0.5): with the setting at 0 a
+cab's lights did nothing in the day (testers, the VL80t's "bright cab
+light").
+
+### Lamp shadows
+
+Up to eight lamps throw shadows (`lamp_shadows`,
+«Тени от фонарей», `--lamp-shadows 0..8`, 3; four until 2026-11-07), chosen
+in `SceneEffects::set_focus` after the scene's submit. The place they are
+for:
+- at the desk (in the chair, or risen at it): the cab sphere (4.5 m round
+  the eye, moved on when he moves a metre away);
+- on foot anywhere in a cab or salon shape (since 2026-11-08; a salon of
+  another car, the ED9M head car's own salon, the cab away from the desk):
+  the shape's box, at most 16 m, fixed while he walks. With the desk's
+  sphere a 25 m car was shadowed 4.5 m round the eye only, the outside
+  lamps lit the rest through its walls, and their shadows came in steps as
+  he walked;
+- in flight (`ViewerScene::lamp_shadow_focus`): along the view to the
+  ground (the terrain, up to 200 m; looking up or level, 40 m), the sphere
+  over that stretch from the camera: its middle at 0.6 of the reach, its
+  radius half the reach + 15 m, at least 25 m. Low over a station it takes
+  the near lamps and the far ones; from above it lies on the ground. Until
+  2026-11-07 it was 20 m around a point 12 m ahead, so in flight the
+  shadows ended in a ring just ahead. Since 2026-11-21 the reach goes
+  from the ground's to 40 m smoothly across the horizon (looking 3
+  degrees down to 3 up; it jumped from up to 200 m to 40 there) and the
+  sphere eases towards where the view puts it over a quarter of a second
+  (a camera put more than twice its radius away takes it at once): a
+  hair's turn of the camera made a lamp's shadow come and go (testers);
+- otherwise 20 m around a point 12 m ahead of the camera. Each lamp is
+scored by its RTS light shape (lights.glsl: cone or box, spot exponent,
+attenuation, no surface) at the focus's middle and 0.4 of its radius each
+way, the best of the seven times its brightness: a weak lamp right above
+the cab and a strong floodlight far away pointed at it both count, one
+pointed elsewhere does not. Where its beam falls (half its reach, at most
+40 m, along its axis) counts too when inside the sphere, less towards its
+edge: in a big sphere the seven points may all miss a lamp lighting the
+ground between them. A lamp kept from the last frame counts half as much
+again, so two alike do not take turns. Its map (a layer of a
+separate depth array, half the cascades' size, at least 1024):
+- outside the sphere: a perspective from the lamp just around the sphere
+  (near plane up to 1 m, past the lamp's own housing);
+- inside it: along its own cone, at most 120 degrees (a sphere lamp there
+  is left out, it would need six maps);
+- a parallel (box) lamp: orthographic along its axis over the sphere.
+Drawn in depth slots 6..13 (both renderers now have 14) with the shadow
+casters, out of view ones within 80 m too. A map is drawn every other frame
+(the slots alternating, 2026-11-17), at once for a lamp new in its slot or
+when its lamp or the sphere moved at all; between, the shaders take the
+matrix it was drawn with: a frame's lag only of the shadows of other things
+moving. A lamp that takes a slot fades its shadow in over 0.3 s, one that
+drops out of the best fades out before its slot goes to the next (the
+slot's weight, `lamp_shadow_keys[s].w`, times the shadow's fade; 2026-11-21:
+until then they came and went at once). Until 2026-11-20 a lamp or sphere moved under a metre (a twentieth
+of the sphere) kept its map too: in a moving cab every other frame showed
+its shadows a frame behind and they flickered, the more the lower the fps
+(testers). At the night station with five shadowed lamps: their passes 1.0 to 0.5 ms of the
+GPU, their recording on the workers 2.6 to 0.8 ms; a standing picture is
+the same. In the lamp loops of the model
+and terrain shaders a lamp in that list is multiplied by
+`effects_lamp_shadow` (8 filtered compares; outside its map: lit). The
+shadow fades out over the last 6 % towards a map's edge and, in flight,
+from 0.75 of the sphere's radius to its edge: no hard line where the
+shadows end.
+
+At Krasnodar-1 at night from above the train: five lamps light the 33 m
+sphere, all five throw shadows (four before).
+
+ED9M at night in the cab: a lamp 8 m above the cab shining down and a
+floodlight 99 m away high up pointed at it were chosen; the cab no longer
+lit through the roof (70 % of the frame darker, one patch, the same with a
+four times larger offset off the surface). Two maps cost about 0.1 ms.
+
+**Without the clustered lights (2026-11-03).**
+- The lamps are still chosen the same way, from the scene's lamps nearest first.
+- The RTS light rings the shaders then use number their lamps differently. So each shadow map also carries its lamp's key, the translation of its `to_light` matrix (`lamp_shadow_keys`).
+- The ring loops of the model and terrain shaders find a lamp's map by that key (`effects_lamp_shadow_of`).
+- ED9M at night in the cab with the clusters off: 2 lamps chosen, 74 % of the frame darker. The result is the same with the clusters on.
+
+**Sphere lamps (2026-11-03, `openrts_asset_dump --lights all`).**
+- The installed routes place about 10 600 lamps (`ESD_LightSources` of 115 `.sd` files), all `LIGHT_CONE`, with no sphere or box lamp.
+- Sphere lamps occur only in rolling stock (166 in 33 cab and salon `.sd` files). Those light the inside through the interior loop, which takes no lamp shadows.
+- So the six-map cube a sphere lamp inside the cab sphere would need is left out:
+  - about 0.3 ms;
+  - 24 MB at 1024².
+
+**A lamp's own model (2026-11-08).** «Фонарь не отбрасывает тень от своей
+модели» (`lamp_own_model`, on): a scenery lamp's shadow map leaves out the
+instance the lamp belongs to; the lamp still lights it. Some shapes put the
+light's place inside the lamp's body, which then threw its own shadow
+over everything round. The scene tags each world instance
+(`ModelRenderer::set_owner`, its place in the visible list + 1) and its
+lamps with the same (`ModelExtraLight::owner`); `SceneEffects` keeps each
+shadow's lamp's owner (`depth_slot_owner`), and `render_depth` skips the
+instances so tagged in that slot.
+
+**Rows of lamps.** A `LightArray` row (`reverse/shape-rendering.md`) is a
+light per lamp on this path: each is clustered and chosen for shadows on
+its own; before, the one row-light's map was taken from its first lamp for
+every lamp of the row. A row is seen or not by its whole length (the RTS
+path: one sphere over the row; here each lamp by its own place, and its
+`Distance` too), and a shape's distance on this path is from its near
+side: from the far end of `platf_fonar_9.s` (200 m) the row was dropped
+with its first lamp out of view.
+
+### Ground bounce
+
+The sunlit ground throws light back up; without it the underframe and
+bogies get only the sky's ambient, cut to 35 % in full sun, and look
+black beside the lit sides. The model shader adds
+`reflectance * (sun * max(to_sun.y, 0) + sky * (1 - 0.65 * sun_strength))
+* (0.5 - 0.5 * n.y) * occlusion` to the lighting: the ground taken as a flat
+plane lit by the sun and the (already cut) sky, all of it on a surface
+turned down, half on one turned sideways, none on one turned up, darkened
+by the GTAO term so gaps under the body stay dark. Not on DarkShade
+materials (dark already by design). Reflectance `ground_bounce`
+(«Отражённый свет земли», `--ground-bounce 0..0.5`, 0.2, about ballast
+and grass; 0: off), sent as `Effects.lamps.y`, 0 on the RTS path. No
+extra pass: a few instructions a pixel.
+
+ED9M side on at the bogies, 12:00, mean luma 0..255: the band of the car
+side and the bogies 73.0 -> 79.5 (0.2) -> 83.1 (0.35), the darkest tenth of
+it (deep under the body) 14.9 -> 16.1 -> 17.0, the ground unchanged.
+
+### Light in the cab by day (2026-11-16)
+
+Testers: "кабина темновата из-за теней". By day the sky's ambient is cut to
+35 % in full sun (so the sun's direction shows outside); a cab is almost
+all in the shadow of its roof and walls, the GTAO darkens its corners, and
+nothing throws the light that comes in through the windows about the room:
+it was several times darker than outside (RTS, with no shadows, lights a
+cab as if it had no roof). Now the surfaces of the room the eye is in (the
+cab or salon shape's box, `ModelLighting::room`, the light shafts' room
+too) take `indoor_light * (sun * max(to_sun.y, 0) * 0.25 + sky * 0.35) *
+sqrt(occlusion)` more ambient: the sun come in and the sky's light,
+thrown about the room, the occlusion's corners kept a little. «Свет в
+кабине днём» (`indoor_light`, 0..1, 0.5; 0: as before), sent as
+`Effects.lamps.w`; at night both lights are small, so it hardly shows. Only
+the experimental path (the RTS path has no shadows).
+
+### Bloom
+
+openRTS's own (2026-11-15, testers: "а bloom можно сделать?"), the HDR
+frame on the experimental path (`renderer::BloomRenderer`). What it takes:
+- **The lights:** after the main pass the signals' and the train's glows
+  are drawn once more into a single-sample source at the frame's size,
+  depth-tested against the camera's depth pre-pass: a lamp behind a house
+  does not bloom; the cab's glass is blended, not in the pre-pass, so the
+  lights outside bloom through it. The pre-pass is drawn for the bloom
+  without the ambient occlusion too.
+- **The scene over 1** before the exposure (scene-linear, a soft threshold
+  from 0.5): the sun, the sky's brightest, lights laid over lit surfaces.
+- **At night, the textures' brightest** («Ночью и от самых ярких мест
+  текстур», `bloom_textures`, on): what is drawn near white (its brightest
+  channel 0.8 to 1 as displayed, smoothly), times the tone curve's night
+  factor: a scenery lamp's bulb and a lit window painted into a night
+  texture, a sign. A dark wall, or a lamp's pool painted onto a platform,
+  stays below it. A scenery lamp blooms by its bulb's texture, not by its
+  light: the first try put a glow at each burning lamp's `Position`, which
+  is where it lights from (Kuban's platform lamps: metres off the bulb), and
+  testers saw glows hanging in the sky.
+
+Down a chain of half-size images to about 16 pixels (at most six; the first
+step a 13-tap filter of Jimenez's with Karis's average against fireflies,
+the others the plain 13 taps), back up through a 3 x 3 tent each, added
+into the larger. The tone mapper adds the result times 0.15 x strength to
+the scene before its exposure (`ToneSettings::bloom`; not with the curve
+none). Settings: «Bloom» (`effect_bloom`, on), «Сила bloom»
+(`bloom_strength`, 0..3, 1). Cost (the RTX 4070 Ti SUPER, a small window):
+the lights' pass a few microseconds, the chain some 0.03 ms.
+
+### Light shafts (2026-11-16)
+
+openRTS's own, the HDR frame with a tone curve (testers: "можно ли сделать
+лучи бога?"); `renderer/light_shafts`. The shadows of trees, masts, bridges,
+the cab's frame and the clouds stand in the air as beams of sunlight:
+
+- **The march.** At half the frame's size each pixel's view ray runs from
+  the eye to what the camera's depth pre-pass shows there (the nearest of
+  its four texels; the pre-pass is drawn for the shafts too), 32 steps at
+  `end x ((i + jitter) / 32)^2`, closer together near the eye, the jitter
+  interleaved gradient noise per pixel. The end is the last cascade's
+  (the shadow distance). At each step the sun reaches the air or not by one
+  filtered compare in the cab's map, else in the cascade of that depth, and
+  by the clouds' shadow. Past the last cascade 8 more steps, with the
+  clouds' shadow only, up to 1.5 km.
+- **The air.** Dust of 1/1500 per metre outdoors and half of RTS's haze
+  (`0.5 / fog end`: more in haze and fog), thinning above the eye over
+  300 m; 0.3 per metre more inside the room the engineer is in (the cab's
+  or salon's shape box), where a beam through a window shows over a metre.
+  Each step adds `dust x e^(-optical depth so far) x sun x dt`.
+- **The light.** The sun's colour x a Henyey-Greenstein phase (g 0.7, 15 %
+  even) x pi: the scene lights a surface with its albedo x the sun (no
+  1 / pi), so the air is weighed the same way. The sun shadows' strength
+  (low sun, night) fades them; without sun shadows there are none.
+- **To the frame.** A 9-tap Gaussian along x and y over texels at about
+  the same distance (`e^(-|d - d0| / (0.1 d0 + 0.2))`), then up to the
+  frame's size from the four half-size texels round each pixel, bilinearly,
+  those at its distance (a tree's edge against the sky keeps its own). The
+  tone mapper adds it to the scene before the exposure, as the bloom
+  (`ToneSettings::shafts`).
+- **Settings.** «Объёмные лучи» (`effect_shafts`, off), «Сила лучей»
+  (`shafts_strength`, 0..4, 1): the panel's Graphics tab and the start
+  menu's Bloom group; `--effects ...,shafts` for one run.
+- **Measured** (Kuban, VL80s, 08:30 and 17:30, the RTX 4070 Ti SUPER, a
+  small window; the capture's report of the shafts' image, scene-linear):
+  outside by the car a mean of 0.019, at most 0.23, 14 % of the pixels
+  over 0.05 (the sky's third 0.043); in the cab a mean of 0.006 to 0.013,
+  at most 0.10 to 0.20. The march 0.08 to 0.1 ms.
+
+### Temporal anti-aliasing (TAA, 2026-11-25)
+
+Graphics panel, "Temporal anti-aliasing (TAA)"; `--effects ...,taa`. Off
+by default. The experimental path's HDR frame, not in VR.
+
+- Over the MSAA, not instead of it: alpha to coverage (foliage, fences)
+  stays as it is; TAA smooths the resolved frame. With TAA a weak video
+  card may take MSAA 2x or 1x.
+- Each frame is drawn a sub-pixel apart (Halton 2 / 3, 8 frames) and
+  blended with the frames before (a tenth of the new one), found where
+  they were: the point from the camera's depth pre-pass (drawn for TAA too)
+  through the last frame's view, both without the jitter.
+- The trains (ModelRenderer::set_train; not switch blades or crossing
+  gates) get a depth of their own, in a depth slot of their own; a
+  train's point moves as its car did (2026-12-05, `renderer/moving_cars.hpp`:
+  each car drawn is a box with its place this frame and the last, by its
+  key; the 256 nearest within 2 km, 0.3 m round each). A point in no box
+  moves by the player's train's move (in the cab as the eye; round a
+  standing train with F3, not at all). Before, another train passing was
+  not followed: under the TAA its history was let go on its whole body,
+  and under the light thrown back by rays it was the rays' grain (the
+  developer's network game, a ЭП20 running in at night). As everywhere,
+  the history is clipped to the colours round the pixel (YCoCg, towards
+  the box's centre), with more of the new frame on trains.
+- The new frame's share: 5 % where the history and the frame agree (still
+  things stay still, thin wires do not flicker), up to 15 % where they
+  differ, more on fast motion and on trains.
+- Labels on the screen and the mouse's picking take the projection without
+  the jitter.
+- "TAA shows" (the panel): the result, the motion, the depth it reads,
+  the history alone, the history let go; never written into the history.
+- The history is read by Catmull-Rom (it does not soften frame by frame).
+  A jump of the camera over 50 m drops it.
+- Cost: one full-screen pass (9 reads and the history) and the moving
+  models' depth, some 0.2..0.5 ms on a GTX 10xx at 1080p; the depth
+  pre-pass is shared with GTAO and the bloom.
+- Motion vectors of every model (their last frame's matrices) are not made
+  yet: the base for DLSS / FSR later.
+
+### Motion vectors and the alpha by noise (2026-11-25)
+
+- The screen's motion is a pass of its own (renderer/motion_vectors.hpp):
+  an rgba16f texture, xy the motion to where the pixel was (texture
+  coordinates), z 1 a train's, w 1 where there is a last frame. The
+  temporal AA and DLSS read it; the jitter lives there too.
+- Without MSAA (1x) under TAA or DLAA an alpha test's edge is drawn by
+  noise moved every frame (ModelRenderer::set_stochastic_alpha), which
+  they blend into a soft edge as alpha to coverage gives under MSAA.
+  MSAA 2x and up keep alpha to coverage; 1x without them the test at its
+  cut, as before.
+- Under DLSS the trains' models keep the test at its cut (2026-11-30;
+  instance flags bit 2, `set_stochastic_alpha(..., except_trains)`): their
+  depth for the motion vectors has it so, and a lit cab glass, its dirt
+  around the cut, gave the noise's pixels the cab's motion over the
+  ground's or the other way round: DLSS trailed what lay behind the glass,
+  the more the lower the frame rate. The TAA's clamp hides it, so it keeps
+  the noise everywhere.
+- Rain and snow (2026-11-30) have no motion of their own: the history
+  smoothed them away. Under the TAA they are drawn again into an R8 mask
+  over the camera's depth pre-pass (`WeatherParticleRenderer::render_mask`,
+  `TemporalAA::reactive_target`), and there the pixel is taken from this
+  frame. DLSS's own such mask (its bias-current-colour hint) is not taken
+  by its current models (its programming guide, 3.15): under DLSS the rain
+  and snow are left out of the main pass and drawn over DLSS's output at
+  the window's size, one sample, without the jitter
+  (`ViewerScene::draw_precipitation_late`): under DLAA against the
+  camera's pre-pass, under the upscaling modes (since 2026-12-05; until
+  then they stayed in the main pass, and the fine flakes were smeared and
+  fewer) against the pre-pass taken to the window's size, each pixel the
+  depth of the pre-pass's pixel it lies in (`SceneEffects::
+  camera_depth_at`). The snow and the drops on the cab's glass are the
+  glass's own shading and still go through DLSS.
+- The cab screens (КЛУБ, САУТ, МСУД ...; 2026-12-02): their text was
+  smeared by the jitter and the history. Under DLAA, and under the TAA at
+  the window's size (not TAAU), they are left out of the main pass and
+  drawn over the output in the same way, one sample, against the camera's
+  pre-pass, without the jitter (`ViewerScene::draw_screens_late`,
+  `ScreenQuadRenderer::render(..., single_sample)`). Then once more into
+  the frame the AA has read, so the bloom, the auto exposure and the light
+  kept for the rays' light thrown back see their glow: drawn over the
+  output alone, the screens had lost their bloom, and the cab its green
+  light from them (testers 2026-12-02). The bloom, the light shafts, the
+  auto exposure and the kept light come after the AA for it (DLSS: in the
+  encoder after it, the queue waiting for it on the GPU). Where the AA did
+  not run that frame, the screens are seen from that second draw. DLSS's
+  upscaling modes and TAAU keep them in the main pass.
+
+### NVIDIA DLSS: DLAA and upscaling (2026-11-25)
+
+Graphics panel, "NVIDIA DLSS" (`--effects ...,dlaa` or `dlss1`..`dlss5`):
+off, DLAA (the frame's own size), Quality (67 % a side), Balanced (58 %),
+Performance (50 %), Ultra Performance (33 %), instead of the temporal AA.
+An RTX video card, wgpu on Vulkan or Direct3D 12, openRTS's wgpu-native
+(v27.0.4.0-openrts.4 or later) and the Streamline SDK's DLLs beside the
+game (LICENSE-EXCEPTIONS.md); without them the panel says why and TAA stays.
+
+- Build: `-DOPENRTS_STREAMLINE_ROOT=<the Streamline SDK release unpacked>`
+  on the build with openRTS's wgpu-native; the four DLLs are copied beside
+  the executables. sl.interposer.dll is checked for NVIDIA's signature,
+  loaded at run time; no updates over the network.
+- The scene is drawn at DLSS's internal size (slDLSSGetOptimalSettings;
+  DLAA the window's): its own depth and MSAA targets, the HDR frame
+  resolved straight into a texture shared with a D3D11 device of its own
+  (as VR's), MotionVectors drawn straight into another, the depth turned
+  into R32_FLOAT (D3D11 reads no wgpu depth); no other copies. Every pass
+  before DLSS (shadows, GTAO, bloom, shafts, auto exposure) at the
+  internal size; the tone curve, the panels and the captures at the
+  window's (the bloom and the shafts are read by the screen's fraction).
+- DLSS on the D3D11 device (Streamline, manual hooking, the engine
+  "custom" with openRTS's project id); a hidden 1 x 1 swapchain presents
+  once a frame for Streamline's bookkeeping.
+- Matrices without the jitter, the jitter apart: the picture's shift in
+  the motion vectors' axes (x right, y down; OPENRTS_DLSS_JITTER_FLIP the
+  opposite, to check); its phases 8 times the ratio squared (DLSS's guide);
+  depth reversed, motion in texture coordinates; DLSS's own auto exposure.
+- Upscaling: every model texture's LOD bias log2(internal / window)
+  (ModelRenderer::set_texture_lod_bias), as sharp as at the window's size.
+  The ground's textures keep theirs (their sampler's anisotropy).
+- In step: one fence shared by wgpu's queue and D3D11 (the fork's
+  wgpuQueueSignal/WaitSharedFence: D3D12's fence, or on Vulkan a timeline
+  semaphore importing it through VK_KHR_external_semaphore_win32); nobody
+  waits on the CPU (without the extension the CPU waits for wgpu, then for
+  D3D11). 1280 x 720, RTX 4070 Ti SUPER: DX12 TAA 2.55 ms, DLAA 2.92,
+  Quality 2.87, Performance 2.93 (there bound by the CPU); Vulkan TAA 2.43,
+  DLAA 3.04 (4.95 with the CPU waiting), Quality 2.78.
+- TAAU (2026-11-25, any video card): under TAA, "Render resolution" 100 /
+  77 / 67 / 58 / 50 % (`--effects ...,taa,taauN`). The scene in a frame
+  of its own at that size (its depth and MSAA too), the TAA's history at
+  the window's: each output pixel reads the scene where it lies without
+  the jitter (Catmull-Rom), its neighbours, depth and motion from the
+  scene's pixels round it, the new frame's share smaller the fewer and
+  farther the samples. Jitter phases and the textures' LOD bias as for
+  DLSS. 1280 x 720, MSAA 4x, RTX 4070 Ti SUPER, GPU: 100 % 1.98 ms, 67 %
+  1.55, 50 % 1.37; 67 % looks close to the full size, 50 % softer.
+
+### Trains' textures without DXT1's blocks (BC7, 2026-11-16)
+
+- **What was seen.** Close to a dark body or in a cab, squares in the
+  shade under the Khronos PBR Neutral tone curve, not under AgX or ACES
+  (testers: "Minecraft pixels").
+- **Why.** The content's textures are DXT1 (the 2ES6's body and cab:
+  2048 x 2048). Each 4 x 4 texels have two colours of 5:6:5 and two
+  between them, so a dark, flat shade comes out as a quilt of blocks one
+  level apart.
+  - Khronos shows the shade as drawn, as RTS does. Measured on a dark red
+    body: mean 0.095, a step of 0.014 between blocks; RTS's plain mapping
+    0.098 and 0.016.
+  - AgX and ACES darken saturated shade three to five times (0.037 and
+    0.020), and the blocks sink in it. That is also why ACES looked dark.
+- **The option.** «Сглаживать блоки сжатия текстур поездов (BC7, не как
+  в RTS)», off by default, remembered as `smooth_train_textures`. It applies
+  to DXT1 textures under `TRAINS/TRAINSET` (cars, cabs, salons) loaded after
+  it is turned on (`renderer/bc7.hpp`):
+  - A block whose texels lie within 14 levels is "flat". Its texels take
+    the means of the flat blocks about it, bilinearly between their
+    centres, keeping their own grain. A neighbour more than 32 levels off
+    (a real edge, the lettering) is not drawn from.
+  - Any step left across a block edge between nearly flat sides is laid on
+    a ramp of four texels.
+  - The result goes to the GPU as BC7 (mode 6: two RGBA colours of 7 bits
+    and a shared low bit, 16 levels; an encoder of openRTS's own). That is
+    1 byte a texel: twice DXT1, an eighth of RGBA8. The mipmaps are made
+    from the smoothed level 0.
+  - Encoded once, about 0.5-0.6 s for a 2048 x 2048 texture on several
+    threads, and kept in `texture_cache/bc7` in the user data folder,
+    keyed by a hash of the DXT1 blocks. Next time it is read in 6-7 ms.
+  - Without BC on the device: the texture stays as it was.
+- **Measured** on the 2ES6's `kuz1a.ace`, dark texels: the hard steps of 3
+  levels and more where blocks meet go from 20 441 to 3 882 smoothed and
+  5 410 in BC7. The smoothing changes the texture by 45.3 dB PSNR; BC7
+  keeps the smoothed one at 52.2 dB (`openrts.content.bc7`).
+- **The tone curves (2026-11-16).** ACES got an exposure of x 1.3, its mid
+  grey now as bright as Khronos's (Hill's fit put it 12 % darker). AgX's
+  "punchy" saturation went from x 1.4 to x 1.2: it read oversaturated by
+  day. A grey sky stays AgX's own: it takes bright colours to white.
+- **"Auto: ACES by day, AgX by night"** (`tone_mode` 5) crossfades the two
+  with the sun as "Khronos by day, AgX by night" does (`tone_mode` 4), the
+  night exposure as there: ACES's contrast and deep shade by day, AgX's
+  holding of the dark tones at night.
+
+### Uncompressed textures and PBR maps compressed (BC7 / BC5, 2026-11-17)
+
+- **What was seen.** Testers' RTX 4060 (8 GB) at Kuban with a train of PBR
+  passenger cars: 14 fps, the GPU frame 69 ms; without the PBR maps 150 fps.
+  The passes slowed unevenly: those over big targets and the shadow maps
+  20-75 times (the tone curve 6 ms instead of 0.1), the fixed-size compute
+  barely. The Task Manager showed the card's 8.0 GB full and the 3D engine
+  at 17 %: the allocations past Windows's budget had been moved to system
+  memory and were read over PCIe 4.0 x8.
+- **Textures' largest side** (2026-11-18, the Graphics tab, `texture_size`,
+  `--texture-size full|1024|512|256`; openRTS's own): a model's texture
+  (the world's, the trains', the cabs') goes to the card from its first
+  level that fits, the levels above it left out: a quarter of the memory
+  for each, no resampling (an ACE has its levels; an image without them is
+  halved first). The files' DXT1 and block levels are cut the same way.
+  Changed in a run, the loaded models load again (`ModelLibrary::
+  reload_textures`). For a card short of video memory before a network
+  event. Checked: the fly along Kuban's line north (150 m/s), textures on
+  the card 128-211 MB in full, 63-97 MB at 512.
+- **Why.** RTS's raw ACE are RGBA8, 4 bytes a texel, and so were the
+  materials' PNG maps. Measured in the cab at Kuban with the testers' 14
+  cars: 2391 MB of textures, 2284 MB of them uncompressed. The cars' maps
+  alone (63 of 2048 x 2048, 22 of 1024 x 1024) are about 1.5 GB.
+- **The option.** «Несжатые текстуры и карты PBR (BC7, нормали BC5)» in
+  the Graphics tab and the launcher's Graphics (`compress_textures`):
+  «Не сжимать (как в RTS)» (0), «Сжимать, не сохраняя на диск» (1),
+  «Сжимать и сохранять на диск» (2, the default); `--compress-textures
+  off|memory|on` for a run. Applies to the textures loaded after it is
+  changed (`renderer/bc7.hpp`):
+  - An uncompressed texture with sides of whole 4 x 4 blocks, 8 x 8 and up,
+    goes to the GPU as BC7: 1 byte a texel, a quarter of RGBA8. DXT1 ACE
+    stay BC1 as before.
+  - Mode 6 (two RGBA colours on a line, 16 levels), or mode 5 for a block
+    whose alpha varies, whichever comes nearer: colour and alpha on lines of
+    their own, the alpha's ends in 8 bits, so a leaf's edge keeps its alpha
+    test exactly. A clear texel's colour counts by how opaque it is.
+  - A normal map goes as BC5: its x and y each between their own ends in 8
+    levels; the shader already makes z. 46 dB on a test bump map, against
+    BC7's single line.
+  - The file's own mipmaps are encoded as they are (none: built as RTS
+    builds them).
+  - Encoded at about 3 us a block on one thread (5 with alpha), several
+    threads a texture. Kept on disk: in `texture_cache/bc7` in the user
+    data folder (`.r7`, `.n5`), keyed by a hash of the texels; the first
+    load of a route or a train is longer, then it is read in milliseconds.
+    Not kept: encoded on every load, nothing written. Cold, the 14 PBR
+    cars at Kuban: textures loaded in about 52 s against 43 s
+    uncompressed.
+  - The cache's size is shown under the choice, in the Graphics tab and
+    the launcher («Кэш сжатых текстур на диске: N МБ, файлов: M»), with
+    «Очистить кэш»: it removes the cache's own files (`.bc7` of the
+    smoothing, `.r7`, `.n5`); the textures already loaded stay.
+  - Without BC on the device: RGBA8 as before.
+- **Measured** in the cab at Kuban, the 14 PBR cars behind a ChS2, at noon:
+  textures 2391 MB → 735 MB; the process's video memory 4018 → 2482 MB.
+  Tests: the leaves' alpha test keeps every texel, their colour 31 dB, a
+  normal map 46 dB (`openrts_bc7_test`).
+- **The video memory in the Performance tab.** «Видеопамять: X МБ из Y МБ,
+  что Windows даёт игре» (DXGI's `QueryVideoMemoryInfo` for the adapter
+  wgpu took: what is on the card, the budget, what spilled to shared
+  memory), with a warning in red past the budget, and how much of the
+  textures is uncompressed. The log has it every 10 s (`perf memory:`).
+
+## openRTS sky (atmosphere, volumetric clouds)
+
+Not RTS: a Graphics setting, «Небо openRTS: атмосфера, объёмные облака
+(не как в RTS)», on by default (`native_sky`). When on it replaces RTS's
+dome of textured layers and its sun sprite. The other satellites of the
+environment (the moon) are drawn first, on the far plane, and the sky over
+them keeps of them what its clouds let through (until 2026-11-09 they
+were drawn over the clouds: Novokuznetsk's moon, up from 20:15 in summer,
+shone white on them at sunset). Works on both paths
+(`renderer/src/native_sky.cpp`).
+
+- **Atmosphere:** single scattering, Rayleigh (5.8, 13.6, 33.1 per
+  10^6 m, scale height 8 km) and Mie (4.0 / 4.4, 1.2 km, g 0.8), ozone, a
+  round planet (6360 km, air to 100 km). The sun's light is 20 in the scene's
+  units, so a sunlit white surface is about 1; noon zenith (0.08, 0.17,
+  0.36) linear. 16 samples a view (crowded near the eye), 8 towards the sun.
+  It is drawn into a 256 x 128 table round the sky after each frame's main
+  pass (`render_table`, rows crowded at the horizon), and read the next
+  frame. The sun is RTS's lighting satellite: the same direction lights the
+  scene; while RTS hides it, it is 30 degrees down.
+- **Night:** a faint glow (0.004, 0.006, 0.012) and stars, fading in
+  between the sun 7 and 1 degrees below the horizon.
+- **Clouds:** cumulus in a layer from 1.5 km above sea, or 600 m over the
+  eye where the route lies high, 2.2 km thick, on the round planet, out to
+  60 km and fading into the haze past 40 km. Their shapes come from 3D noise
+  made at start: gradient and cellular noise, 64^3 tiling every 16 km. Their
+  edges are eaten by a finer cellular 32^3 every 2 km. A 2D map every 65 km
+  varies where they gather, 0.3 either way round the cover, so the sky
+  over one place differs from another's tens of kilometres off. Cover by
+  the weather: clear 0.42, snow 0.95, rain 0.92; or the player's, «Облачность»
+  0..100 % with «Облачность по погоде» off (`cloud_cover()`, 2026-11-09).
+  Snow was 0.85 until 2026-12-05: the overcast's dimming of the sun begins
+  over 0.85 (`overcast_share`, full at 0.95), so a snowy sky had the sun,
+  its light shafts and its glow as a clear one (testers). Overcast, the
+  haze's colours round the horizon (the fog ring) go to their mean as far
+  as it is overcast: no low sun's glow on the trees under the layer.
+  The time of day does not change it, only their light. They drift with the
+  time of day (2026-11-09; until then with the frame's time, on through the
+  time panel's «пауза» and as slow at x3600 as at x1): still while it is
+  stopped, faster as it runs faster, up to 60 times. They drift with the
+  environment's lowest wind times 3, at
+  least 4 m/s. Light: the sun through the air (its colour at sunset), six
+  steps towards it, multiple scattering as three octaves (Wrenninge); the
+  sky's average from above, a little from the ground below.
+- **The clouds' march:** before the main pass, into a texture half the
+  view's size each way (`render_clouds`, RGBA16F: their light, and the
+  light they let through), 12 to 32 steps along each view, the start and
+  the first step towards the sun jittered per pixel and moved on each frame
+  (the golden ratio). Each frame is blended into the last frames' at 0.12,
+  found again by direction (the clouds are far, so the view's rotation
+  alone moves them); history is dropped when the view's size changes, the
+  sun turns more than half a degree or the eye jumps 300 m. One frame's
+  march leaves bands where its steps fall; the frames together do not.
+  Only finite light is kept (2026-11-16): a part of this frame's march or
+  of the history that is not a finite number (NaN, infinity) is replaced,
+  the rest held within a half float's range. On a GTX 1050 under Vulkan
+  the sky died after a flight of two tiles, black with green blocks
+  flickering: once such a value was in the texture, every later frame's
+  blend kept it and the reprojection's filtering spread it (DirectX 12 on
+  the same card was fine; the value's origin is not known).
+  Until 2026-11-09 the clouds were marched in the sky's own pass for every
+  sky pixel at full size, 24 to 64 steps with a fixed jitter, and their
+  steps showed as bands at the edges; the pass now costs about a fifth.
+- **The clouds' shadows on the ground** (2026-11-09; the experimental
+  path, «Тени облаков на земле», on by default, `cloud_shadows()`): before
+  the main pass, every fourth frame (at once when the sun turns or the eye
+  jumps), a 1024 x 1024 map (R8, 16 m a texel) over 16 km at the layer's
+  middle height, round the point where the sun's way from the eye meets it;
+  in between it is read where it was drawn, the eye and the clouds' drift
+  since taken off. At each texel the light the whole layer lets through
+  along the sun's way, from its base to its top in steps of about 100 m (16
+  to 40), the clouds as the sky shows them (their fine noise too),
+  `exp(-0.03 x sharpness x density x m)`. Read, after the filtering, through
+  `smoothstep(0.5 - b, 0.5 + b)`, b = 0.5 / sqrt(sharpness): a shadow dark
+  through with its edge a narrow band, finer than the map's texels, as a
+  cumulus's shadow on the fields seen from a plane. Two settings: «Чёткость
+  тени облаков» (1..10, 3 by default) multiplies the density and narrows
+  that band (1 is as the clouds themselves: soft, hardly seen);
+  «Темнота тени облаков» (0..100 %, 85 by default) is how much of the sun a
+  thick cloud takes, the rest what it scatters forwards (the ground under
+  an overcast sky). Until the second version of 2026-11-09 it was 512 x 512
+  drawn every frame, sharpness 1 and 80 %, and the shadows were soft and
+  faint; the first had the coarse noise only, at a third of the density,
+  several clouds making one patch. `effects_shadow` multiplies the cascades' shadow by it:
+  a point is taken along the sun's way up to that height and read there,
+  so the land, the objects, the trains and the water's sun glint darken
+  where a cloud stands between them and the sun, the shadows long at low
+  sun and true to the land's height. The sky light stays. Faded in as the
+  sun rises from 1 to 7 degrees. 6 to 10 million density samples a frame
+  on average (25 to 40 every fourth frame, noon to low sun), most of them
+  outside the clouds and cheap.
+- **The sun behind the clouds:** its disc is thousands of times the sky's
+  light; it is kept by the cube of what the clouds let through, not
+  faded into the haze (a far cloud still hides it).
+- **Where it is drawn:** after the opaque objects, where the depth is still
+  the far plane's (depth test equal), reading the clouds' texture; before
+  the translucent ones and the openRTS water. The sky's probe (the water's
+  reflection, and with the physically based light the sky's light) draws
+  this sky too, its clouds marched there, one face of the six a frame.
+- **Fog:** RTS fogs from 300 m to its dome's edge less 100 m (2000 m on
+  Novokuznetsk), in one colour made for the dome's lowest layer behind the
+  land. Under this sky that hid everything past 2 km in a flat orange or
+  yellow-green. So while it is on, the fog ends at the land's end, the
+  terrain's loaded tiles (2 round the eye's: 4096 m), from 40 % of that;
+  and its colour is the horizon behind each point (`FogRing`: the horizon
+  half a degree up at 12 angles from the sun's way, crowded towards it, as
+  the sky's own atmosphere), on both paths. Below half a degree the sky
+  shows that horizon too: where the land has ended (past the loaded tiles,
+  the eye high above them) the air towards the ground, a short way with no
+  ground lit, had shown as a dark blue band under the horizon (until
+  2026-11-09, a station seen from above). RTS's fog strength (its colour's
+  alpha) is kept. RTS's fog colour itself becomes the horizon's average
+  (what has no direction).

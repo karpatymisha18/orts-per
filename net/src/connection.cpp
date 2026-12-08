@@ -1,0 +1,466 @@
+#include <openrts/net/connection.hpp>
+
+#include <chrono>
+#include <cstring>
+
+#include <openrts/net/datagram.hpp>
+#include <openrts/net/packages.hpp>
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
+#include <arpa/inet.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
+
+namespace openrts::net {
+
+namespace {
+
+#ifdef _WIN32
+using Socket = SOCKET;
+constexpr Socket no_socket = INVALID_SOCKET;
+
+struct WinsockInit {
+    bool ok = false;
+    WinsockInit() {
+        WSADATA data{};
+        ok = WSAStartup(MAKEWORD(2, 2), &data) == 0;
+    }
+    ~WinsockInit() {
+        if (ok) WSACleanup();
+    }
+};
+
+bool network_ready() {
+    static WinsockInit init;
+    return init.ok;
+}
+
+void close_socket(const Socket s) { closesocket(s); }
+#else
+using Socket = int;
+constexpr Socket no_socket = -1;
+bool network_ready() { return true; }
+void close_socket(const Socket s) { ::close(s); }
+#endif
+
+Socket as_socket(const std::uintptr_t value) { return static_cast<Socket>(value); }
+
+// Waits until the socket can be read, up to `timeout_ms`; -1 waits for ever.
+bool wait_readable(const Socket s, const int timeout_ms) {
+#ifdef _WIN32
+    WSAPOLLFD fd{};
+    fd.fd = s;
+    fd.events = POLLRDNORM;
+    return WSAPoll(&fd, 1, timeout_ms) > 0;
+#else
+    pollfd fd{};
+    fd.fd = s;
+    fd.events = POLLIN;
+    return poll(&fd, 1, timeout_ms) > 0;
+#endif
+}
+
+// Reads exactly `size` bytes; false on a closed socket, an error or (with a
+// timeout) when nothing comes in time.
+bool read_exact(const Socket s, std::uint8_t* out, std::size_t size, const int timeout_ms = -1) {
+    while (size > 0) {
+        if (timeout_ms >= 0 && !wait_readable(s, timeout_ms)) return false;
+        const auto chunk = static_cast<int>(std::min<std::size_t>(size, 1 << 20));
+        const auto got = ::recv(s, reinterpret_cast<char*>(out), chunk, 0);
+        if (got <= 0) return false;
+        out += got;
+        size -= static_cast<std::size_t>(got);
+    }
+    return true;
+}
+
+bool write_all(const Socket s, const std::uint8_t* data, std::size_t size) {
+    while (size > 0) {
+        const auto sent = ::send(s, reinterpret_cast<const char*>(data), static_cast<int>(size), 0);
+        if (sent <= 0) return false;
+        data += sent;
+        size -= static_cast<std::size_t>(sent);
+    }
+    return true;
+}
+
+std::uint16_t le16(const std::uint8_t* p) { return static_cast<std::uint16_t>(p[0] | (p[1] << 8)); }
+
+std::uint32_t le32(const std::uint8_t* p) {
+    return static_cast<std::uint32_t>(p[0]) | (static_cast<std::uint32_t>(p[1]) << 8) |
+           (static_cast<std::uint32_t>(p[2]) << 16) | (static_cast<std::uint32_t>(p[3]) << 24);
+}
+
+// A reply string: u16 n, then n units and a zero unit.
+bool read_reply_text(const Socket s, std::u16string& text, const int timeout_ms) {
+    std::uint8_t head[2];
+    if (!read_exact(s, head, 2, timeout_ms)) return false;
+    const auto count = le16(head);
+    std::vector<std::uint8_t> units(2u * count + 2u);
+    if (!read_exact(s, units.data(), units.size(), timeout_ms)) return false;
+    text.resize(count);
+    for (std::size_t i = 0; i < count; ++i) text[i] = static_cast<char16_t>(le16(units.data() + 2 * i));
+    return true;
+}
+
+// The largest package the client takes from a server (the startup snapshot,
+// rts1.exe: 0x1388000).
+constexpr std::uint32_t largest_package = 0x1388000;
+
+} // namespace
+
+std::optional<ServerAddress> parse_address(const std::string& address) {
+    if (address.empty()) return std::nullopt;
+    ServerAddress out;
+    const auto colon = address.rfind(':');
+    // A bare IPv6 address has several colons and no port.
+    if (colon != std::string::npos && address.find(':') == colon) {
+        out.host = address.substr(0, colon);
+        const auto port = address.substr(colon + 1);
+        if (port.empty() || port.size() > 5 || port.find_first_not_of("0123456789") != std::string::npos) return std::nullopt;
+        const auto value = std::stoul(port);
+        if (value == 0 || value > 65535) return std::nullopt;
+        out.port = static_cast<std::uint16_t>(value);
+    } else {
+        out.host = address;
+    }
+    if (out.host.empty()) return std::nullopt;
+    return out;
+}
+
+RtsConnection::RtsConnection() : socket_(static_cast<std::uintptr_t>(no_socket)), udp_(static_cast<std::uintptr_t>(no_socket)) {}
+
+RtsConnection::~RtsConnection() { close(); }
+
+LoginResult RtsConnection::connect(const std::string& address, const std::u16string_view nick, const int timeout_ms, const bool console,
+                                   const std::u16string_view password) {
+    LoginResult result;
+    close();
+    if (!network_ready()) {
+        result.error = "the network is not available";
+        return result;
+    }
+    const auto where = parse_address(address);
+    if (!where) {
+        result.error = "bad server address " + address;
+        return result;
+    }
+    if (nick.empty() || nick.size() > 15) {
+        result.error = "a nickname has 1 to 15 characters";
+        return result;
+    }
+    host_ = where->host;
+    addrinfo hints{};
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    hints.ai_protocol = IPPROTO_TCP;
+    addrinfo* found = nullptr;
+    const auto port = std::to_string(where->port);
+    if (getaddrinfo(where->host.c_str(), port.c_str(), &hints, &found) != 0 || !found) {
+        result.error = "cannot resolve " + where->host;
+        return result;
+    }
+    Socket s = no_socket;
+    for (auto* a = found; a; a = a->ai_next) {
+        s = ::socket(a->ai_family, a->ai_socktype, a->ai_protocol);
+        if (s == no_socket) continue;
+        if (::connect(s, a->ai_addr, static_cast<int>(a->ai_addrlen)) == 0) break;
+        close_socket(s);
+        s = no_socket;
+    }
+    freeaddrinfo(found);
+    if (s == no_socket) {
+        result.error = "cannot connect to " + address;
+        return result;
+    }
+    int on = 1;
+    setsockopt(s, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&on), sizeof on);
+
+    // The login: 0x4600 (a console 0x4500), length 12 + 2n, version 101, n,
+    // the nick and a zero; a console then its password (openRTS's server).
+    WireWriter login;
+    login.begin(id(console ? Package::console_login : Package::login));
+    login.u16(101);
+    login.text_u16(nick);
+    if (console) login.text_u16(password);
+    login.end();
+    if (!write_all(s, login.data().data(), login.data().size())) {
+        close_socket(s);
+        result.error = "the server closed the connection";
+        return result;
+    }
+    // The reply has no length field: 0x4600 and its fields, or a code alone.
+    std::uint8_t head[2];
+    if (!read_exact(s, head, 2, timeout_ms)) {
+        close_socket(s);
+        result.error = "no reply to the login";
+        return result;
+    }
+    if (le16(head) != id(Package::login)) {
+        close_socket(s);
+        result.refused = le16(head);
+        result.error = "the server refused the login";
+        return result;
+    }
+    LoginReply reply;
+    std::uint8_t version[2];
+    std::uint8_t flags[2];
+    std::uint8_t counts[16];
+    if (!read_exact(s, version, 2, timeout_ms) || !read_reply_text(s, reply.description, timeout_ms) ||
+        !read_exact(s, flags, 2, timeout_ms) || !read_reply_text(s, reply.route, timeout_ms) ||
+        !read_exact(s, counts, 16, timeout_ms)) {
+        close_socket(s);
+        result.error = "the login reply was cut short";
+        return result;
+    }
+    reply.version = le16(version);
+    reply.season = flags[0];
+    reply.weather = flags[1];
+    for (std::size_t i = 0; i < 4; ++i) reply.counts[i] = le32(counts + 4 * i);
+    result.reply = std::move(reply);
+
+    socket_ = static_cast<std::uintptr_t>(s);
+    {
+        std::lock_guard lock(out_mutex_);
+        out_.clear();
+        out_bytes_ = 0;
+        out_stop_ = false;
+        out_failed_ = false;
+        out_idle_ = true;
+    }
+    writer_ = std::thread([this] { write_loop(); });
+    connected_ = true;
+    reader_ = std::thread([this] { read_loop(); });
+    return result;
+}
+
+void RtsConnection::read_loop() {
+    const auto s = as_socket(socket_);
+    for (;;) {
+        std::uint8_t head[6];
+        if (!read_exact(s, head, 6)) break;
+        const auto package = le16(head);
+        const auto length = le32(head + 2);
+        if (length < 6 || length > largest_package) break;
+        ReceivedPackage received{package, Bytes(length - 6)};
+        if (!received.body.empty() && !read_exact(s, received.body.data(), received.body.size())) break;
+        std::lock_guard lock(queue_mutex_);
+        queue_.push_back(std::move(received));
+    }
+    connected_ = false;
+    std::lock_guard lock(queue_mutex_);
+    queue_.push_back({id(Package::server_down), {}});
+}
+
+namespace {
+
+// Queued and not written (the link stalls): past this, the packages a newer
+// one would supersede go first, oldest first; those without a key stay.
+constexpr std::size_t send_queue_cap = 4u << 20;
+// One write takes queued packages up to this size together (each was its
+// own send() before: thousands of tiny segments a second with TCP_NODELAY).
+constexpr std::size_t send_batch = 64u << 10;
+
+} // namespace
+
+bool RtsConnection::send(const std::uint16_t package, const ByteView body, const std::uint64_t replace) {
+    if (!connected_) return false;
+    WireWriter w;
+    w.frame(package, body);
+    auto bytes = w.take();
+    {
+        std::lock_guard lock(out_mutex_);
+        if (out_stop_ || out_failed_) return false;
+        if (replace != 0) {
+            for (auto& queued : out_) {
+                if (queued.id == package && queued.replace == replace) {
+                    out_bytes_ = out_bytes_ - queued.bytes.size() + bytes.size();
+                    queued.bytes = std::move(bytes);
+                    return true;
+                }
+            }
+        }
+        out_bytes_ += bytes.size();
+        out_.push_back({package, replace, std::move(bytes)});
+        out_idle_ = false;
+        for (auto it = out_.begin(); out_bytes_ > send_queue_cap && it != out_.end();) {
+            if (it->replace != 0 && std::next(it) != out_.end()) {
+                out_bytes_ -= it->bytes.size();
+                it = out_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+    out_wake_.notify_one();
+    return true;
+}
+
+std::size_t RtsConnection::queued_bytes() const {
+    std::lock_guard lock(out_mutex_);
+    return out_bytes_;
+}
+
+void RtsConnection::write_loop() {
+    const auto s = as_socket(socket_);
+    std::vector<std::uint8_t> batch;
+    std::unique_lock lock(out_mutex_);
+    for (;;) {
+        out_wake_.wait(lock, [&] { return !out_.empty() || out_stop_; });
+        if (out_.empty()) break; // closing, all written
+        batch.clear();
+        while (!out_.empty() && (batch.empty() || batch.size() + out_.front().bytes.size() <= send_batch)) {
+            auto& front = out_.front();
+            batch.insert(batch.end(), front.bytes.begin(), front.bytes.end());
+            out_bytes_ -= front.bytes.size();
+            out_.pop_front();
+        }
+        lock.unlock();
+        const bool ok = write_all(s, batch.data(), batch.size());
+        lock.lock();
+        if (!ok) {
+            out_failed_ = true;
+            out_.clear();
+            out_bytes_ = 0;
+            break;
+        }
+        if (out_.empty()) {
+            out_idle_ = true;
+            out_drained_.notify_all();
+        }
+    }
+    out_idle_ = true;
+    out_drained_.notify_all();
+}
+
+std::vector<ReceivedPackage> RtsConnection::receive() {
+    std::lock_guard lock(queue_mutex_);
+    return std::exchange(queue_, {});
+}
+
+namespace {
+
+long long steady_ms() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+} // namespace
+
+bool RtsConnection::open_datagrams(const std::uint64_t token, const std::uint16_t port) {
+    close_datagrams();
+    if (!connected_ || host_.empty() || token == 0) return false;
+    addrinfo hints{};
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_DGRAM;
+    hints.ai_protocol = IPPROTO_UDP;
+    addrinfo* found = nullptr;
+    if (getaddrinfo(host_.c_str(), std::to_string(port).c_str(), &hints, &found) != 0 || !found) return false;
+    Socket s = no_socket;
+    for (auto* a = found; a; a = a->ai_next) {
+        s = ::socket(a->ai_family, a->ai_socktype, a->ai_protocol);
+        if (s == no_socket) continue;
+        // Connected: only the server's datagrams come in, send() goes to it.
+        if (::connect(s, a->ai_addr, static_cast<int>(a->ai_addrlen)) == 0) break;
+        close_socket(s);
+        s = no_socket;
+    }
+    freeaddrinfo(found);
+    if (s == no_socket) return false;
+    udp_ = static_cast<std::uintptr_t>(s);
+    token_ = token;
+    heard_ms_ = -1000000;
+    udp_running_ = true;
+    udp_reader_ = std::thread([this] { datagram_loop(); });
+    return true;
+}
+
+void RtsConnection::datagram_loop() {
+    const auto s = as_socket(udp_);
+    long long hello_at = 0;
+    std::vector<std::uint8_t> buffer(2048);
+    while (udp_running_) {
+        const auto now = steady_ms();
+        if (now >= hello_at) {
+            const auto hello = make_datagram(DatagramKind::hello, token_);
+            ::send(s, reinterpret_cast<const char*>(hello.data()), static_cast<int>(hello.size()), 0);
+            hello_at = now + 1000;
+        }
+        if (!wait_readable(s, 100)) continue;
+        const auto got = ::recv(s, reinterpret_cast<char*>(buffer.data()), static_cast<int>(buffer.size()), 0);
+        // An ICMP "unreachable" shows as an error on Windows: keep waiting.
+        if (got <= 0) continue;
+        const auto datagram = read_datagram(ByteView(buffer.data(), static_cast<std::size_t>(got)));
+        if (!datagram || datagram->token != token_) continue;
+        heard_ms_ = steady_ms();
+        if (datagram->kind != DatagramKind::package) continue;
+        const auto frame = datagram->payload;
+        if (frame.size() < 6) continue;
+        const auto length = le32(frame.data() + 2);
+        if (length != frame.size()) continue;
+        ReceivedPackage received{le16(frame.data()), Bytes(frame.begin() + 6, frame.end())};
+        std::lock_guard lock(queue_mutex_);
+        queue_.push_back(std::move(received));
+    }
+}
+
+bool RtsConnection::datagrams_live() const noexcept {
+    return udp_running_ && steady_ms() - heard_ms_ < static_cast<long long>(datagram_silence * 1000.0);
+}
+
+bool RtsConnection::send_datagram(const std::uint16_t package, const ByteView body) {
+    if (!datagrams_live()) return false;
+    WireWriter w;
+    w.frame(package, body);
+    const auto datagram = make_datagram(DatagramKind::package, token_, w.data());
+    if (datagram.size() > datagram_largest) return false;
+    return ::send(as_socket(udp_), reinterpret_cast<const char*>(datagram.data()), static_cast<int>(datagram.size()), 0) ==
+           static_cast<int>(datagram.size());
+}
+
+void RtsConnection::close_datagrams() {
+    udp_running_ = false;
+    if (udp_reader_.joinable()) udp_reader_.join();
+    if (as_socket(udp_) != no_socket) close_socket(as_socket(udp_));
+    udp_ = static_cast<std::uintptr_t>(no_socket);
+}
+
+void RtsConnection::close() {
+    close_datagrams();
+    // What is queued goes out first (an orderly close), a second at most:
+    // on a dead link the writer waits in send() till the shutdown below.
+    {
+        std::unique_lock lock(out_mutex_);
+        out_stop_ = true;
+        out_wake_.notify_all();
+        if (writer_.joinable()) out_drained_.wait_for(lock, std::chrono::seconds(1), [&] { return out_idle_ || out_failed_; });
+    }
+    const auto s = as_socket(socket_);
+    if (s != no_socket) {
+#ifdef _WIN32
+        shutdown(s, SD_BOTH);
+#else
+        shutdown(s, SHUT_RDWR);
+#endif
+    }
+    if (writer_.joinable()) writer_.join();
+    if (reader_.joinable()) reader_.join();
+    if (s != no_socket) close_socket(s);
+    socket_ = static_cast<std::uintptr_t>(no_socket);
+    connected_ = false;
+}
+
+} // namespace openrts::net

@@ -1,0 +1,103 @@
+#pragma once
+
+// SCREEN displays of a 3-D cab (КЛУБ, САВПЭ, ИТП ...): RTS draws their
+// sub-objects as textured quads on the screen's plane, from the .sd and the
+// states, values and texts a DLL writes (RTS 0x46B668, frames 0x52AAD4;
+// docs/reverse/cab-screens.md). This lays them out; the renderer draws them.
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
+
+#include <openrts/core/vfs.hpp>
+#include <openrts/dllhost/protocol.hpp>
+#include <openrts/formats/cab_description.hpp>
+
+namespace openrts::viewer {
+
+struct ScreenVertex {
+    glm::vec3 position{};              // cab shape coordinates (or scene, once placed)
+    glm::vec2 uv{};
+    std::uint32_t colour = 0xFFFFFFFFu; // RGBA8, 0xAABBGGRR
+    glm::vec2 local{};                  // on its screen: 0..1 across and down
+};
+
+// Triangles with one texture, on one screen.
+struct ScreenBatch {
+    core::VirtualPath texture;
+    bool blend = true; // BlendATex / AddATex (RTS enables blending for shaders 3, 4, 6, 7)
+    std::vector<ScreenVertex> vertices;
+    std::uint32_t screen{}; // its screen in the build's ScreenPlane list (0 without one)
+};
+
+// A screen drawn: its corners (cab shape coordinates, or scene once placed).
+struct ScreenPlane {
+    glm::vec3 top_left{}, top_right{}, bottom_right{};
+};
+
+class CabScreens {
+public:
+    // `cab_file`: the cab shape; texture names are relative to its folder.
+    CabScreens(const formats::CabDescription& cab, const core::VirtualPath& cab_file);
+
+    [[nodiscard]] bool empty() const noexcept { return screens_.empty(); }
+    // `state`: the DLL's output for the cab's car; null: the .sd's initial
+    // states. `elapsed` drives blinking and the smoothed arrows and bars.
+    // `blinked_off`: by display index, the display is in the hidden half of
+    // its DisplayFade blink (RTS 0x525DB0); null: none.
+    // `planes`: each screen drawn appended, its batches' `screen` its index
+    // there (the supersampled screens draw each into an image of its own).
+    void build(const dllhost::CarOutput* state, float elapsed, std::vector<ScreenBatch>& out,
+               const std::vector<bool>* blinked_off = nullptr, std::vector<ScreenPlane>* planes = nullptr);
+    // The labels with a text at the last build(): what the DLL wrote, whether
+    // the label was shown and how many of its characters the alphabet had
+    // (for the log: a text the DLL never wrote, or one drawn only in part).
+    struct LabelSeen {
+        std::uint32_t display{};
+        std::size_t object{};
+        std::u16string text;
+        bool shown = false;
+        std::size_t chars{}, drawn{};
+    };
+    [[nodiscard]] const std::vector<LabelSeen>& labels_seen() const noexcept { return labels_seen_; }
+    // The sub-object a click on a screen works (RTS 0x417114 -> 0x46DAEC,
+    // docs/reverse/cab-screens.md, "Clicks"): the ray (cab shape
+    // coordinates) meets a screen of a display with a Radius within
+    // `reach`; of its FRAME, LINK, LABEL and BAR objects with a State >= 0
+    // and a texture, the last in the file whose Activation (else its area as
+    // drawn) has the point. The display's own State does not matter: a
+    // screen the DLL keeps dark still takes clicks (the ЧМЭ3эко's «ВКЛ БИ»).
+    struct Picked {
+        std::uint32_t display{}; // the display whose objects these are (a ReferenceScreen's source)
+        std::size_t object{};    // in its objects
+        std::int32_t id{};       // the object's ID: 0 none (the DLL hears nothing)
+        float distance{};
+    };
+    [[nodiscard]] std::optional<Picked> pick(const dllhost::CarOutput* state, const glm::vec3& origin, const glm::vec3& direction,
+                                             float reach) const;
+
+private:
+    struct Object {
+        std::vector<core::VirtualPath> textures;
+        std::array<float, 4> area{}, uv{}; // as the frames last left them (RTS keeps them in the object)
+        std::array<float, 4> dll_area{};   // the DLL's Area last seen
+        std::uint32_t texture{};           // CurrentTex
+        float frame{};                     // ARROW / BAR: the value shown, moving to Value
+        float blink_clock{};
+    };
+    struct Screen {
+        std::size_t display{};             // in the description's displays
+        glm::vec3 top_left{}, top_right{}, bottom_right{};
+        const formats::CabScreen* source{}; // its own objects, or the ReferenceScreen's
+        std::vector<Object> objects;
+    };
+    const formats::CabDescription* cab_;
+    std::vector<Screen> screens_;
+    std::vector<LabelSeen> labels_seen_;
+};
+
+} // namespace openrts::viewer

@@ -1,0 +1,14 @@
+# The ЭП2К-025's DLL dims and moves a cab lamp through its InternalLight
+# (2026-12-02, a testers' report: its rheostats changed nothing): the
+# helper's desk lamp (CAB_HELPER_A, lamp 3) by "Освещение пульта помощника"
+# (osv_p1) and "Тускло / Ярко" (osv_p2): its colour from the .sd's FFF0E68C
+# to FF504C2E dim, FFF0E48A bright (its radius and cone with it).
+0    voltage 3000 0
+1    lamp 0 3 #FFF0E68C
+2    switch osv_p1 1
+3    lamp 0 3 on
+3    lamp 0 3 #FF504C2E
+4    switch osv_p2 1
+5    lamp 0 3 #FFF0E48A
+6    switch osv_p2 0
+7    lamp 0 3 #FF504C2E

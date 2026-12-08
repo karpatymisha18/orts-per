@@ -1,0 +1,133 @@
+// The game's log in Russian: the window, the start, the graphics (viewer/src/window_viewer.cpp, main.cpp, dlss_upscaler.cpp, vr_session.cpp, graphics_presets_ui.cpp, viewer_state.cpp). The key is the English text as the
+// code writes it (tr, trf), printf conversions kept in their order.
+
+#include "text_tables.hpp"
+
+#include <iterator>
+
+namespace openrts::ui {
+namespace {
+
+constexpr TextPair texts[] = {
+    // The window and the graphics (window_viewer.cpp).
+    {"HDR output: the surface offers no RGBA16Float, SDR output", "вывод HDR: окно не принимает формат RGBA16Float, вывод в SDR"},
+    {"texture cache: removed %llu files, %llu MB", "кэш текстур: удалено файлов — %llu, освобождено %llu МБ"},
+    {"debug view saved: %s", "отладочный вид сохранён: %s"},
+    {"GPU: %s (%s, %s)", "видеокарта: %s (%s, %s)"},
+    {"WebGPU device failed: %s", "Не удалось создать устройство WebGPU: %s"},
+    {"Graphics API asked: %s (%s)", "Запрошенный графический API: %s (%s)"},
+    {"--backend", "ключ --backend"},
+    {"chosen in the settings", "выбран в настройках"},
+    {"the automatic choice", "автоматический выбор"},
+    {"GLFW initialization failed.", "Не удалось инициализировать GLFW."},
+    {"HDR frame: Rgba16Float, tone curve (AgX in the experimental path)", "кадр HDR: Rgba16Float, тональная кривая (AgX в новом рендере)"},
+    {"antialiasing: %ux MSAA, alpha-to-coverage", "сглаживание: MSAA %ux, alpha-to-coverage"},
+    {"antialiasing: off", "сглаживание: выключено"},
+    {" (%ux asked: not offered by this device)", " (запрошено %ux: эта видеокарта так не умеет)"},
+    {", anisotropy %ux", ", анизотропная фильтрация %ux"},
+    {"HDR output: DirectX 12 only (the graphics API in the launcher), SDR output",
+     "вывод HDR: только на DirectX 12 (графический API — в меню запуска), вывод в SDR"},
+    {"HDR output: scRGB, paper white %g nits, peak %g nits", "вывод HDR: scRGB, белый %g нит, пик %g нит"},
+    {"VR off: %s", "VR выключен: %s"},
+    {"VR off: this build has no OpenXR (openRTS's wgpu-native, docs/vr.md)",
+     "VR выключен: в этой сборке нет OpenXR (нужен wgpu-native openRTS, docs/vr.md)"},
+    {"ImGui initialization failed.", "Не удалось инициализировать ImGui."},
+    {"graphics: the models' shaders ready in %.2f s", "графика: шейдеры моделей готовы за %.2f с"},
+    {"Model renderer initialization failed.", "Не удалось инициализировать отрисовку моделей."},
+    {"The sky's light could not be made: the physically based light keeps the old sky light.",
+     "Свет неба создать нельзя: физическое освещение остаётся со старым светом неба."},
+    {"graphics: the effects' shaders ready, %.2f s from the start of the graphics", "графика: шейдеры эффектов готовы, %.2f с от начала запуска графики"},
+    {"Scene effects initialization failed.", "Не удалось инициализировать эффекты сцены."},
+    {"sound: %s, running silent", "звук: %s, игра идёт без звука"},
+    {"OpenGL: the experimental renderer and the depth copy for ReShade are not available "
+     "(wgpu cannot read depth textures with textureLoad in GLSL); the RTS path only.",
+     "OpenGL: новый рендер и копию глубины для ReShade включить нельзя "
+     "(wgpu в GLSL не читает текстуры глубины через textureLoad); работает только рендер RTS."},
+    {"openRTS: the graphics device was lost (%s); the game ends. DirectX 12 may hold where Vulkan lost it.",
+     "openRTS: устройство видеокарты потеряно (%s); игра завершается. DirectX 12 может удержать его там, где Vulkan терял."},
+    {"DLSS: available", "DLSS: доступен"},
+    {"Windowed viewer requires GLFW on Windows.", "Для окна игры в Windows нужен GLFW."},
+    // Graphics presets, the settings (graphics_presets_ui.cpp, viewer_state.cpp).
+    {"graphics preset applied: %s", "графика: применён пресет «%s»"},
+    {"graphics preset from the clipboard: %s", "графика: пресет «%s» из буфера обмена"},
+    {"settings: copied from %s to %s", "настройки: скопированы из %s в %s"},
+    // VR and DLSS (vr_session.cpp, dlss_upscaler.cpp).
+    {"VR: %s failed (%d)", "VR: сбой %s (%d)"},
+    {"VR: %s, %u eyes of %u x %u", "VR: %s, глаз: %u, каждый %u x %u"},
+    {"DLSS: no presenting swapchain (Streamline's bookkeeping may grow)",
+     "DLSS: нет swapchain для показа кадров (служебные данные Streamline могут расти)"},
+    {"DLSS: in step with wgpu on the GPU (a shared fence)", "DLSS: синхронно с wgpu на видеокарте (общий fence)"},
+    {"DLSS: no shared fence: the CPU waits", "DLSS: общего fence нет: процессор ждёт видеокарту"},
+    {"DLSS: slSetTagForFrame failed (%d)", "DLSS: сбой slSetTagForFrame (%d)"},
+    {"DLSS: slEvaluateFeature failed (%d)", "DLSS: сбой slEvaluateFeature (%d)"},
+    // The start: the server's login, the command line, the content (main.cpp).
+    {"Server %s: %s", "Сервер %s: вход не выполнен: %s"},
+    {" (the nickname is in use)", " (ник уже занят)"},
+    {" (a dispatcher from another computer: the server has no dispatcher password, or not this nick)",
+     " (диспетчер с другого компьютера: у сервера нет пароля диспетчера, или ник не тот)"},
+    {" (the server takes no new players)", " (сервер не принимает новых игроков)"},
+    {" (a wrong dispatcher password)", " (пароль диспетчера не подошёл)"},
+    {" (not protocol 101)", " (протокол не 101)"},
+    {" (code 0x%x)", " (код 0x%x)"},
+    {"net: logged in to %s as %s; route %s; season %d, weather %d; %s", "сеть: вход на %s под ником %s; маршрут %s; сезон %d, погода %d; %s"},
+    {"net: the dispatcher's console; asking for the world", "сеть: пульт диспетчера; запрашиваем мир у сервера"},
+    {"net: waiting for a train: assign one to %s on the dispatcher console", "сеть: ждём поезд: назначьте его игроку %s на пульте диспетчера"},
+    {"Server %s closed the connection", "Сервер %s закрыл соединение"},
+    {"net: an openRTS server: into the world without a train (the dispatcher may give one, a player may take you as his helper)",
+     "сеть: сервер openRTS: вход в мир без поезда (диспетчер может дать поезд, игрок — взять вас помощником)"},
+    {"net: train %u assigned; asking for the world", "сеть: назначен поезд %u; запрашиваем мир у сервера"},
+    {"net: train %u given to us, run by the server; asking for the world", "сеть: нам дан поезд %u, его ведёт сервер; запрашиваем мир у сервера"},
+    {"net: train %u is ours with others; asking for the world", "сеть: поезд %u наш вместе с другими; запрашиваем мир у сервера"},
+    {"Server %s will not send the world (0x4703)", "Сервер %s не пришлёт мир (0x4703)"},
+    {"Server %s: no train assigned in 30 minutes", "Сервер %s: за 30 минут поезд не назначен"},
+    {"Debug view: %s", "Отладочный вид: %s"},
+    {"debug view: %s", "отладочный вид: %s"},
+    {"Unknown HDR encoding: %s (linear or gamma)", "Неизвестная кодировка HDR: %s (linear или gamma)"},
+    {"Unknown --pbr value: %s (on or off)", "Неизвестное значение --pbr: %s (on или off)"},
+    {"Unknown --native-sky value: %s (on or off)", "Неизвестное значение --native-sky: %s (on или off)"},
+    {"Unknown --sky-light value: %s (on or off)", "Неизвестное значение --sky-light: %s (on или off)"},
+    {"Unknown --backend %s (auto, vulkan, dx12, opengl).", "Неизвестное значение --backend: %s (auto, vulkan, dx12, opengl)."},
+    {"Unknown --window-mode %s (windowed, borderless, fullscreen).", "Неизвестное значение --window-mode: %s (windowed, borderless, fullscreen)."},
+    {"Unknown season: %s", "Неизвестное время года: %s"},
+    {"Unknown weather: %s", "Неизвестная погода: %s"},
+    {"Unknown viewer option: %s", "Неизвестный параметр командной строки: %s"},
+    {"net: the server plays route %s, not %s: %s is opened", "сеть: на сервере маршрут %s, а не %s: открывается %s"},
+    {"Cannot read the saved game %s", "Сохранённая игра %s не читается"},
+    {"The saved game is from route %s, not %s", "Сохранённая игра — с маршрута %s, а не %s"},
+    {"saved game: %s (route %s)", "сохранение: %s (маршрут %s)"},
+    {"saved game: %s (route %s, scenario %s)", "сохранение: %s (маршрут %s, сценарий %s)"},
+    {"Cannot locate %s (give an existing path, or --root with a route name).",
+     "%s не найден (укажите существующий путь или --root с именем маршрута)."},
+    {"net: route %s is the RouteID of %s", "сеть: маршрут %s — это RouteID папки %s"},
+    {"content: ROUTES/%s mounted onto %s", "контент: ROUTES/%s подключён к %s"},
+    {"content: ROUTES/%s mounted onto %s failed: %s", "контент: не удалось подключить ROUTES/%s к %s: %s"},
+    {"content: %s -> %s (%zu sources, %zu files)", "контент: %s -> %s (источников: %zu, файлов: %zu)"},
+    {"RTS's registry: MVer set to 1 (without it traction motors trip on some trains)",
+     "реестр RTS: поставлен MVer = 1 (без него на некоторых поездах выбивает ТД)"},
+    {"RTS's registry: MVer is not 1 and cannot be set without an administrator's rights: traction motors may trip on some trains. The launcher's Settings set it (Windows asks for the rights).",
+     "реестр RTS: MVer не 1, а без прав администратора его не поставить: на некоторых поездах может выбивать ТД. Его ставят настройки лаунчера (Windows спросит права)."},
+    {"  %s: %s (%zu files)", "  %s: %s (файлов: %zu)"},
+    // The content's layers (core::VfsLayer).
+    {"base", "основа"},
+    {"folder", "папка"},
+    {"patch", "заплатка"},
+    {"mod", "мод"},
+    {"  %s: %s (%zu files) error: %s", "  %s: %s (файлов: %zu) ошибка: %s"},
+    {"The server plays route %s: it is not in %s", "На сервере маршрут %s: в %s его нет"},
+    {"net: snapshot saved to %s", "сеть: снимок мира сохранён в %s"},
+    {"Cannot read %s", "%s не читается"},
+    {"snapshot: %s", "снимок мира: %s"},
+    {"snapshot: %s: %zu junctions, %zu signal heads, %zu trains", "снимок мира: %s: стрелок %zu, голов светофоров %zu, поездов %zu"},
+    {"snapshot: time of day %d:%d%d", "снимок мира: время суток %d:%d%d"},
+    {"--activity needs a route", "Для --activity нужен маршрут"},
+    {"No scenario %s in %s/RTS_ACT", "Нет сценария %s в %s/RTS_ACT"},
+    {"activity: %s: \"%s\", %zu services, %zu events, starts %d:%d%d", "сценарий: %s: «%s», сервисов %zu, событий %zu, начало в %d:%d%d"},
+};
+
+} // namespace
+
+std::span<const TextPair> log_window_texts() {
+    return {texts, std::size(texts)};
+}
+
+} // namespace openrts::ui

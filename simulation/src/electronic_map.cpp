@@ -1,0 +1,1822 @@
+#include <openrts/simulation/electronic_map.hpp>
+
+#include <algorithm>
+#include <set>
+#include <cctype>
+#include <cmath>
+#include <numbers>
+#include <optional>
+#include <queue>
+#include <utility>
+
+#include <openrts/simulation/signals.hpp>
+#include <openrts/simulation/station_routes.hpp>
+
+namespace openrts::simulation {
+
+namespace {
+
+// A vector node reached in a search: its travel direction, where the way
+// came onto it, how far that is from the start, the visit it came from,
+// and the cost added on the way for the switches taken against how they
+// lie (way(): nearest's against_cost).
+struct Visit {
+    std::uint32_t node{};
+    bool forward = true;
+    double entry{};
+    double distance{};
+    std::int32_t parent = -1;
+    double penalty{};
+};
+
+struct Arrival {
+    std::uint32_t node{};
+    bool forward = true;
+    int against = 0; // facing junctions passed on a branch they are not set for
+};
+
+// The vector nodes reached leaving `from` at its end in `forward`, through
+// the junctions between: every branch of a facing junction (only its
+// MainRoute with `main_only`), the trunk of a trailing one. Pins as
+// track_traveller.cpp's follow() reads them: to a vector node, direction 1
+// onto its start going forward; to a junction, 1 onto its trunk (facing).
+void arrivals(const TrackNetwork& network, const std::uint32_t from, const bool forward, const bool main_only, std::vector<Arrival>& out,
+              const bool as_set = false) {
+    out.clear();
+    const auto* node = network.node(from);
+    if (!node || node->pins.size() < 2) return;
+    struct Pending {
+        formats::TrackPin pin;
+        int depth{};
+        int against{};
+    };
+    std::vector<Pending> stack{{node->pins[forward ? 1 : 0], 0, 0}};
+    while (!stack.empty()) {
+        const auto pending = stack.back();
+        stack.pop_back();
+        if (pending.depth > 32) continue;
+        const auto* target = network.node(pending.pin.node);
+        if (!target) continue;
+        if (target->kind == formats::TrackNodeKind::vector) {
+            out.push_back({target->index, pending.pin.direction == 1, pending.against});
+            continue;
+        }
+        if (target->kind != formats::TrackNodeKind::junction || target->pins.size() < 2) continue;
+        if (pending.pin.direction == 1) {
+            const auto* state = network.junction(target->index);
+            // `as_set`: the branch the junction is set for (the train's way).
+            const std::uint32_t main = state ? (as_set ? state->selected : state->main_route) : 0;
+            for (std::size_t b = 1; b < target->pins.size(); ++b) {
+                if (main_only && b - 1 != main) continue;
+                const bool against = state && b - 1 != state->selected;
+                stack.push_back({target->pins[b], pending.depth + 1, pending.against + (against ? 1 : 0)});
+            }
+        } else {
+            stack.push_back({target->pins[0], pending.depth + 1, pending.against});
+        }
+    }
+}
+
+[[nodiscard]] double node_length(const TrackNetwork& network, const std::uint32_t node) {
+    const auto* n = network.node(node);
+    return n ? n->length : 0.0;
+}
+
+// Dijkstra over the vector nodes from `start` within `horizon`: `goal`
+// says whether the visit's node holds the goal and how far along the way
+// it is. The nearest goal's visit, its distance in `best` (with the
+// visit's penalty: `against_cost` metres for each facing junction passed
+// on a branch it is not set for).
+template <class Goal>
+[[nodiscard]] std::optional<std::size_t> nearest(const TrackNetwork& network, std::vector<Visit>& visits, const std::vector<Visit>& starts,
+                                                 const double horizon, Goal goal, double& best, const double against_cost = 0.0) {
+    visits.clear();
+    best = horizon;
+    std::optional<std::size_t> found;
+    using Entry = std::pair<double, std::size_t>;
+    std::priority_queue<Entry, std::vector<Entry>, std::greater<>> queue;
+    for (const auto& s : starts) {
+        visits.push_back(s);
+        queue.push({s.distance + s.penalty, visits.size() - 1});
+    }
+    std::set<std::pair<std::uint32_t, bool>> done;
+    std::vector<Arrival> next;
+    while (!queue.empty()) {
+        const auto [distance, index] = queue.top();
+        queue.pop();
+        if (distance > best) break;
+        const Visit visit = visits[index];
+        if (!done.insert({visit.node, visit.forward}).second) continue;
+        if (double at = 0.0; goal(visit, at) && at + visit.penalty <= best) {
+            best = at + visit.penalty;
+            found = index;
+        }
+        const double length = node_length(network, visit.node);
+        const double leave = visit.distance + (visit.forward ? length - visit.entry : visit.entry);
+        if (leave + visit.penalty > best) continue;
+        arrivals(network, visit.node, visit.forward, false, next);
+        for (const auto& a : next) {
+            if (done.contains({a.node, a.forward})) continue;
+            const double penalty = visit.penalty + a.against * against_cost;
+            visits.push_back({.node = a.node,
+                              .forward = a.forward,
+                              .entry = a.forward ? 0.0 : node_length(network, a.node),
+                              .distance = leave,
+                              .parent = static_cast<std::int32_t>(index),
+                              .penalty = penalty});
+            queue.push({leave + penalty, visits.size() - 1});
+        }
+    }
+    return found;
+}
+
+// The visits from the start to `last`.
+[[nodiscard]] std::vector<Visit> way_to(const std::vector<Visit>& visits, std::size_t last) {
+    std::vector<Visit> way;
+    for (std::int32_t i = static_cast<std::int32_t>(last); i >= 0; i = visits[static_cast<std::size_t>(i)].parent) {
+        way.push_back(visits[static_cast<std::size_t>(i)]);
+        if (way.size() > visits.size()) break;
+    }
+    std::reverse(way.begin(), way.end());
+    return way;
+}
+
+[[nodiscard]] TrackPoint point_of(const formats::RoutePosition& p) {
+    return TrackPoint{.tile_x = p.tile_x, .tile_z = p.tile_z, .x = p.x, .y = p.y, .z = p.z};
+}
+
+// The vector node on from `from`'s end in `forward` along MainRoute: a
+// facing junction's MainRoute branch, a trailing one's trunk when entered
+// by its MainRoute branch; none where it is entered off it (a side track
+// joining the track the way goes onto) or the track ends.
+[[nodiscard]] std::optional<Arrival> main_onward(const TrackNetwork& network, const std::uint32_t from, const bool forward) {
+    const auto* node = network.node(from);
+    if (!node || node->pins.size() < 2) return std::nullopt;
+    auto pin = node->pins[forward ? 1 : 0];
+    std::uint32_t came = from; // the node the way comes onto the junction from
+    for (int depth = 0; depth < 32; ++depth) {
+        const auto* target = network.node(pin.node);
+        if (!target) return std::nullopt;
+        if (target->kind == formats::TrackNodeKind::vector) return Arrival{target->index, pin.direction == 1};
+        if (target->kind != formats::TrackNodeKind::junction || target->pins.size() < 2) return std::nullopt;
+        const auto* state = network.junction(target->index);
+        const std::uint32_t main = state ? state->main_route : 0;
+        formats::TrackPin next{};
+        if (pin.direction == 1) {
+            if (1 + main >= target->pins.size()) return std::nullopt;
+            next = target->pins[1 + main];
+        } else {
+            std::optional<std::size_t> branch;
+            for (std::size_t b = 1; b < target->pins.size() && !branch; ++b)
+                if (target->pins[b].node == came) branch = b;
+            if (!branch || *branch - 1 != main) return std::nullopt;
+            next = target->pins[0];
+        }
+        came = target->index;
+        pin = next;
+    }
+    return std::nullopt;
+}
+
+// World metres of a track point, and its 64 m cell.
+[[nodiscard]] double world_x(const TrackPoint& p) { return p.tile_x * 2048.0 + p.x; }
+[[nodiscard]] double world_z(const TrackPoint& p) { return p.tile_z * 2048.0 + p.z; }
+constexpr double line_cell = 64.0;
+[[nodiscard]] std::uint64_t cell_key(const std::int64_t cx, const std::int64_t cz) {
+    return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(cx)) << 32) | static_cast<std::uint32_t>(cz);
+}
+
+// The trains' direction a station route is for by its name's first letter,
+// its first signal's literal (Краснодар-1's "ЧМ1 => 1АП путь", "НМ7 =>
+// Н1", "ЧД => ЧМ2"): Ч (UTF-8 D0 A7) even 1, Н (D0 9D) odd -1, else 0.
+[[nodiscard]] int name_parity(const std::string_view name) {
+    if (name.size() < 2 || static_cast<unsigned char>(name[0]) != 0xD0) return 0;
+    const auto c = static_cast<unsigned char>(name[1]);
+    return c == 0xA7 ? 1 : c == 0x9D ? -1 : 0;
+}
+
+} // namespace
+
+float switch_speed(const formats::TrackShapeDefinition* shape, const formats::TrackSectionLibrary& sections) noexcept {
+    if (!shape) return switch_turn_speed;
+    const auto main = shape->main_route.value_or(0);
+    float radius = 0.0f;
+    for (std::size_t p = 0; p < shape->paths.size(); ++p) {
+        if (p == main) continue;
+        for (const auto index : shape->paths[p].sections) {
+            const auto* section = sections.section(index);
+            if (section && section->radius > 0.0f && (radius == 0.0f || section->radius < radius)) radius = section->radius;
+        }
+    }
+    if (radius >= 1100.0f) return 123.0f / 3.6f;
+    if (radius >= 600.0f) return 83.0f / 3.6f;
+    return switch_turn_speed;
+}
+
+namespace {
+// The speed through a switch along one of its shape's paths: none (-1) on a
+// straight path, else as switch_speed by the path's own sharpest curve. 2026-11-28: the way's turns were the
+// branches off the shape's MainRoute, and shapes whose MainRoute is the
+// curved branch gave 40 km/h at switches passed straight (testers).
+[[nodiscard]] float path_speed(const formats::TrackShapeDefinition* shape, const std::size_t path, const formats::TrackSectionLibrary& sections) {
+    if (!shape || path >= shape->paths.size()) return switch_turn_speed; // not known: as a turn
+    float radius = 0.0f;
+    for (const auto index : shape->paths[path].sections) {
+        const auto* section = sections.section(index);
+        if (section && section->radius > 0.0f && (radius == 0.0f || section->radius < radius)) radius = section->radius;
+    }
+    if (radius == 0.0f) return -1.0f; // straight
+    if (radius >= 1100.0f) return 123.0f / 3.6f;
+    if (radius >= 600.0f) return 83.0f / 3.6f;
+    return switch_turn_speed;
+}
+
+// The lowest speed of the switches between `from`'s end in `forward` and
+// vector node `to`, along the branch each is passed by (path_speed; branch
+// k of a junction its shape's path k - 1); -1 when every one is passed on a
+// straight path.
+[[nodiscard]] float junctions_speed(const TrackNetwork& network, const std::uint32_t from, const bool forward, const std::uint32_t to) {
+    const auto* node = network.node(from);
+    if (!node || node->pins.size() < 2) return switch_turn_speed;
+    struct Pending {
+        formats::TrackPin pin;
+        std::uint32_t came_from{};
+        int depth{};
+        float speed{};
+    };
+    bool reached = false;
+    float speed = -1.0f;
+    std::vector<Pending> stack{{node->pins[forward ? 1 : 0], from, 0, -1.0f}};
+    const auto lower = [](const float a, const float b) { return a < 0.0f ? b : b < 0.0f ? a : (std::min)(a, b); };
+    while (!stack.empty()) {
+        const auto pending = stack.back();
+        stack.pop_back();
+        if (pending.depth > 32) continue;
+        const auto* target = network.node(pending.pin.node);
+        if (!target) continue;
+        if (target->kind == formats::TrackNodeKind::vector) {
+            if (target->index == to) {
+                speed = reached ? lower(speed, pending.speed) : pending.speed;
+                reached = true;
+            }
+            continue;
+        }
+        if (target->kind != formats::TrackNodeKind::junction || target->pins.size() < 2) continue;
+        const auto& sections = network.sections();
+        if (pending.pin.direction == 1) {
+            // In by its trunk: out by each branch, along that branch's path.
+            for (std::size_t b = 1; b < target->pins.size(); ++b)
+                stack.push_back({target->pins[b], target->index, pending.depth + 1, lower(pending.speed, path_speed(target->shape, b - 1, sections))});
+        } else {
+            // In by a branch (trailing): the path of the branch come by.
+            float own = switch_turn_speed;
+            for (std::size_t b = 1; b < target->pins.size(); ++b)
+                if (target->pins[b].node == pending.came_from) own = path_speed(target->shape, b - 1, sections);
+            stack.push_back({target->pins[0], target->index, pending.depth + 1, lower(pending.speed, own)});
+        }
+    }
+    return reached ? speed : switch_turn_speed;
+}
+} // namespace
+
+bool shunting_signal_name(const std::string_view name) {
+    // "М" (U+041C, UTF-8 D0 9C) or a Latin M, then a digit.
+    std::size_t at = 0;
+    if (name.size() >= 2 && static_cast<unsigned char>(name[0]) == 0xD0 && static_cast<unsigned char>(name[1]) == 0x9C) at = 2;
+    else if (!name.empty() && name[0] == 'M') at = 1;
+    else return false;
+    return at < name.size() && name[at] >= '0' && name[at] <= '9';
+}
+
+std::uint32_t ElectronicMap::track_number(const std::string_view name) {
+    std::uint32_t number = 0;
+    std::size_t digits = 0;
+    for (const char c : name) {
+        if (c < '0' || c > '9') break;
+        number = number * 10 + static_cast<std::uint32_t>(c - '0');
+        if (++digits > 3) return 0;
+    }
+    return digits > 0 && number >= 1 && number <= 98 ? number : 0;
+}
+
+std::string ElectronicMap::track_park(const std::string_view name) {
+    std::size_t i = 0;
+    while (i < name.size() && name[i] >= '0' && name[i] <= '9') ++i;
+    if (i == 0 || i >= name.size()) return {};
+    const auto c = static_cast<unsigned char>(name[i]);
+    if (c >= 'A' && c <= 'Z') return std::string(name.substr(i, 1));
+    // UTF-8 А..Я (D0 90 .. D0 AF) and Ё (D0 81).
+    if (c == 0xD0 && i + 1 < name.size()) {
+        const auto d = static_cast<unsigned char>(name[i + 1]);
+        if ((d >= 0x90 && d <= 0xAF) || d == 0x81) return std::string(name.substr(i, 2));
+    }
+    return {};
+}
+
+bool ElectronicMap::in_park(const std::string& station, const std::string& park, const std::uint32_t number) const {
+    if (park_numbers_.contains({station, park, number})) return true;
+    if (!park_numbers_.contains({station, std::string(), number})) return false;
+    if (number <= 2) return true;
+    // The number only without a park's letter at the station (Околицы's 10
+    // of its freight park, the trains on 1А, 2А: testers 2026-11-26): from
+    // any park; with a lettered one of it too, that park's.
+    for (auto it = park_numbers_.lower_bound({station, std::string(), 0}); it != park_numbers_.end() && std::get<0>(*it) == station; ++it)
+        if (std::get<2>(*it) == number && !std::get<1>(*it).empty()) return false;
+    return true;
+}
+
+ElectronicMap::ElectronicMap(const TrackNetwork& network, const formats::RouteDatabase& database, std::vector<MapSignal> signals,
+                             const StationRoutes* laid_table) {
+    for (const auto& s : signals) {
+        signals_[s.node].push_back({.object = s.object, .offset = s.offset, .forward = s.forward});
+        signal_place_[s.object] = s;
+    }
+    for (auto& [node, list] : signals_) std::sort(list.begin(), list.end(), [](const auto& a, const auto& b) { return a.offset < b.offset; });
+
+    constexpr double reach = 10.0; // a route point off its track at most, m
+    std::vector<Visit> visits;
+    std::unordered_map<std::size_t, std::size_t> track_of_point; // database.points index -> tracks_
+    for (const auto& point : database.points) {
+        if (point.type != 2 || !point.point2) continue;
+        const auto number = track_number(point.name);
+        if (number == 0) continue;
+        const auto a = network.locate(point_of(point.point1.position), reach, 5.0);
+        const auto b = network.locate(point_of(point.point2->position), reach, 5.0);
+        if (!a || !b) continue;
+        MapTrack track{.station = point.station, .name = point.name, .number = number, .park = track_park(point.name)};
+        if (a->node == b->node) {
+            track.spans.push_back({a->node, (std::min)(a->offset, b->offset), (std::max)(a->offset, b->offset), a->offset <= b->offset});
+        } else {
+            // From one end to the other, either way off the first.
+            double best = 0.0;
+            const std::vector<Visit> starts{{.node = a->node, .forward = true, .entry = a->offset},
+                                            {.node = a->node, .forward = false, .entry = a->offset}};
+            const auto last = nearest(network, visits, starts, 6000.0,
+                                      [&](const Visit& v, double& at) {
+                                          if (v.node != b->node) return false;
+                                          at = v.distance + std::abs(b->offset - v.entry);
+                                          return true;
+                                      },
+                                      best);
+            if (!last) continue;
+            const auto way = way_to(visits, *last);
+            for (std::size_t i = 0; i < way.size(); ++i) {
+                const auto& v = way[i];
+                const double length = node_length(network, v.node);
+                const double end = i + 1 == way.size() ? b->offset : (v.forward ? length : 0.0);
+                track.spans.push_back({v.node, (std::min)(v.entry, end), (std::max)(v.entry, end), v.forward});
+            }
+        }
+        station_numbers_.insert({track.station, number});
+        park_numbers_.insert({track.station, track.park, number});
+        numbers_.insert(number);
+        track_of_point[static_cast<std::size_t>(&point - database.points.data())] = tracks_.size();
+        tracks_.push_back(std::move(track));
+    }
+    for (std::size_t t = 0; t < tracks_.size(); ++t)
+        for (const auto& span : tracks_[t].spans) spans_[span.node].push_back({t, span.from, span.to});
+
+    // A signal on a track or at its end (an exit or a route signal, within
+    // 60 m past it): that track's.
+    constexpr double end_reach = 60.0;
+    for (const auto& [node, list] : signals_) {
+        const auto spans = spans_.find(node);
+        if (spans == spans_.end()) continue;
+        for (const auto& s : list) {
+            double nearest_gap = end_reach + 1.0;
+            std::optional<std::size_t> track;
+            for (const auto& span : spans->second) {
+                const double gap = s.offset < span.from ? span.from - s.offset : s.offset > span.to ? s.offset - span.to : 0.0;
+                if (gap <= end_reach && gap < nearest_gap) {
+                    nearest_gap = gap;
+                    track = span.track;
+                }
+            }
+            if (track) signal_track_[s.object] = *track;
+        }
+    }
+    // A station's entry signals: those within 40 m of its ends at the lines.
+    constexpr double entry_reach = 40.0;
+    for (const auto& point : database.points) {
+        if (point.type != 1 || !(point.flags & 2u)) continue;
+        const auto at = network.locate(point_of(point.point1.position), reach, 5.0);
+        if (!at) continue;
+        const auto list = signals_.find(at->node);
+        if (list == signals_.end()) continue;
+        for (const auto& s : list->second) {
+            if (std::abs(s.offset - at->offset) <= entry_reach && !signal_track_.contains(s.object)) signal_entry_[s.object] = point.station;
+        }
+    }
+    // The lines' tracks: from each end of a station's main track (1, 2: a
+    // side track's way out, numbered, made the throat a "line" of its
+    // number and the main ones' ambiguous where they join) outwards along
+    // MainRoute (not on where it joins another track by a side branch) up
+    // to the next station's track, its number carried.
+    for (const auto& track : tracks_) {
+        if (track.number > 2) continue;
+        for (const bool last_end : {true, false}) {
+            const auto& span = last_end ? track.spans.back() : track.spans.front();
+            std::uint32_t node = span.node;
+            bool forward = last_end ? span.forward : !span.forward;
+            double carried = 0.0;
+            std::set<std::uint32_t> seen;
+            while (carried <= line_carry) {
+                const auto on = main_onward(network, node, forward);
+                if (!on || spans_.contains(on->node) || !seen.insert(on->node).second) break;
+                const auto [it, added] = line_numbers_.insert({on->node, track.number});
+                if (!added && it->second != track.number) it->second = 0;
+                carried += node_length(network, on->node);
+                node = on->node;
+                forward = on->forward;
+            }
+        }
+    }
+    for (const auto& [node, number] : line_numbers_) {
+        if (number == 0) continue;
+        if (const auto list = signals_.find(node); list != signals_.end()) {
+            int way = 0;
+            for (const auto& s : list->second) way += s.forward ? 1 : -1;
+            if (way != 0) line_ways_[node] = way > 0 ? 1 : -1;
+        }
+        const double length = node_length(network, node);
+        for (double at = 0.0;; at += 10.0) {
+            const double offset = (std::min)(at, length);
+            if (const auto p = network.point(node, offset)) {
+                const auto cx = static_cast<std::int64_t>(std::floor(world_x(*p) / line_cell));
+                const auto cz = static_cast<std::int64_t>(std::floor(world_z(*p) / line_cell));
+                line_cells_[cell_key(cx, cz)].push_back({node, offset});
+            }
+            if (offset >= length) break;
+        }
+    }
+
+    // The station routes' table (MapRoute).
+    std::optional<StationRoutes> own;
+    if (!laid_table) own.emplace(StationRoutes::build(network, database));
+    const auto& table = laid_table ? *laid_table : *own;
+    table_routes_ = table.routes().size();
+    for (std::size_t r = 0; r < table.routes().size(); ++r) {
+        const auto& route = table.routes()[r];
+        if (!route.start || !route.end) continue;
+        for (const bool reverse : {false, true}) {
+            if (reverse && (route.data->flags & route_flag::one_way)) continue;
+            const auto first = reverse ? *route.end : *route.start;
+            const auto last = reverse ? *route.start : *route.end;
+            std::size_t alternative = 0;
+            for (const auto p : route.paths) {
+                const auto& laid = reverse ? table.paths()[p].backward : table.paths()[p].forward;
+                if (!laid) continue;
+                MapRoute way{.route = r,
+                             .reverse = reverse,
+                             .alternative = alternative++,
+                             .station = route.data->station,
+                             .name = route.data->name,
+                             .from = table.points()[first].data->name,
+                             .to = table.points()[last].data->name,
+                             .from_line = (table.points()[first].data->flags & point_flag::stretch) != 0,
+                             .to_line = (table.points()[last].data->flags & point_flag::stretch) != 0,
+                             .main_track = (route.data->flags & route_flag::main_track) != 0,
+                             .shunting = (route.data->flags & route_flag::shunting) != 0,
+                             .length = laid->length(),
+                             .leg = *laid};
+                if (const auto it = track_of_point.find(first); it != track_of_point.end()) way.from_track = it->second;
+                if (const auto it = track_of_point.find(last); it != track_of_point.end()) way.to_track = it->second;
+                // The train signals facing its way along each span (half a
+                // metre either side of it: a signal at a node's end), and
+                // up to end_reach past its end: a route to a track ends at
+                // the track's point, a few metres short of its exit signal
+                // (Kievskij_hod's Малоярославец: Н => 1 путь 1536 m, Н1 at
+                // 1541), the ЭК's target on it.
+                std::set<std::uint32_t> seen;
+                for (std::size_t k = 0; k < laid->spans.size(); ++k) {
+                    const auto& span = laid->spans[k];
+                    const auto list = signals_.find(span.node);
+                    if (list == signals_.end()) continue;
+                    const double past = k + 1 == laid->spans.size() ? MapRoute::end_reach : 0.5;
+                    const double low = (std::min)(span.from, span.to) - (span.forward ? 0.5 : past);
+                    const double high = (std::max)(span.from, span.to) + (span.forward ? past : 0.5);
+                    for (const auto& signal : list->second) {
+                        if (signal.forward != span.forward || signal.offset < low || signal.offset > high) continue;
+                        const double along = span.start + std::abs(signal.offset - span.from);
+                        if (seen.insert(signal.object).second) way.signals.push_back({signal.object, along});
+                    }
+                }
+                std::sort(way.signals.begin(), way.signals.end(), [](const auto& a, const auto& b) { return a.distance < b.distance; });
+                for (const auto& junction : laid->junctions) {
+                    const auto* node = network.node(junction.junction);
+                    const float speed = path_speed(node ? node->shape : nullptr, junction.branch, network.sections());
+                    if (speed >= 0.0f) way.turns.push_back({junction.distance, speed, junction.facing});
+                }
+                way.parity = name_parity(route.data->name) * (reverse ? -1 : 1);
+                way.to_wrong_way = (table.points()[last].data->flags & point_flag::wrong_way) != 0;
+                for (const bool end : {false, true}) {
+                    const auto at = way.leg.at(end ? way.length : 0.0);
+                    const auto place = at ? network.point(at->node, at->offset) : std::nullopt;
+                    if (!place) continue;
+                    const double heading = place->heading + (at->forward ? 0.0 : std::numbers::pi);
+                    (end ? way.end_x : way.start_x) = world_x(*place);
+                    (end ? way.end_z : way.start_z) = world_z(*place);
+                    (end ? way.end_heading : way.start_heading) = heading;
+                }
+                routes_.push_back(std::move(way));
+            }
+        }
+    }
+    // The ЭК's routes: the first path of each but the shunting ones.
+    for (std::size_t i = 0; i < routes_.size(); ++i) {
+        const auto& route = routes_[i];
+        if (route.shunting || route.alternative != 0 || route.leg.spans.empty()) continue;
+        from_point_[{route.station, route.from}].push_back(i);
+        start_nodes_[route.leg.spans.front().node].push_back(i);
+        std::uint32_t last_node = ~0u;
+        for (const auto& span : route.leg.spans) {
+            if (span.node != last_node) route_nodes_[span.node].push_back(i);
+            last_node = span.node;
+        }
+        table_stations_.insert(route.station);
+    }
+    for (auto& [node, list] : route_nodes_) list.erase(std::unique(list.begin(), list.end()), list.end());
+}
+
+std::vector<const MapRoute*> ElectronicMap::routes_into(const std::size_t track) const {
+    std::vector<const MapRoute*> out;
+    for (const auto& route : routes_)
+        if (route.to_track == track) out.push_back(&route);
+    std::stable_sort(out.begin(), out.end(), [](const MapRoute* a, const MapRoute* b) { return a->alternative < b->alternative; });
+    return out;
+}
+
+std::vector<const MapRoute*> ElectronicMap::routes_out_of(const std::size_t track) const {
+    std::vector<const MapRoute*> out;
+    for (const auto& route : routes_)
+        if (route.from_track == track) out.push_back(&route);
+    std::stable_sort(out.begin(), out.end(), [](const MapRoute* a, const MapRoute* b) { return a->alternative < b->alternative; });
+    return out;
+}
+
+std::vector<MapSignal> map_signals(const SignalSystem& signals, const std::span<const std::int32_t> item_unit,
+                                   const formats::RouteDatabase& database) {
+    std::vector<MapSignal> out;
+    std::set<std::uint32_t> taken;
+    for (const auto& head : signals.heads()) {
+        if (!head.placed || !head.type || head.type->function != formats::SignalFunction::normal) continue;
+        // A shunting signal (М36) described as a train one: not the map's.
+        if (head.track_item < item_unit.size()) {
+            const auto u = item_unit[head.track_item];
+            if (u >= 0 && static_cast<std::size_t>(u) < database.signal_units.size()
+                && shunting_signal_name(database.signal_units[static_cast<std::size_t>(u)].name))
+                continue;
+        }
+        if (!taken.insert(head.object).second) continue;
+        out.push_back({.object = head.object, .node = head.node, .offset = head.offset, .forward = head.forward});
+    }
+    return out;
+}
+
+std::uint32_t ElectronicMap::line_number(const std::uint32_t node) const {
+    const auto it = line_numbers_.find(node);
+    return it == line_numbers_.end() ? 0 : it->second;
+}
+
+ElectronicMap::Found ElectronicMap::line_abreast(const TrackNetwork& network, const std::uint32_t node, const double offset,
+                                                 const bool forward, const std::uint32_t number) const {
+    Found found;
+    const auto front = network.point(node, offset);
+    if (!front) return found;
+    const double fx = world_x(*front), fz = world_z(*front);
+    // The nearest point of a line track of the number within line_reach.
+    const auto reach_cells = static_cast<std::int64_t>(std::ceil(line_reach / line_cell));
+    const auto cx = static_cast<std::int64_t>(std::floor(fx / line_cell));
+    const auto cz = static_cast<std::int64_t>(std::floor(fz / line_cell));
+    std::optional<LinePoint> best;
+    double best_d2 = line_reach * line_reach;
+    const auto take = [&](const std::uint32_t n, const double at) {
+        const auto p = network.point(n, at);
+        if (!p) return;
+        const double dx = world_x(*p) - fx, dz = world_z(*p) - fz;
+        if (const double d2 = dx * dx + dz * dz; d2 <= best_d2) {
+            best_d2 = d2;
+            best = LinePoint{n, at};
+        }
+    };
+    for (std::int64_t ix = cx - reach_cells; ix <= cx + reach_cells; ++ix) {
+        for (std::int64_t iz = cz - reach_cells; iz <= cz + reach_cells; ++iz) {
+            const auto cell = line_cells_.find(cell_key(ix, iz));
+            if (cell == line_cells_.end()) continue;
+            for (const auto& lp : cell->second)
+                if (lp.node != node && line_number(lp.node) == number) take(lp.node, lp.offset);
+        }
+    }
+    if (!best) return found;
+    {
+        const LinePoint coarse = *best;
+        const double length = node_length(network, coarse.node);
+        for (double at = (std::max)(coarse.offset - 10.0, 0.0); at <= (std::min)(coarse.offset + 10.0, length); at += 1.0) take(coarse.node, at);
+    }
+    // The way the front runs, along that track; its next train signal on
+    // (as the switches' MainRoute lie), either facing.
+    const auto p = network.point(best->node, best->offset);
+    if (!p) return found;
+    constexpr double pi = 3.14159265358979323846;
+    const double heading = static_cast<double>(front->heading) + (forward ? 0.0 : pi);
+    const bool up = std::cos(static_cast<double>(p->heading) - heading) >= 0.0;
+    // Where that track begins ahead (the nearest point its first, past a
+    // station's throat): the metres up to it, straight on, as in a station.
+    const double lead = (std::max)((world_x(*p) - fx) * std::sin(heading) + (world_z(*p) - fz) * std::cos(heading), 0.0);
+    found = along_main(network, best->node, best->offset, up, lead, true, true);
+    found.found = found.has_target;
+    return found;
+}
+
+const MapTrack* ElectronicMap::track_of(const std::uint32_t object) const {
+    const auto it = signal_track_.find(object);
+    return it == signal_track_.end() ? nullptr : &tracks_[it->second];
+}
+
+ElectronicMap::Found ElectronicMap::along_main(const TrackNetwork& network, std::uint32_t node, double offset, bool forward,
+                                               double already, bool strictly_ahead, const bool line_way, const bool as_set) const {
+    Found found;
+    std::set<std::pair<std::uint32_t, bool>> seen;
+    std::vector<Arrival> next;
+    double distance = already;
+    while (distance <= horizon && seen.insert({node, forward}).second) {
+        if (const auto list = signals_.find(node); list != signals_.end()) {
+            const Signal* first = nullptr;
+            for (const auto& s : list->second) {
+                if (line_way) {
+                    const auto way = line_ways_.find(node);
+                    if (way != line_ways_.end() && (way->second > 0) != s.forward) continue;
+                } else if (s.forward != forward) {
+                    continue;
+                }
+                const bool ahead = forward ? (strictly_ahead ? s.offset > offset : s.offset >= offset)
+                                           : (strictly_ahead ? s.offset < offset : s.offset <= offset);
+                if (!ahead) continue;
+                if (!first || (forward ? s.offset < first->offset : s.offset > first->offset)) first = &s;
+            }
+            if (first) {
+                found.has_target = true;
+                found.object = first->object;
+                found.distance = distance + std::abs(first->offset - offset);
+                return found;
+            }
+        }
+        const double length = node_length(network, node);
+        distance += forward ? length - offset : offset;
+        arrivals(network, node, forward, true, next, as_set);
+        if (next.empty()) break;
+        node = next.front().node;
+        forward = next.front().forward;
+        offset = forward ? 0.0 : node_length(network, node);
+        strictly_ahead = false;
+    }
+    return found;
+}
+
+std::optional<std::size_t> ElectronicMap::track_at(const std::uint32_t node, const double offset) const {
+    const auto spans = spans_.find(node);
+    if (spans == spans_.end()) return std::nullopt;
+    for (const auto& span : spans->second)
+        if (offset >= span.from && offset <= span.to) return span.track;
+    return std::nullopt;
+}
+
+ElectronicMap::Found ElectronicMap::abreast(const TrackNetwork& network, const std::uint32_t node, const double offset, const bool forward,
+                                            const std::string& station, const std::uint32_t number, const std::string* park) const {
+    Found found;
+    const auto front = network.point(node, offset);
+    if (!front) return found;
+    const auto distance2 = [&](const TrackPoint& p) {
+        const double dx = (p.tile_x - front->tile_x) * 2048.0 + (p.x - front->x);
+        const double dz = (p.tile_z - front->tile_z) * 2048.0 + (p.z - front->z);
+        return dx * dx + dz * dz;
+    };
+    // Along a track: metres from its first end (a point on span `k`, or
+    // past its ends on that span's node).
+    const auto along_track = [](const MapTrack& track, const std::size_t k, const double at) {
+        double base = 0.0;
+        for (std::size_t i = 0; i < k; ++i) base += track.spans[i].to - track.spans[i].from;
+        const auto& span = track.spans[k];
+        return base + (span.forward ? at - span.from : span.to - at);
+    };
+    constexpr double pi = 3.14159265358979323846;
+    const double heading = static_cast<double>(front->heading) + (forward ? 0.0 : pi);
+    // Of the station's tracks of the number ("2", "2А"), the nearest to
+    // the front with a signal ahead.
+    double best_d2 = -1.0;
+    double nearest_d2 = -1.0;
+    bool nearest_passed = false;
+    for (std::size_t t = 0; t < tracks_.size(); ++t) {
+        const auto& track = tracks_[t];
+        if (track.number != number || track.station != station || track.spans.empty()) continue;
+        // Within the train's park (the testers, 2026-11-21: not the next
+        // park's); the main ones also on the station's unlettered tracks.
+        if (park && track.park != *park && !(number <= 2 && track.park.empty())) continue;
+        // Its point nearest the front: every 10 m, then to the metre.
+        std::size_t near_span = 0;
+        double near_at = 0.0, near_d2 = -1.0;
+        const auto take = [&](const std::size_t k, const double at) {
+            const auto p = network.point(track.spans[k].node, at);
+            if (!p) return;
+            const double d2 = distance2(*p);
+            if (near_d2 < 0.0 || d2 < near_d2) {
+                near_span = k;
+                near_at = at;
+                near_d2 = d2;
+            }
+        };
+        for (std::size_t k = 0; k < track.spans.size(); ++k) {
+            for (double at = track.spans[k].from; at < track.spans[k].to; at += 10.0) take(k, at);
+            take(k, track.spans[k].to);
+        }
+        if (near_d2 < 0.0) continue;
+        {
+            const auto& span = track.spans[near_span];
+            const double coarse = near_at;
+            for (double at = (std::max)(coarse - 10.0, span.from); at <= (std::min)(coarse + 10.0, span.to); at += 1.0) take(near_span, at);
+        }
+        const double here = along_track(track, near_span, near_at);
+        double length = 0.0;
+        for (const auto& span : track.spans) length += span.to - span.from;
+        // The way the front runs, along the track.
+        const auto p = network.point(track.spans[near_span].node, near_at);
+        if (!p) continue;
+        const double track_heading = static_cast<double>(p->heading) + (track.spans[near_span].forward ? 0.0 : pi);
+        const bool up = std::cos(track_heading - heading) >= 0.0;
+        // Before its near end (the throat) the metres up to it, straight
+        // on. Past its far end (its signal nearer than the train's own) the
+        // metres the front is on past it, along the track's way: its
+        // signals behind the front passed, the next one on that way (the
+        // testers' 2026-11-21: to then the distance stood at the metres
+        // from its end to its exit signal, 2, past 50 m off its end the
+        // track was dropped). However far aside (a park of the station's,
+        // the testers' 2026-11-21: to then no more than 500 m off).
+        const bool far_end = up ? here >= length - 0.5 : here <= 0.5;
+        const bool near_end = up ? here <= 0.5 : here >= length - 0.5;
+        const double dx = (front->tile_x - p->tile_x) * 2048.0 + (front->x - p->x);
+        const double dz = (front->tile_z - p->tile_z) * 2048.0 + (front->z - p->z);
+        double lead = 0.0, past = 0.0;
+        if (near_end && near_d2 > 1.0) {
+            // TrackPoint headings: 0 along +z, growing towards +x.
+            const double hx = std::sin(heading), hz = std::cos(heading);
+            lead = -(dx * hx + dz * hz);
+            if (lead < 0.0) continue;
+        } else if (far_end && near_d2 > 1.0) {
+            const double way = track_heading + (up ? 0.0 : pi);
+            past = (std::max)(dx * std::sin(way) + dz * std::cos(way), 0.0);
+        }
+        // Its signals facing that way ahead of the point: the nearest.
+        Found on_track;
+        for (const auto& [object, index] : signal_track_) {
+            if (index != t) continue;
+            const auto place = signal_place_.find(object);
+            if (place == signal_place_.end()) continue;
+            const auto& s = place->second;
+            std::optional<std::size_t> k;
+            double gap = 0.0;
+            for (std::size_t i = 0; i < track.spans.size(); ++i) {
+                const auto& span = track.spans[i];
+                if (span.node != s.node) continue;
+                const double g = s.offset < span.from ? span.from - s.offset : s.offset > span.to ? s.offset - span.to : 0.0;
+                if (!k || g < gap) {
+                    k = i;
+                    gap = g;
+                }
+            }
+            if (!k) continue;
+            const auto& span = track.spans[*k];
+            const bool faces_up = s.forward == span.forward; // trains running up the track approach it
+            if (faces_up != up) continue;
+            const double at = along_track(track, *k, s.offset);
+            const double ahead = (up ? at - here : here - at) - past;
+            if (ahead < 0.0) continue;
+            const double d = ahead + lead;
+            if (!on_track.has_target || d < on_track.distance) {
+                on_track.found = on_track.has_target = true;
+                on_track.object = object;
+                on_track.distance = d;
+                on_track.track = t;
+            }
+        }
+        // The nearest track of the number: behind the front, its signals
+        // passed (the testers' 2026-11-21: then the first block signal, not
+        // another park's track of the number further on).
+        if (nearest_d2 < 0.0 || near_d2 < nearest_d2) {
+            nearest_d2 = near_d2;
+            nearest_passed = far_end && past > 1.0 && !on_track.has_target;
+        }
+        if (best_d2 >= 0.0 && near_d2 >= best_d2) continue;
+        // None of its own ahead (its exit past 60 m from its end, on
+        // another node): the first train signal on from the point along
+        // the track's way ahead of the front, unless another track's.
+        if (!on_track.has_target) {
+            const bool node_forward = up == track.spans[near_span].forward;
+            auto on = along_main(network, track.spans[near_span].node, near_at, node_forward, lead - past, false);
+            for (int k = 0; k < 16 && on.has_target && on.distance < 0.0; ++k) {
+                const auto place = signal_place_.find(on.object);
+                if (place == signal_place_.end()) break;
+                on = along_main(network, place->second.node, place->second.offset, place->second.forward, on.distance, true);
+            }
+            if (on.has_target && on.distance < 0.0) on = {};
+            const auto owner = on.has_target ? signal_track_.find(on.object) : signal_track_.end();
+            if (on.has_target && (owner == signal_track_.end() || owner->second == t)) {
+                on_track = on;
+                on_track.found = true;
+                on_track.track = t;
+            }
+        }
+        if (!on_track.has_target) continue;
+        found = on_track;
+        best_d2 = near_d2;
+    }
+    // A side track's (not the main tracks' 1, 2: the line's of theirs then).
+    if (nearest_passed && number > 2) return Found{.passed = true};
+    return found;
+}
+
+ElectronicMap::Found ElectronicMap::first_block(const TrackNetwork& network, const std::uint32_t node, const double offset,
+                                                const bool forward, const std::string& station) const {
+    const auto station_signal = [&](const std::uint32_t object) {
+        if (const auto t = signal_track_.find(object); t != signal_track_.end()) return tracks_[t->second].station == station;
+        if (const auto e = signal_entry_.find(object); e != signal_entry_.end()) return e->second == station;
+        return false;
+    };
+    // Along the junctions as they are set: the train's own way.
+    auto on = along_main(network, node, offset, forward, 0.0, true, false, true);
+    for (int k = 0; k < 32 && on.has_target && station_signal(on.object); ++k) {
+        const auto place = signal_place_.find(on.object);
+        if (place == signal_place_.end()) break;
+        on = along_main(network, place->second.node, place->second.offset, place->second.forward, on.distance, true, false, true);
+    }
+    if (on.has_target && station_signal(on.object)) on = {};
+    on.found = on.has_target;
+    return on;
+}
+
+ElectronicMap::Found ElectronicMap::search(const TrackNetwork& network, const std::uint32_t node, const double offset, const bool forward,
+                                           const std::uint32_t number) const {
+    Found found;
+    std::vector<Visit> visits;
+    double best = 0.0;
+    const auto last = nearest(network, visits, {{.node = node, .forward = forward, .entry = offset}}, horizon,
+                              [&](const Visit& v, double& at) {
+                                  const auto spans = spans_.find(v.node);
+                                  if (spans == spans_.end()) return false;
+                                  bool any = false;
+                                  for (const auto& span : spans->second) {
+                                      if (tracks_[span.track].number != number) continue;
+                                      // The span's part ahead on this node.
+                                      double onto = 0.0;
+                                      if (v.forward) {
+                                          if (span.to < v.entry) continue;
+                                          onto = (std::max)(span.from, v.entry);
+                                      } else {
+                                          if (span.from > v.entry) continue;
+                                          onto = (std::min)(span.to, v.entry);
+                                      }
+                                      const double d = v.distance + std::abs(onto - v.entry);
+                                      if (!any || d < at) {
+                                          at = d;
+                                          any = true;
+                                      }
+                                  }
+                                  return any;
+                              },
+                              best);
+    if (!last) return found;
+    found.found = true;
+    const double goal_distance = best;
+    // Which track it is: the nearest of the number on that node.
+    {
+        const auto& v = visits[*last];
+        double nearest_d = -1.0;
+        for (const auto& span : spans_.at(v.node)) {
+            if (tracks_[span.track].number != number) continue;
+            const double onto = v.forward ? (std::max)(span.from, v.entry) : (std::min)(span.to, v.entry);
+            const double d = std::abs(onto - v.entry);
+            if (nearest_d < 0.0 || d < nearest_d) {
+                nearest_d = d;
+                found.track = span.track;
+            }
+        }
+    }
+    // The train signals along the way in order (every node of it to its
+    // end: the way goes on from there), the first the target; those before
+    // the track counted, and those before its first turn off MainRoute.
+    const auto way = way_to(visits, *last);
+    std::optional<double> turn;
+    {
+        std::vector<Arrival> main;
+        for (std::size_t i = 0; i + 1 < way.size() && !turn; ++i) {
+            arrivals(network, way[i].node, way[i].forward, true, main);
+            const bool on_main = std::any_of(main.begin(), main.end(), [&](const Arrival& a) {
+                return a.node == way[i + 1].node && a.forward == way[i + 1].forward;
+            });
+            if (!on_main) turn = way[i + 1].distance;
+        }
+    }
+    for (std::size_t i = 0; i < way.size(); ++i) {
+        const auto& v = way[i];
+        const auto list = signals_.find(v.node);
+        if (list == signals_.end()) continue;
+        std::vector<const Signal*> ahead;
+        for (const auto& s : list->second) {
+            if (s.forward != v.forward) continue;
+            const bool is_ahead = i == 0 ? (v.forward ? s.offset > v.entry : s.offset < v.entry)
+                                         : (v.forward ? s.offset >= v.entry : s.offset <= v.entry);
+            if (is_ahead) ahead.push_back(&s);
+        }
+        std::sort(ahead.begin(), ahead.end(),
+                  [&](const Signal* a, const Signal* b) { return v.forward ? a->offset < b->offset : a->offset > b->offset; });
+        for (const auto* s : ahead) {
+            const double d = v.distance + std::abs(s->offset - v.entry);
+            if (d < goal_distance) ++found.signals_before;
+            if (turn && d < *turn) ++found.signals_before_turn;
+            if (!found.has_target) {
+                found.has_target = true;
+                found.object = s->object;
+                found.distance = d;
+            }
+        }
+    }
+    if (found.has_target) return found;
+    // None up to the track's node's end: on along MainRoute from there.
+    const auto& v = way.back();
+    const double length = node_length(network, v.node);
+    const double leave = v.distance + (v.forward ? length - v.entry : v.entry);
+    std::vector<Arrival> next;
+    arrivals(network, v.node, v.forward, true, next);
+    if (next.empty()) return found;
+    const auto on = along_main(network, next.front().node, next.front().forward ? 0.0 : node_length(network, next.front().node),
+                               next.front().forward, leave, false);
+    found.has_target = on.has_target;
+    found.object = on.object;
+    found.distance = on.distance;
+    return found;
+}
+
+EkWay ElectronicMap::way(const TrackNetwork& network, const std::uint32_t node, const double offset, const bool forward,
+                         const std::uint32_t number, const double beyond) const {
+    EkWay out;
+    if (number == 0 || number > 98 || empty()) return out;
+    std::vector<Visit> visits;
+    double best = 0.0;
+    // The switches as they lie, where the way can (testers 2026-11-29: past
+    // Н1 at Краснодарская, Pavlovsk_RTS, the crossover onto the other main
+    // track was a metre shorter to Данилово's 1 than straight on, and its
+    // turnout gave a limit at once): a junction taken against its position
+    // counts a kilometre more. A way only that way still finds the track.
+    constexpr double against_cost = 1000.0;
+    const auto last = nearest(network, visits, {{.node = node, .forward = forward, .entry = offset}}, horizon,
+                              [&](const Visit& v, double& at) {
+                                  const auto spans = spans_.find(v.node);
+                                  if (spans == spans_.end()) return false;
+                                  bool any = false;
+                                  for (const auto& span : spans->second) {
+                                      if (tracks_[span.track].number != number) continue;
+                                      if (v.forward ? span.to < v.entry : span.from > v.entry) continue;
+                                      const double onto = v.forward ? (std::max)(span.from, v.entry) : (std::min)(span.to, v.entry);
+                                      const double d = v.distance + std::abs(onto - v.entry);
+                                      if (!any || d < at) {
+                                          at = d;
+                                          any = true;
+                                      }
+                                  }
+                                  return any;
+                              },
+                              best, against_cost);
+    if (!last) return out;
+    best -= visits[*last].penalty; // the metres to the track
+    auto steps = way_to(visits, *last);
+    // On through the track along MainRoute (a trailing junction's trunk
+    // whichever branch it is entered by: the way off a side track).
+    double reach = best + beyond;
+    std::vector<Arrival> next;
+    for (int guard = 0; guard < 256; ++guard) {
+        const auto& v = steps.back();
+        const double leave = v.distance + (v.forward ? node_length(network, v.node) - v.entry : v.entry);
+        if (leave > reach) break;
+        arrivals(network, v.node, v.forward, true, next);
+        if (next.empty()) break;
+        steps.push_back({.node = next.front().node,
+                         .forward = next.front().forward,
+                         .entry = next.front().forward ? 0.0 : node_length(network, next.front().node),
+                         .distance = leave});
+    }
+    for (std::size_t i = 0; i < steps.size(); ++i) {
+        const auto& v = steps[i];
+        out.parts.push_back({.node = v.node,
+                             .forward = v.forward,
+                             .entry = i == 0 ? offset : v.entry,
+                             .exit = v.forward ? node_length(network, v.node) : 0.0,
+                             .distance = v.distance});
+        if (i + 1 < steps.size()) {
+            // A limit where a switch between them is passed on a curved path.
+            const float speed = junctions_speed(network, v.node, v.forward, steps[i + 1].node);
+            if (speed > 0.0f) out.turns.push_back({.distance = steps[i + 1].distance, .speed = speed});
+        }
+    }
+    return out;
+}
+
+EkTarget ElectronicMap::update(EkState& state, const TrackNetwork& network, const std::uint32_t node, const double offset, const bool forward,
+                               const std::uint32_t number, const std::span<const std::uint32_t> passed) const {
+    EkTarget out;
+    const bool fresh = !state.started || state.number != number;
+    // A number entered on the way: planned again from the start of the
+    // route the train is on (the table's way), the trains' direction kept.
+    const std::optional<std::size_t> before = fresh && state.started && state.table ? state.route : std::nullopt;
+    if (fresh) state = EkState{.number = number, .started = true, .parity = state.parity};
+    // 0: the КЛУБ's own "без ЭК"; 99: the instructions' way into it.
+    if (number == 0 || number > 98 || empty()) {
+        state.matched = false;
+        return out;
+    }
+    // By the stations' routes where the table has them.
+    const std::string table_at = state.table && state.route ? routes_[*state.route].station : std::string();
+    if (auto table = table_update(state, network, node, offset, forward, number, passed, before)) return *table;
+    if (state.table) {
+        // Out of the table's stations: the search's way on, the main tracks
+        // with the ЭК, another one "без ЭК" until a station with it.
+        state.table = false;
+        state.exit_until.reset();
+        state.matched = number <= 2;
+        state.latched_off = number > 2;
+        state.left_at = number > 2 ? table_at : std::string();
+        state.leaving.clear();
+        state.leaving_own = false;
+        state.done_at.clear();
+        state.inside.clear();
+    }
+    // The signals passed (testers, 2026-11-21). A track other than the
+    // main ones (1, 2: the line's track of theirs then, below) is the ЭК's
+    // up to the first signal on past its own along its way: past its route
+    // signal (НМ3) the exit after the crossover (Н1), past its exit (Н3)
+    // the first block signal; "без ЭК" past that. The train on another
+    // track: its station's signals passed on (its exits, several heads
+    // too), "без ЭК" past the first block signal. The entry of a station
+    // without the entered track: off its way.
+    const auto leave = [&](const std::string& station) {
+        state.matched = false;
+        state.latched_off = true;
+        state.left_at = station;
+        state.leaving.clear();
+        state.leaving_own = false;
+        state.done_at.clear();
+    };
+    for (const auto object : passed) {
+        if (const auto it = signal_track_.find(object); it != signal_track_.end()) {
+            state.inside.clear(); // a track's signal: on its way out (or onto the entered one's)
+            const auto& track = tracks_[it->second];
+            if (number <= 2) continue;
+            if (track.number == number) {
+                // Its own (each of its heads): the next signal past it ends it.
+                state.leaving = track.station;
+                state.leaving_own = true;
+            } else if (state.leaving_own) {
+                leave(track.station);
+            } else {
+                state.leaving = track.station;
+            }
+        } else if (const auto entry = signal_entry_.find(object); entry != signal_entry_.end()) {
+            state.leaving.clear();
+            state.leaving_own = false;
+            if (state.done_at != entry->second) state.done_at.clear();
+            if (!station_numbers_.contains({entry->second, number})) {
+                state.matched = false;
+                state.latched_off = true;
+                state.left_at = entry->second;
+                state.inside.clear();
+            } else {
+                state.inside = entry->second;
+            }
+        } else if (!state.leaving.empty() || !state.done_at.empty()) {
+            leave(state.leaving.empty() ? state.done_at : state.leaving);
+        }
+    }
+    // Past another track's signal of a station with the entered track, that
+    // track's signal still ahead abreast: the ЭК keeps it, by its coordinate
+    // (testers 2026-11-26: Новокузнецк-Пасс., 6 entered, the train on 10:
+    // past Ч10, Ч6 some 300 m on, the КЛУБ took the next signal as it lay).
+    if (number > 2 && !state.leaving.empty() && !state.leaving_own && state.inside.empty() && state.done_at != state.leaving
+        && station_numbers_.contains({state.leaving, number})) {
+        const auto beside = abreast(network, node, offset, forward, state.leaving, number);
+        if (beside.has_target && !beside.passed) {
+            state.inside = state.leaving;
+            state.leaving.clear();
+        }
+    }
+    // The entered track abreast behind: the first block signal along the
+    // train's way.
+    const auto to_first_block = [&]() {
+        // Past its own signal: the next signal on, whatever it is (НМ3, then
+        // the exit Н1 after the crossover); else the first block signal.
+        const auto block = state.leaving_own ? along_main(network, node, offset, forward, 0.0, true, false, true)
+                                             : first_block(network, node, offset, forward, state.done_at);
+        out.matched = state.matched;
+        out.has_target = state.matched && block.has_target;
+        out.object = block.object;
+        out.distance = block.distance;
+        return out;
+    };
+    // On another track of a station with the entered one: that track's
+    // signal (the real КЛУБ-У's map, by its coordinate), unless the train
+    // left the entered track's way there.
+    if (const auto here = track_at(node, offset)) {
+        const auto& station = tracks_[*here].station;
+        const auto& park = tracks_[*here].park;
+        // The entered number nowhere in the train's park (the station's
+        // tracks without a letter one park), or not at the station at all:
+        // "без ЭК", back before a station with it (the testers, 2026-11-21:
+        // to then the signal ahead, or the next park's track).
+        if (tracks_[*here].number != number && !state.leaving_own && state.done_at != station && !in_park(station, park, number)
+            && (!state.latched_off || state.left_at != station)) {
+            leave(station);
+            return out;
+        }
+        if (tracks_[*here].number != number && station_numbers_.contains({station, number})
+            && (!state.latched_off || state.left_at != station)) {
+            state.inside = station;
+            if (state.leaving_own) return to_first_block(); // past its own: the next signal on
+            if (state.done_at != station) {
+                const auto beside = abreast(network, node, offset, forward, station, number, &park);
+                if (beside.passed) {
+                    state.done_at = station;
+                } else if (beside.has_target) {
+                    state.matched = true;
+                    state.latched_off = false;
+                    out.matched = true;
+                    out.has_target = true;
+                    out.object = beside.object;
+                    out.distance = beside.distance;
+                    return out;
+                }
+            }
+            if (state.done_at == station) return to_first_block();
+        }
+    }
+    // On a line's track of another number (not in a station with the
+    // entered track, not left off its way): the entered one's abreast.
+    if (number <= 2 && state.inside.empty() && !state.latched_off && !track_at(node, offset)) {
+        if (const auto line = line_number(node); line != 0 && line != number) {
+            const auto beside = line_abreast(network, node, offset, forward, number);
+            if (beside.has_target) {
+                state.matched = true;
+                out.matched = true;
+                out.has_target = true;
+                out.object = beside.object;
+                out.distance = beside.distance;
+                return out;
+            }
+        }
+    }
+    const auto found = search(network, node, offset, forward, number);
+    // In its throat past its entry signal: that track's signal from abreast
+    // too, by its coordinate, whichever way the switches lead.
+    if (!state.inside.empty() && (!state.latched_off || state.left_at != state.inside)) {
+        if (state.leaving_own) return to_first_block();
+        if (state.done_at != state.inside) {
+            const auto beside = abreast(network, node, offset, forward, state.inside, number);
+            if (beside.passed) {
+                state.done_at = state.inside;
+            } else if (beside.has_target) {
+                state.matched = true;
+                state.latched_off = false;
+                out.matched = true;
+                out.has_target = true;
+                out.object = beside.object;
+                out.distance = beside.distance;
+                return out;
+            }
+        }
+        if (state.done_at == state.inside) return to_first_block();
+    }
+    // Its station left behind (its signals passed) with the track abreast
+    // behind: the first block signal still.
+    if (!state.done_at.empty() && !state.latched_off) return to_first_block();
+    if (found.found) {
+        // Left off its way: back before the entry signal of another
+        // station with the track (the target its entry, or no more than
+        // one train signal before the track where the entries are not
+        // known). Taken (not yet the ЭК's) only in front of the signal its
+        // turn off MainRoute lies beyond.
+        const auto& station = tracks_[found.track].station;
+        const auto entry = found.has_target ? signal_entry_.find(found.object) : signal_entry_.end();
+        const bool before_entry = (entry != signal_entry_.end() && entry->second == station) || found.signals_before <= 1;
+        const bool at_turn = found.signals_before_turn <= 1;
+        if (!state.latched_off) {
+            if (at_turn) state.matched = true;
+        } else if (before_entry && at_turn && station != state.left_at) {
+            state.matched = true;
+            state.latched_off = false;
+        }
+    } else if (fresh) {
+        // Entered with no station track of it ahead (on a line): the ЭК
+        // takes it while some station of the route has the number.
+        state.matched = numbers_.contains(number);
+    }
+    if (!state.matched) return out;
+    out.matched = true;
+    const auto target = found.found ? found : along_main(network, node, offset, forward, 0.0, true);
+    out.has_target = target.has_target;
+    out.object = target.object;
+    out.distance = target.distance;
+    return out;
+}
+
+// The table's way (testers 2026-12-04/05, docs/brakes-dll-replacement.md
+// "openRTS's electronic map"): the ЭК takes its way by the stations' routes
+// of the route database's table, park by park, whatever way the switches
+// lie and the train runs.
+
+std::vector<std::size_t> ElectronicMap::routes_from(const std::string& station, const std::string& name, const double heading) const {
+    std::vector<std::size_t> out;
+    const auto it = from_point_.find({station, name});
+    if (it == from_point_.end()) return out;
+    bool own = false; // one of them its table's way (not run from its end)
+    for (const auto r : it->second) {
+        if (std::cos(routes_[r].start_heading - heading) <= 0.0) continue;
+        out.push_back(r);
+        own = own || !routes_[r].reverse;
+    }
+    // A route run from its end only where none from here is the table's own
+    // way (the exits' reverse from a line's end beside the entries).
+    if (own) std::erase_if(out, [&](const std::size_t r) { return routes_[r].reverse; });
+    return out;
+}
+
+int ElectronicMap::parity_of(const std::vector<std::size_t>& routes) const {
+    int sum = 0;
+    for (const auto r : routes) sum += routes_[r].parity;
+    return sum > 0 ? 1 : sum < 0 ? -1 : 0;
+}
+
+std::optional<std::size_t> ElectronicMap::pick(const std::vector<std::size_t>& candidates, const std::uint32_t number, const int parity,
+                                               const std::optional<std::size_t> track, const double heading) const {
+    // Onto a track of number `n`: its nearest park's (the shortest route's),
+    // there one going on from its end, the shortest (Албаши's "Ч => 5 путь"
+    // on to ЧМ5, not "Ч => 5 путь до М18" onto its near half).
+    const auto onto = [&](const std::vector<std::size_t>& from, const std::uint32_t n) {
+        std::optional<std::size_t> nearest;
+        for (const auto c : from) {
+            const auto& r = routes_[c];
+            if (r.to_track && tracks_[*r.to_track].number == n && (!nearest || r.length < routes_[*nearest].length)) nearest = c;
+        }
+        if (!nearest) return nearest;
+        const auto& park = tracks_[*routes_[*nearest].to_track].park;
+        std::optional<std::size_t> best;
+        bool best_on = false;
+        for (const auto c : from) {
+            const auto& r = routes_[c];
+            if (!r.to_track || tracks_[*r.to_track].number != n || tracks_[*r.to_track].park != park) continue;
+            const bool on = !routes_from(r.station, r.to, r.end_heading).empty();
+            if (!best || (on && !best_on) || (on == best_on && r.length < routes_[*best].length)) {
+                best = c;
+                best_on = on;
+            }
+        }
+        return best;
+    };
+    // Out onto the line: the train's way's, «Главный путь», not onto a
+    // line's wrong track, the shortest.
+    const auto out = [&](const std::vector<std::size_t>& from) {
+        std::optional<std::size_t> best;
+        const auto key = [&](const MapRoute& r) {
+            return std::tuple(r.parity == parity ? 0 : 1, r.main_track ? 0 : 1, r.to_wrong_way ? 1 : 0, r.length);
+        };
+        for (const auto c : from)
+            if (routes_[c].to_line && (!best || key(routes_[c]) < key(routes_[*best]))) best = c;
+        return best;
+    };
+    if (const auto entered = onto(candidates, number)) return entered;
+    // By default even trains onto 2, odd ones onto 1 (the ЭК "thinks the
+    // train goes on without turning off"); none from this track: those from
+    // its park's track of that number.
+    const std::uint32_t usual = parity > 0 ? 2 : parity < 0 ? 1 : 0;
+    std::vector<std::size_t> beside;
+    if (usual != 0) {
+        if (const auto own = onto(candidates, usual)) return own;
+        if (track && tracks_[*track].number != usual) {
+            const auto& own = tracks_[*track];
+            for (const auto& other : tracks_) {
+                if (other.station != own.station || other.park != own.park || other.number != usual) continue;
+                const auto from = routes_from(other.station, other.name, heading);
+                if (const auto entered = onto(from, number)) return entered;
+                if (const auto by_default = onto(from, usual)) return by_default;
+                beside.insert(beside.end(), from.begin(), from.end());
+            }
+        }
+    }
+    if (const auto leaving = out(candidates)) return leaving;
+    return out(beside);
+}
+
+std::vector<std::size_t> ElectronicMap::plan(const std::string& station, const std::string& name, double heading, const std::uint32_t number,
+                                             int parity) const {
+    std::vector<std::size_t> chain;
+    std::set<std::pair<std::string, std::string>> seen;
+    std::string at = name;
+    std::optional<std::size_t> track;
+    bool first = true;
+    for (int guard = 0; guard < 16 && seen.insert({station, at}).second; ++guard) {
+        const auto candidates = routes_from(station, at, heading);
+        if (candidates.empty()) break;
+        if (parity == 0) parity = parity_of(candidates);
+        if (first) track = routes_[candidates.front()].from_track;
+        first = false;
+        const auto chosen = pick(candidates, number, parity, track, heading);
+        if (!chosen) break;
+        chain.push_back(*chosen);
+        const auto& r = routes_[*chosen];
+        if (r.to_line) break;
+        const bool onto = r.to_track && tracks_[*r.to_track].number == number;
+        // Out of the entered track's last park: that route the last.
+        if (number > 2 && track && tracks_[*track].number == number && !onto) break;
+        at = r.to;
+        heading = r.end_heading;
+        track = r.to_track;
+    }
+    return chain;
+}
+
+double ElectronicMap::join(const MapRoute& a, const MapRoute& b) const {
+    std::size_t span = 0;
+    if (const auto start = b.leg.at(0.0)) {
+        if (const auto d = a.leg.locate(start->node, start->offset, 0, &span); d && a.leg.spans[span].forward == start->forward) return *d;
+    }
+    if (const auto end = a.leg.at(a.length)) {
+        if (const auto d = b.leg.locate(end->node, end->offset, 0, &span); d && b.leg.spans[span].forward == end->forward) return a.length - *d;
+    }
+    return a.length;
+}
+
+std::optional<ElectronicMap::OnRoute> ElectronicMap::on_routes(const std::uint32_t node, const double offset, const bool forward) const {
+    const auto it = route_nodes_.find(node);
+    if (it == route_nodes_.end()) return std::nullopt;
+    std::optional<OnRoute> entered, came;
+    for (const auto r : it->second) {
+        const auto& route = routes_[r];
+        std::size_t span = 0;
+        const auto d = route.leg.locate(node, offset, 0, &span);
+        if (!d || route.leg.spans[span].forward != forward || *d >= route.length - 0.5) continue;
+        const double first = route.signals.empty() ? 0.0 : route.signals.front().distance;
+        auto& slot = *d > first ? entered : came;
+        if (!slot || *d < slot->along) slot = OnRoute{r, *d};
+    }
+    return entered ? entered : came;
+}
+
+std::optional<double> ElectronicMap::along_route(const MapRoute& route, const TrackNetwork& network, const std::uint32_t node, const double offset,
+                                                 const bool forward, const std::optional<double> hint, const double behind) const {
+    std::size_t span = 0;
+    if (const auto d = route.leg.locate(node, offset, 0, &span); d && route.leg.spans[span].forward == forward) return d;
+    // Abreast of it (another track beside, the switches set another way):
+    // its point nearest the front running its way, within 150 m.
+    const auto front = network.point(node, offset);
+    if (!front || route.leg.spans.empty()) return std::nullopt;
+    const double fx = world_x(*front), fz = world_z(*front);
+    const double heading = front->heading + (forward ? 0.0 : std::numbers::pi);
+    constexpr double reach = 150.0, step = 5.0;
+    const auto scan = [&](double from, double to) -> std::optional<double> {
+        from = (std::max)(0.0, from);
+        to = (std::min)(route.length, to);
+        std::optional<double> best;
+        double best_gap = reach * reach;
+        for (double d = from; d <= to + 1e-6; d += step) {
+            const auto at = route.leg.at(d);
+            const auto p = at ? network.point(at->node, at->offset) : std::nullopt;
+            if (!p) continue;
+            const double h = p->heading + (at->forward ? 0.0 : std::numbers::pi);
+            if (std::cos(h - heading) < 0.5) continue;
+            const double dx = fx - world_x(*p), dz = fz - world_z(*p);
+            const double gap = dx * dx + dz * dz;
+            if (gap >= best_gap) continue;
+            best_gap = gap;
+            best = d + dx * std::sin(h) + dz * std::cos(h); // on along its way to abreast
+        }
+        // Not before its start (`behind`), a little past its end (the next route's).
+        if (best && (*best < -behind || *best > route.length + MapRoute::end_reach)) return std::nullopt;
+        return best;
+    };
+    if (hint) {
+        if (const auto near = scan(*hint - 60.0, *hint + 300.0)) return near;
+    }
+    return scan(0.0, route.length);
+}
+
+ElectronicMap::Walk ElectronicMap::walk(const TrackNetwork& network, std::uint32_t node, double offset, bool forward, const double already,
+                                        const double limit, const TrackLocation* stop, const bool as_set) const {
+    Walk out;
+    std::set<std::pair<std::uint32_t, bool>> seen;
+    std::vector<Arrival> next;
+    double distance = already;
+    bool first = true;
+    while (distance <= limit && seen.insert({node, forward}).second) {
+        const double length = node_length(network, node);
+        double exit = forward ? length : 0.0;
+        bool stopping = false;
+        if (stop && stop->node == node && stop->forward == forward
+            && (forward ? stop->offset >= offset - (first ? 0.5 : 0.0) : stop->offset <= offset + (first ? 0.5 : 0.0))) {
+            exit = forward ? (std::max)(stop->offset, offset) : (std::min)(stop->offset, offset);
+            stopping = true;
+        }
+        out.parts.push_back({.node = node, .forward = forward, .entry = offset, .exit = exit, .distance = distance});
+        if (const auto list = signals_.find(node); list != signals_.end()) {
+            for (const auto& s : list->second) {
+                if (s.forward != forward) continue;
+                const bool within = forward ? (first ? s.offset > offset : s.offset >= offset) && s.offset <= exit
+                                            : (first ? s.offset < offset : s.offset <= offset) && s.offset >= exit;
+                if (within) out.signals.emplace_back(s.object, distance + std::abs(s.offset - offset));
+            }
+        }
+        const double leave = distance + std::abs(exit - offset);
+        if (stopping) {
+            out.stopped = leave;
+            break;
+        }
+        arrivals(network, node, forward, true, next, as_set);
+        if (next.empty()) break;
+        const float speed = junctions_speed(network, node, forward, next.front().node);
+        if (speed > 0.0f) out.turns.push_back({.distance = leave, .speed = speed});
+        node = next.front().node;
+        forward = next.front().forward;
+        offset = forward ? 0.0 : node_length(network, node);
+        distance = leave;
+        first = false;
+    }
+    std::sort(out.signals.begin(), out.signals.end(), [](const auto& a, const auto& b) { return a.second < b.second; });
+    return out;
+}
+
+ElectronicMap::Starts ElectronicMap::starts_ahead(const TrackNetwork& network, std::uint32_t node, double offset, bool forward) const {
+    Starts out;
+    std::set<std::pair<std::uint32_t, bool>> seen;
+    std::vector<Arrival> next;
+    double distance = 0.0;
+    bool first = true;
+    while (distance <= horizon && seen.insert({node, forward}).second) {
+        const double tolerance = first ? 0.5 : 0.0;
+        std::optional<std::size_t> best;
+        double best_at = 0.0;
+        if (const auto it = start_nodes_.find(node); it != start_nodes_.end()) {
+            for (const auto r : it->second) {
+                const auto& s = routes_[r].leg.spans.front();
+                if (s.forward != forward || (forward ? s.from < offset - tolerance : s.from > offset + tolerance)) continue;
+                const double at = std::abs(s.from - offset);
+                if (!best || at < best_at) {
+                    best = r;
+                    best_at = at;
+                }
+            }
+        }
+        // A track of a station without the table met first (or the front on
+        // one): not by the table.
+        std::optional<double> other_at;
+        if (const auto it = spans_.find(node); it != spans_.end()) {
+            for (const auto& span : it->second) {
+                if (table_stations_.contains(tracks_[span.track].station)) continue;
+                if (forward ? span.to < offset : span.from > offset) continue;
+                const double onto = forward ? (std::max)(span.from, offset) : (std::min)(span.to, offset);
+                const double at = std::abs(onto - offset);
+                if (!other_at || at < *other_at) other_at = at;
+            }
+        }
+        if (best && (!other_at || best_at <= *other_at)) {
+            const auto& route = routes_[*best];
+            out.routes = routes_from(route.station, route.from, route.start_heading);
+            out.distance = distance + best_at;
+            return out;
+        }
+        if (other_at) {
+            out.other = true;
+            out.distance = distance + *other_at;
+            return out;
+        }
+        distance += forward ? node_length(network, node) - offset : offset;
+        arrivals(network, node, forward, true, next, true);
+        if (next.empty()) break;
+        node = next.front().node;
+        forward = next.front().forward;
+        offset = forward ? 0.0 : node_length(network, node);
+        first = false;
+    }
+    return out;
+}
+
+std::optional<EkTarget> ElectronicMap::table_update(EkState& state, const TrackNetwork& network, const std::uint32_t node, const double offset,
+                                                    const bool forward, const std::uint32_t number,
+                                                    const std::span<const std::uint32_t> passed,
+                                                    const std::optional<std::size_t> before) const {
+    if (table_stations_.empty()) return std::nullopt;
+    const bool main = number <= 2;
+    std::vector<std::size_t> chain;
+    std::optional<double> along;
+    Walk prefix; // the front before the first route: the way up to it
+    const auto start_of = [&](const std::size_t r) { return routes_[r].leg.at(0.0); };
+    // The front before the chain's first route: the way to its start.
+    const auto up_to_first = [&]() {
+        const auto start = start_of(chain.front());
+        if (!start) return false;
+        prefix = walk(network, node, offset, forward, 0.0, horizon, &*start, true);
+        if (!prefix.stopped) return false;
+        along = -*prefix.stopped;
+        return true;
+    };
+    // The front on a station track of another number than the entered one,
+    // the routes to be planned from that track (route `r` starts on it), its
+    // park having a track of the number: planned from that track instead,
+    // the train taken to stand on it abreast of itself. The КЛУБ-У knows
+    // the entered track, not the one the train is on (testers 2026-12-05,
+    // Немцово: the train on 2 at ЧМ2, 4 entered "без ЭК", 1 entered ЧМ2;
+    // the ЭК to ЧМ4 and ЧМ1 abreast). In the throat past the track's signal
+    // the routes from the train's track (rule 14).
+    const auto own_track = track_at(node, offset);
+    const auto entered_instead = [&](const std::size_t r, const int parity) {
+        const auto& from = routes_[r];
+        if (!own_track || from.from_track != own_track) return false;
+        const auto& own = tracks_[*own_track];
+        if (own.number == number) return false;
+        for (const auto& track : tracks_) {
+            if (track.station != own.station || track.park != own.park || track.number != number) continue;
+            auto planned = plan(track.station, track.name, from.start_heading, number, parity);
+            if (planned.empty()) continue;
+            // Abreast of its route (a little before its start too: the
+            // track's point not at its end).
+            const auto a = along_route(routes_[planned.front()], network, node, offset, forward, std::nullopt, 150.0);
+            if (!a) continue;
+            chain = std::move(planned);
+            along = a;
+            return true;
+        }
+        return false;
+    };
+    // A number entered afresh: planned again from the start of the route the
+    // train is on (testers' rule 14: past ЧМ4Б 12 entered, from 4Б).
+    if (before && !entered_instead(*before, state.parity)) {
+        const auto& from = routes_[*before];
+        chain = plan(from.station, from.from, from.start_heading, number, state.parity);
+        if (!chain.empty()) {
+            along = along_route(routes_[chain.front()], network, node, offset, forward);
+            if (!along) along = along_route(from, network, node, offset, forward);
+            if (!along && !up_to_first()) chain.clear();
+        }
+    }
+    // On along the routes planned: the last one the front is on (the next
+    // one's start may lie back on the one before), abreast of it too.
+    if (chain.empty() && !state.chain.empty() && state.along >= 0.0) {
+        std::vector<double> starts(state.chain.size(), 0.0);
+        for (std::size_t k = 1; k < state.chain.size(); ++k) starts[k] = starts[k - 1] + join(routes_[state.chain[k - 1]], routes_[state.chain[k]]);
+        std::optional<std::pair<std::size_t, double>> found;
+        for (std::size_t k = 0; k < state.chain.size(); ++k) {
+            const auto& route = routes_[state.chain[k]];
+            const double expected = state.along - starts[k];
+            if (expected < -300.0 || expected > route.length + 300.0) continue;
+            const auto a = along_route(route, network, node, offset, forward, expected);
+            if (!a || std::abs(*a - expected) > 300.0) continue;
+            found = {k, *a};
+            if (*a < route.length - 0.5) break;
+        }
+        // Up to end_reach past the last one's end (its track's exit signal
+        // there, Краснодар-1's ЧМ12 7 m on), along_route's reach.
+        if (found) {
+            chain.assign(state.chain.begin() + static_cast<std::ptrdiff_t>(found->first), state.chain.end());
+            along = found->second;
+        }
+    }
+    // Out of the routes onto the line past the entered track's own signal:
+    // the ЭК up to the next signal (testers' rule 6: Н3 then 15).
+    if (chain.empty() && state.exit_until && !main) {
+        if (!passed.empty()) {
+            state.exit_until.reset();
+        } else {
+            const auto next = along_main(network, node, offset, forward, 0.0, true, false, true);
+            state.route.reset();
+            state.chain.clear();
+            state.table = true;
+            state.matched = true;
+            EkTarget out;
+            out.matched = true;
+            out.has_target = next.has_target;
+            out.object = next.object;
+            out.distance = next.distance;
+            return out;
+        }
+    }
+    // Else from the route whose first signal the front passed last.
+    if (chain.empty()) {
+        if (const auto on = on_routes(node, offset, forward); on && !entered_instead(on->route, state.parity != 0 ? state.parity : routes_[on->route].parity)) {
+            const auto& from = routes_[on->route];
+            chain = plan(from.station, from.from, from.start_heading, number, state.parity != 0 ? state.parity : from.parity);
+            if (!chain.empty()) {
+                along = along_route(routes_[chain.front()], network, node, offset, forward);
+                const auto& head = routes_[chain.front()];
+                const double dx = head.start_x - from.start_x, dz = head.start_z - from.start_z;
+                if (!along && dx * dx + dz * dz < 20.0 * 20.0) along = on->along; // the same start: its metres
+                if (!along && !up_to_first()) chain.clear();
+            }
+        }
+    }
+    // Else the first route start ahead (the line before a station, a track
+    // before its exit).
+    if (chain.empty()) {
+        const auto ahead = starts_ahead(network, node, offset, forward);
+        if (!ahead.other && !ahead.routes.empty() && !entered_instead(ahead.routes.front(), state.parity)) {
+            const auto& first = routes_[ahead.routes.front()];
+            chain = plan(first.station, first.from, first.start_heading, number, state.parity);
+            if (!chain.empty() && !up_to_first()) along = -ahead.distance;
+        }
+    }
+    // The main tracks' numbers on the line before a station: the line's way
+    // (the other line track's signals too), below.
+    if (chain.empty() || !along || (main && *along < 0.0 && !track_at(node, offset))) {
+        state.route.reset();
+        state.chain.clear();
+        return std::nullopt;
+    }
+    state.table = true;
+    state.chain = chain;
+    state.route = chain.front();
+    state.along = *along;
+    if (const int p = routes_[chain.front()].parity; p != 0) state.parity = p;
+    else if (state.parity == 0) state.parity = parity_of(chain);
+
+    // The train signals along the way planned: before its first route, its
+    // routes' (one each, the first met), past its last route's end along
+    // MainRoute (an exit's first block signal); metres from the front, < 0 passed.
+    struct WaySignal {
+        std::uint32_t object{};
+        double distance{};
+        int part{}; // the route in the chain, -1 before it, -2 past it
+    };
+    std::vector<WaySignal> list;
+    std::set<std::uint32_t> listed;
+    for (const auto& [object, d] : prefix.signals)
+        if (listed.insert(object).second) list.push_back({object, d, -1});
+    std::vector<double> starts(chain.size(), -*along);
+    for (std::size_t k = 1; k < chain.size(); ++k) starts[k] = starts[k - 1] + join(routes_[chain[k - 1]], routes_[chain[k]]);
+    for (std::size_t k = 0; k < chain.size(); ++k)
+        for (const auto& s : routes_[chain[k]].signals)
+            if (listed.insert(s.object).second) list.push_back({s.object, starts[k] + s.distance, static_cast<int>(k)});
+    std::stable_sort(list.begin(), list.end(), [](const WaySignal& a, const WaySignal& b) { return a.distance < b.distance; });
+    {
+        const auto& last = routes_[chain.back()];
+        if (const auto end = last.leg.at(last.length)) {
+            std::uint32_t n = end->node;
+            double o = end->offset;
+            bool f = end->forward;
+            double already = starts.back() + last.length;
+            int added = 0; // two: the exit of a track the routes end on, and the next
+            for (int guard = 0; guard < 6 && added < 2; ++guard) {
+                const auto beyond = along_main(network, n, o, f, already, true);
+                if (!beyond.has_target) break;
+                if (listed.insert(beyond.object).second) {
+                    list.push_back({beyond.object, beyond.distance, -2});
+                    ++added;
+                }
+                const auto place = signal_place_.find(beyond.object);
+                if (place == signal_place_.end()) break;
+                n = place->second.node;
+                o = place->second.offset;
+                f = place->second.forward;
+                already = beyond.distance;
+            }
+        }
+    }
+    // One signal a place: the heads of one (a test's TDB heads) by the first.
+    std::unordered_map<std::uint32_t, std::size_t> index;
+    {
+        std::vector<WaySignal> one;
+        for (const auto& w : list) {
+            if (!one.empty() && w.distance - one.back().distance < 1.0) {
+                index[w.object] = one.size() - 1;
+                continue;
+            }
+            index[w.object] = one.size();
+            one.push_back(w);
+        }
+        list = std::move(one);
+    }
+    const auto index_of = [&](const std::uint32_t object) -> std::optional<std::size_t> {
+        const auto it = index.find(object);
+        return it == index.end() ? std::nullopt : std::optional<std::size_t>(it->second);
+    };
+    std::size_t next = list.size();
+    for (std::size_t i = 0; i < list.size(); ++i)
+        if (list[i].distance > 0.0) {
+            next = i;
+            break;
+        }
+
+    // The entered track: the ЭК from the signal before S (the one its route
+    // leads onto the track from: an entry, or a route signal before the
+    // track) up to the first signal past E (the track's own: the first of
+    // the route out of it, its last park's); "без ЭК" else (rules 6, 12, 13).
+    // The main tracks 1 and 2: the ЭК all the way (rule 7).
+    const auto onto_number = [&](const std::size_t k) {
+        const auto& r = routes_[chain[k]];
+        return r.to_track && tracks_[*r.to_track].number == number;
+    };
+    const auto& head = routes_[chain.front()];
+    const bool on_number = head.from_track && tracks_[*head.from_track].number == number;
+    std::optional<std::size_t> first_onto;
+    for (std::size_t k = 0; k < chain.size() && !first_onto; ++k)
+        if (onto_number(k)) first_onto = k;
+    state.exit_until.reset();
+    if (main) {
+        state.matched = true;
+    } else if (!on_number && !first_onto) {
+        state.matched = false;
+    } else {
+        std::ptrdiff_t last_onto = on_number ? -1 : static_cast<std::ptrdiff_t>(*first_onto);
+        while (last_onto + 1 < static_cast<std::ptrdiff_t>(chain.size()) && onto_number(static_cast<std::size_t>(last_onto + 1))) ++last_onto;
+        std::optional<std::size_t> s_at;
+        if (!on_number) {
+            const auto& into = routes_[chain[*first_onto]];
+            double track_length = 0.0;
+            for (const auto& span : tracks_[*into.to_track].spans) track_length += span.to - span.from;
+            std::optional<std::uint32_t> s;
+            for (const auto& signal : into.signals)
+                if (signal.distance < into.length - track_length + 1.0) s = signal.object;
+            if (!s && !into.signals.empty()) s = into.signals.front().object;
+            if (s) s_at = index_of(*s);
+        }
+        std::optional<std::size_t> e_at;
+        const auto out_of = static_cast<std::size_t>(last_onto + 1);
+        if (out_of < chain.size() && !routes_[chain[out_of]].signals.empty()) e_at = index_of(routes_[chain[out_of]].signals.front().object);
+        if (!e_at) {
+            const double end = last_onto >= 0 ? starts[static_cast<std::size_t>(last_onto)] + routes_[chain[static_cast<std::size_t>(last_onto)]].length
+                                              : starts.front();
+            for (std::size_t i = 0; i < list.size() && !e_at; ++i)
+                if (list[i].distance >= end - MapRoute::end_reach) e_at = i;
+        }
+        const std::optional<std::size_t> x_at = e_at && *e_at + 1 < list.size() ? std::optional<std::size_t>(*e_at + 1) : std::nullopt;
+        const bool from_s = !s_at || next >= *s_at;
+        const bool before_x = !x_at || list[*x_at].distance > 0.0;
+        state.matched = from_s && before_x;
+        if (state.matched && x_at && list[*x_at].part == -2) state.exit_until = list[*x_at].object;
+    }
+    EkTarget out;
+    out.matched = state.matched;
+    if (state.matched && next < list.size()) {
+        out.has_target = true;
+        out.object = list[next].object;
+        out.distance = list[next].distance;
+    }
+    return out;
+}
+
+EkWay ElectronicMap::way(const EkState& state, const TrackNetwork& network, const std::uint32_t node, const double offset, const bool forward,
+                         const std::uint32_t number, const double beyond) const {
+    if (!state.table || state.number != number) return way(network, node, offset, forward, number, beyond);
+    EkWay out;
+    // Out of the routes up to the next signal: the train's way.
+    if (state.chain.empty()) {
+        const auto rest = walk(network, node, offset, forward, 0.0, beyond, nullptr, true);
+        out.parts = rest.parts;
+        out.turns = rest.turns;
+        return out;
+    }
+    double covered = 0.0; // m from the front the parts reach
+    if (state.along < 0.0) {
+        if (const auto start = routes_[state.chain.front()].leg.at(0.0)) {
+            const auto prefix = walk(network, node, offset, forward, 0.0, horizon, &*start, true);
+            out.parts = prefix.parts;
+            out.turns = prefix.turns;
+            covered = prefix.stopped.value_or(-state.along);
+        }
+    }
+    double start = -state.along;
+    for (std::size_t k = 0; k < state.chain.size(); ++k) {
+        const auto& route = routes_[state.chain[k]];
+        if (k > 0) start += join(routes_[state.chain[k - 1]], route);
+        const double before = covered;
+        for (const auto& span : route.leg.spans) {
+            const double from = start + span.start;
+            const double to = from + span.length();
+            if (to <= covered) continue;
+            const double skip = (std::max)(0.0, covered - from);
+            out.parts.push_back({.node = span.node,
+                                 .forward = span.forward,
+                                 .entry = span.forward ? span.from + skip : span.from - skip,
+                                 .exit = span.to,
+                                 .distance = from + skip});
+            covered = to;
+        }
+        // Its switches off the straight (each limit both ways: testers' rule 15).
+        for (const auto& turn : route.turns) {
+            const double d = start + turn.distance;
+            if (d >= 0.0 && d >= before) out.turns.push_back({.distance = d, .speed = turn.speed});
+        }
+    }
+    // On past its end along MainRoute.
+    const auto& last = routes_[state.chain.back()];
+    if (const auto end = last.leg.at(last.length)) {
+        const auto rest = walk(network, end->node, end->offset, end->forward, covered, covered + beyond, nullptr, false);
+        out.parts.insert(out.parts.end(), rest.parts.begin(), rest.parts.end());
+        out.turns.insert(out.turns.end(), rest.turns.begin(), rest.turns.end());
+    }
+    std::sort(out.turns.begin(), out.turns.end(), [](const EkWay::Turn& a, const EkWay::Turn& b) { return a.distance < b.distance; });
+    return out;
+}
+
+} // namespace openrts::simulation

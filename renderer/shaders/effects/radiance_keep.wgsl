@@ -1,0 +1,60 @@
+// The frame's light kept for the next one's light thrown back by rays
+// (effects/ray_sky): at half the size, each texel the frame's colour (HDR,
+// linear, before the tone curve) over its 2 x 2 pixels on the same surface
+// as its first, and that pixel's distance from the eye (a: the next frame
+// takes a texel only where what its ray met is that far; less than 0 a
+// train's, the trains' own depth, `moving_depth`, has it there: what the
+// car the eye rides in carries is looked for where the car took it first,
+// effects/ray_sky; 0 the sky).
+
+@group(0) @binding(0) var<uniform> effects: Effects;
+@group(0) @binding(1) var scene_depth: texture_depth_2d;
+@group(0) @binding(2) var frame_colour: texture_2d<f32>;
+@group(0) @binding(3) var kept: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(4) var moving_depth: texture_depth_2d;
+
+// The world point (the effects' space) of pixel `p` and its depth `d`.
+fn kept_world(p: vec2<i32>, d: f32, size: vec2<f32>) -> vec3<f32> {
+    let uv = (vec2<f32>(p) + vec2<f32>(0.5)) / size;
+    let v = effects.inv_projection * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, d, 1.0);
+    let view_point = v.xyz / v.w;
+    let r = mat3x3<f32>(effects.view[0].xyz, effects.view[1].xyz, effects.view[2].xyz);
+    return transpose(r) * (view_point - effects.view[3].xyz);
+}
+
+@compute @workgroup_size(8, 8)
+fn radiance_keep(@builtin(global_invocation_id) id: vec3<u32>) {
+    let out = vec2<i32>(id.xy);
+    let half_size = vec2<i32>(textureDimensions(kept));
+    if (out.x >= half_size.x || out.y >= half_size.y) { return; }
+    let dims = vec2<i32>(textureDimensions(scene_depth));
+    let size = vec2<f32>(dims);
+    let first = min(out * 2, dims - 1);
+    let d = textureLoad(scene_depth, first, 0);
+    // The sky: nothing a ray meets (none that far).
+    if (d == 0.0 || d == 1.0) {
+        textureStore(kept, out, vec4<f32>(0.0));
+        return;
+    }
+    let far = distance(kept_world(first, d, size), effects.eye.xyz);
+    var sum = vec3<f32>(0.0);
+    var count = 0.0;
+    for (var k = 0; k < 4; k = k + 1) {
+        let q = min(out * 2 + vec2<i32>(k % 2, k / 2), dims - 1);
+        let dq = textureLoad(scene_depth, q, 0);
+        if (dq == 0.0 || dq == 1.0) { continue; }
+        if (abs(distance(kept_world(q, dq, size), effects.eye.xyz) - far) > 0.02 * far + 0.05) { continue; }
+        // Not a lamp's bulb, the sun on chrome as such: a pixel's light
+        // capped (a ray meeting one now and then flickered).
+        let c = max(textureLoad(frame_colour, q, 0).rgb, vec3<f32>(0.0));
+        let peak = max(c.x, max(c.y, c.z));
+        sum = sum + c * min(1.0, 32.0 / max(peak, 1e-6));
+        count = count + 1.0;
+    }
+    let md = textureLoad(moving_depth, first, 0);
+    var train = false;
+    if (md != 0.0 && md != 1.0) {
+        train = abs(distance(kept_world(first, md, size), effects.eye.xyz) - far) <= 0.005 * far + 0.01;
+    }
+    textureStore(kept, out, vec4<f32>(sum / max(count, 1.0), select(far, -far, train)));
+}

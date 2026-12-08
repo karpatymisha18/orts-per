@@ -1,0 +1,264 @@
+#include <openrts/simulation/crossings.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <optional>
+#include <utility>
+
+#include <glm/geometric.hpp>
+#include <glm/vec2.hpp>
+
+#include <openrts/simulation/speed_limits.hpp>
+#include <openrts/simulation/track_geometry.hpp>
+#include <openrts/simulation/track_traveller.hpp>
+#include <openrts/simulation/train.hpp>
+
+namespace openrts::simulation {
+namespace {
+
+[[nodiscard]] bool is_crossing_item(const formats::TrackItem& item) {
+    return item.kind == formats::TrackItemKind::level_crossing;
+}
+
+[[nodiscard]] std::optional<glm::dvec2> world_xz(const TrackPoint& point) {
+    return glm::dvec2{point.tile_x * tile_size + point.x, point.tile_z * tile_size + point.z};
+}
+
+} // namespace
+
+CrossingSystem::CrossingSystem(const TrackNetwork& network, CrossingSettings settings)
+    : network_(network), settings_(settings) {
+    for (std::uint32_t n = 1; n < network_.node_count(); ++n) {
+        const auto* node = network_.node(n);
+        if (!node) continue;
+        for (const auto& item : node->items) item_place_[item.item] = Place{.node = n, .offset = item.offset};
+    }
+}
+
+void CrossingSystem::add(const formats::WorldObjectPlacement& object) {
+    remove(object.uid);
+
+    Crossing crossing;
+    crossing.info.uid = object.uid;
+    crossing.rail_items = object.rail_items;
+    crossing.road_items = object.road_items;
+    crossing.tracks = (std::max)(object.crossing_tracks, 1u);
+    crossing.min_distance = (std::max)(static_cast<double>(object.crossing_parameters[1]), settings_.min_approach);
+    recompute(crossing);
+
+    for (const auto road : crossing.road_items) by_road_item_[road] = crossing.info.uid;
+    for (const auto rail : crossing.rail_items) by_rail_item_[rail].push_back(crossing.info.uid);
+    crossings_.emplace(crossing.info.uid, std::move(crossing));
+    rebuild_max_approach();
+}
+
+void CrossingSystem::remove(const std::uint32_t uid) {
+    const auto found = crossings_.find(uid);
+    if (found == crossings_.end()) return;
+    for (const auto road : found->second.road_items) {
+        const auto entry = by_road_item_.find(road);
+        if (entry != by_road_item_.end() && entry->second == uid) by_road_item_.erase(entry);
+    }
+    for (const auto rail : found->second.rail_items) {
+        const auto entry = by_rail_item_.find(rail);
+        if (entry == by_rail_item_.end()) continue;
+        std::erase(entry->second, uid);
+        if (entry->second.empty()) by_rail_item_.erase(entry);
+    }
+    crossings_.erase(found);
+    rebuild_max_approach();
+}
+
+void CrossingSystem::clear() {
+    crossings_.clear();
+    by_road_item_.clear();
+    by_rail_item_.clear();
+    last_direction_.clear();
+    max_approach_ = 0.0;
+}
+
+void CrossingSystem::set_speed_limits(const SpeedLimits* limits) {
+    if (limits == limits_) return;
+    limits_ = limits;
+    for (auto& [_, crossing] : crossings_) recompute(crossing);
+    rebuild_max_approach();
+}
+
+void CrossingSystem::recompute(Crossing& crossing) {
+    // The crossing's length over the tracks: the greatest distance between
+    // its rail items. Without placed items, one track's width plus margins.
+    std::vector<glm::dvec2> points;
+    for (const auto rail : crossing.rail_items) {
+        const auto place = item_place_.find(rail);
+        if (place == item_place_.end()) continue;
+        if (const auto point = network_.point(place->second.node, place->second.offset)) {
+            if (const auto xz = world_xz(*point)) points.push_back(*xz);
+        }
+    }
+    double length = 0.0;
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        for (std::size_t j = i + 1; j < points.size(); ++j) length = (std::max)(length, glm::distance(points[i], points[j]));
+    }
+    if (length < 1.0) length = 2.5 * static_cast<double>(crossing.tracks) + 5.0;
+    crossing.crossing_length = length;
+    crossing.info.half_width = (std::max)(5.0, length * 0.5 + 2.5);
+
+    // The real notice time: 0.72 * length + 35 s, plus 10 s when the
+    // barriers fully cover the road (45 s here), with the 40 s minimum.
+    const double notice = (std::max)(settings_.min_notice, 0.72 * length + settings_.notice_base);
+
+    // The route's limit at the crossing, in either direction; the fallback
+    // where the route gives none.
+    double speed = 0.0;
+    if (limits_) {
+        for (const auto rail : crossing.rail_items) {
+            const auto place = item_place_.find(rail);
+            if (place == item_place_.end()) continue;
+            for (const bool forward : {true, false}) {
+                speed = (std::max)(speed, static_cast<double>(limits_->limit_at(
+                                              place->second.node, place->second.offset, forward, TrainCategory::other)));
+            }
+        }
+        if (speed <= 0.0) speed = limits_->route_limit();
+    }
+    if (speed <= 0.0) speed = settings_.fallback_speed;
+    speed = std::clamp(speed, 10.0, 80.0);
+
+    crossing.info.approach_length =
+        std::clamp((std::max)({settings_.min_approach, crossing.min_distance, speed * notice}),
+                   settings_.min_approach, settings_.max_approach);
+    if (!crossing.held) crossing.info.state = CrossingState::open;
+}
+
+void CrossingSystem::rebuild_max_approach() {
+    max_approach_ = 0.0;
+    for (const auto& [_, crossing] : crossings_) max_approach_ = (std::max)(max_approach_, crossing.info.approach_length);
+}
+
+void CrossingSystem::update(std::span<const Train* const> trains, const double elapsed) {
+    for (auto& [_, crossing] : crossings_) {
+        crossing.approach_now = false;
+        crossing.occupied_now = false;
+    }
+    if (max_approach_ <= 0.0) return;
+
+    const auto mark_approach = [&](const std::uint32_t item, const double distance) {
+        const auto found = by_rail_item_.find(item);
+        if (found == by_rail_item_.end()) return;
+        for (const auto uid : found->second) {
+            const auto crossing = crossings_.find(uid);
+            if (crossing == crossings_.end()) continue;
+            if (distance <= crossing->second.info.approach_length) crossing->second.approach_now = true;
+        }
+    };
+    const auto mark_occupied = [&](const std::uint32_t item) {
+        const auto found = by_rail_item_.find(item);
+        if (found == by_rail_item_.end()) return;
+        for (const auto uid : found->second) {
+            const auto crossing = crossings_.find(uid);
+            if (crossing != crossings_.end()) crossing->second.occupied_now = true;
+        }
+    };
+
+    for (const auto* train : trains) {
+        if (!train || !train->placed() || train->cars().empty()) continue;
+        const float speed = train->cars().front().velocity; // towards the train front
+        float direction = 1.0f;
+        if (speed > 0.05f) {
+            direction = 1.0f;
+            last_direction_[train->id()] = direction;
+        } else if (speed < -0.05f) {
+            direction = -1.0f;
+            last_direction_[train->id()] = direction;
+        } else if (const auto last = last_direction_.find(train->id()); last != last_direction_.end()) {
+            // A stopped train keeps the side it last moved towards: its
+            // approach section stays occupied, as a real track circuit's.
+            direction = last->second;
+        }
+
+        const auto front = train->front_end();
+        const auto rear = train->rear_end();
+        const auto lead = direction >= 0.0f ? front : rear;
+        if (lead) {
+            const bool forward = direction >= 0.0f ? lead->forward() : !lead->forward();
+            const auto ahead = look_ahead(network_, lead->node(), lead->offset(), forward, max_approach_, is_crossing_item);
+            for (const auto& item : ahead.items) mark_approach(item.item, item.distance);
+        }
+        if (rear) {
+            const auto under = look_ahead(network_, rear->node(), rear->offset(), rear->forward(), train->length(), is_crossing_item);
+            for (const auto& item : under.items) mark_occupied(item.item);
+        }
+    }
+
+    for (auto& [_, crossing] : crossings_) {
+        const bool active = crossing.approach_now || crossing.occupied_now;
+        crossing.info.occupied = crossing.occupied_now;
+        if (active) {
+            // Entering the approach section closes the crossing at once; it
+            // stays closed while any part of the train is in it or on the
+            // crossing, whatever the speed does.
+            crossing.held = true;
+            crossing.release = 0.0;
+            crossing.info.warned = true;
+            crossing.info.closed = true;
+            crossing.info.state = CrossingState::closed;
+        } else if (crossing.held) {
+            crossing.release += elapsed;
+            if (crossing.release >= settings_.release_delay) {
+                crossing.held = false;
+                crossing.release = 0.0;
+                crossing.info.warned = false;
+                crossing.info.closed = false;
+                crossing.info.state = CrossingState::open;
+            } else {
+                crossing.info.warned = true;
+                crossing.info.closed = true;
+                crossing.info.state = CrossingState::closed;
+            }
+        } else {
+            crossing.info.warned = false;
+            crossing.info.closed = false;
+            crossing.info.state = CrossingState::open;
+        }
+    }
+}
+
+CrossingState CrossingSystem::state(const std::uint32_t road_item) const {
+    const auto road = by_road_item_.find(road_item);
+    if (road == by_road_item_.end()) return CrossingState::open;
+    const auto crossing = crossings_.find(road->second);
+    return crossing == crossings_.end() ? CrossingState::open : crossing->second.info.state;
+}
+
+bool CrossingSystem::warned(const std::uint32_t road_item) const {
+    const auto road = by_road_item_.find(road_item);
+    if (road == by_road_item_.end()) return false;
+    const auto crossing = crossings_.find(road->second);
+    return crossing != crossings_.end() && crossing->second.info.warned;
+}
+
+bool CrossingSystem::closed(const std::uint32_t road_item) const {
+    const auto road = by_road_item_.find(road_item);
+    if (road == by_road_item_.end()) return false;
+    const auto crossing = crossings_.find(road->second);
+    return crossing != crossings_.end() && crossing->second.info.closed;
+}
+
+double CrossingSystem::half_width(const std::uint32_t road_item) const {
+    const auto road = by_road_item_.find(road_item);
+    if (road == by_road_item_.end()) return 7.5;
+    const auto crossing = crossings_.find(road->second);
+    return crossing == crossings_.end() ? 7.5 : crossing->second.info.half_width;
+}
+
+const CrossingInfo* CrossingSystem::info(const std::uint32_t uid) const {
+    const auto found = crossings_.find(uid);
+    return found == crossings_.end() ? nullptr : &found->second.info;
+}
+
+std::size_t CrossingSystem::closed_count() const {
+    return static_cast<std::size_t>(std::count_if(crossings_.begin(), crossings_.end(),
+                                                  [](const auto& entry) { return entry.second.info.closed; }));
+}
+
+} // namespace openrts::simulation

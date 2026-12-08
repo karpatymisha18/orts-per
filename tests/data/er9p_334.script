@@ -1,0 +1,18 @@
+# ЭР9П-199 (mdd_ER9P-199: head car 01, motor 02, trailer 03, rear head 09),
+# openRTS's cab brakes. Its 334 (BR_334ID 2, BR_FLIPCABS 1): the handle's
+# states 0 I, IIA, II, III, IV, 5 V as the cab's hints name them and as
+# Brakes.dll reads them (docs/brakes-dll-replacement.md, 2026-11-30): I
+# charges, V vents. They were the wrong way round (testers 2026-11-29).
+#
+#   openrts-train-check <RTS root> --dll mdd_ER9P-199 mdd_ER9P_01 mdd_ER9P_02 mdd_ER9P_03 mdd_ER9P_09! --brakes openrts --script tests/data/er9p_334.script
+0    voltage 25000 50
+# The handle starts in IIA: train, the pipe charged.
+2    expect pipe > 4.3
+2    expect ur < 4.7
+2    switch 2 0
+# I: the УР up to the main reservoir, the pipe after it.
+12   expect ur > 5.8
+12   expect pipe > 5.5
+13   switch 2 5
+# V: the pipe vented.
+17   expect pipe < 0.5

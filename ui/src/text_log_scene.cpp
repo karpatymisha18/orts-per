@@ -1,0 +1,143 @@
+// The game's log in Russian: the scene, the activity, the renderer (viewer/src/viewer_scene.cpp, activity_view.cpp, cargo_view.cpp, signal_view.cpp, thunder_view.cpp, road_traffic.cpp, particle_effects.cpp, train_extra_sounds.cpp, renderer/src). The key is the English text as the
+// code writes it (tr, trf), printf conversions kept in their order.
+
+#include "text_tables.hpp"
+
+#include <iterator>
+
+namespace openrts::ui {
+namespace {
+
+constexpr TextPair texts[] = {
+    // viewer/src/viewer_scene.cpp
+    {", %zu do not fit (%s)", ", не подошли: %zu (%s)"},
+    {"snapshot: %zu junctions set", "снимок: переведено стрелок: %zu"},
+    {"snapshot: %zu signal heads set", "снимок: выставлено головок светофоров: %zu"},
+    {"snapshot: train %u: %s", "снимок: поезд %u: %s"},
+    {"snapshot: %zu of %zu trains to put on the track", "снимок: поездов к постановке на путь: %zu из %zu"},
+    {"shape: %s ready", "модель: %s готова"},
+    {"shape: loading %s and its textures", "модель: загрузка %s с её текстурами"},
+    {"forest clearance: %zu pieces of track and road, %lld ms", "просеки в лесу: участков путей и дорог %zu, %lld мс"},
+    {"train: %s", "поезд: %s"},
+    {"train: no path '%s' on the route", "поезд: на маршруте нет пути '%s'"},
+    {"route streaming: 3x3 tiles, async world/shape/ACE jobs", "подгрузка маршрута: 3x3 тайла, мир, модели и ACE грузятся в фоне"},
+    {"flycam: RMB look, WASD move, Q/E vertical, Shift boost, F toggle",
+     "свободная камера: ПКМ — обзор, WASD — движение, Q/E — вверх и вниз, Shift — быстрее, F — включить или выключить"},
+    {"saved game: %s: %s", "сохранение: %s: %s"},
+    {"saved game: %s", "сохранение: записано %s"},
+    {"saved game: %s put back (%zu junctions thrown)", "сохранение: %s загружено (переведено стрелок: %zu)"},
+    {"loading: %d s, train settled %s, %zu of its shapes; tiles %zu, models %zu, uploads %zu, terrain %zu",
+     "загрузка: %d с, поезд на месте: %s, его моделей ещё %zu; тайлов %zu, моделей %zu, загрузок на видеокарту %zu, земли %zu"},
+    {"loading: done in %.1f s", "загрузка: готово за %.1f с"},
+    {"ray shadows: opacity micromaps on", "тени лучами: микрокарты прозрачности включены"},
+    {"ray shadows: opacity micromaps off", "тени лучами: микрокарты прозрачности выключены"},
+    {"loading: given up after %g s, %zu still loading (train settled %s, %zu of its shapes; tiles %zu, models %zu, uploads %zu, terrain %zu)",
+     "загрузка: ожидание прервано через %g с, ещё грузится %zu (поезд на месте: %s, его моделей ещё %zu; тайлов %zu, моделей %zu, "
+     "загрузок на видеокарту %zu, земли %zu)"},
+    {"lightning: a test strike %d m ahead", "молния: пробный удар в %d м впереди"},
+    {"speed post digits %s: %s", "цифры знаков скорости %s: %s"},
+    {"activity: reported %s: %s", "сценарий: доклад %s: %s"},
+    {"environment '%s' not loaded: %s", "окружение '%s' не загружено: %s"},
+    {"world: %zu models of tiles left behind let go (%zu in all; the route keeps %zu, the library %zu)",
+     "мир: отпущено моделей оставшихся позади тайлов: %zu (всего %zu; маршрут держит %zu, библиотека %zu)"},
+    {"cab screen texture %s: %s", "текстура экрана кабины %s: %s"},
+    {"track network not loaded: %s", "путевая сеть не загружена: %s"},
+
+    // viewer/src/activity_view.cpp
+    {"activity: event %u/%u at %s", "сценарий: событие %u/%u в %s"},
+    {"activity: menu %d (MainActivityMenu)", "сценарий: меню %d (MainActivityMenu)"},
+    {"activity: menu %d", "сценарий: меню %d"},
+    {"activity: started at %s, the player's train %u %u, %zu events", "сценарий: начат в %s, поезд игрока %u %u, событий %zu"},
+    {"activity: put back at %s, %zu scripts waiting, %zu services in play",
+     "сценарий: восстановлен на %s, ожидающих скриптов %zu, сервисов в игре %zu"},
+    {"activity: traffic train %u %u started at %s", "сценарий: поезд трафика %u %u запущен в %s"},
+    {"activity: train %u %u uncoupled: %zu + %zu cars", "сценарий: поезд %u %u расцеплен, вагонов: %zu + %zu"},
+    {"activity: WagonState %s not known here", "сценарий: WagonState %s openRTS пока не знает"},
+    {"activity: condition %s not run yet", "сценарий: условие %s openRTS пока не выполняет"},
+    {"activity: signal at %d %d %g %g held", "сценарий: светофор в %d %d %g %g удерживается"},
+    {"activity: signal at %d %d %g %g let go", "сценарий: светофор в %d %d %g %g отпущен"},
+    {"activity: SignalOverride: no signal at %d %d %g %g", "сценарий: SignalOverride: нет светофора в %d %d %g %g"},
+    {"activity: train %u %u is now service %u's train %u", "сценарий: поезд %u %u теперь в сервисе %u, поезд %u"},
+    {"activity: block point %u %d enabled", "сценарий: точка блокировки %u %d включена"},
+    {"activity: block point %u %d released", "сценарий: точка блокировки %u %d освобождена"},
+    {"activity: cuts from train %u %u become %u %u", "сценарий: отцепы от поезда %u %u станут поездом %u %u"},
+    {"activity: cuts from train %u %u become unnamed", "сценарий: отцепы от поезда %u %u станут безымянными"},
+    {"activity: spawn train %u %u at %s", "сценарий: появление поезда %u %u в %s"},
+    {"activity: service %u starts %s", "сценарий: сервис %u, запуск: %s"},
+    {"activity: ModifyWagons %s not run yet", "сценарий: ModifyWagons %s openRTS пока не выполняет"},
+    {"activity: completed at %s", "сценарий: выполнен в %s"},
+    {"activity: failed at %s", "сценарий: провален в %s, пройти не удалось"},
+    {"activity: outcome %s not run yet", "сценарий: действие %s openRTS пока не выполняет"},
+
+    // viewer/src/cargo_view.cpp
+    {"cargo: %zu kinds (%zu openRTS's), %zu wagon types, %zu cargo objects",
+     "груз: видов %zu (своих openRTS %zu), типов вагонов %zu, грузовых объектов %zu"},
+    {"cargo model '%s': %s", "модель груза '%s': %s"},
+    {"cargo: Num3 on pickup %u: %s", "груз: Num3 у пункта погрузки %u: %s"},
+
+    // viewer/src/signal_view.cpp
+    {"signals: %s", "светофоры: %s"},
+    {"signals: %zu objects, %zu heads, %zu scripts", "светофоры: объектов %zu, головок %zu, скриптов %zu"},
+    {"train passed a signal at %s", "поезд проехал светофор с показанием %s"},
+    {"signal light %s %u (%s): %ld mm behind its lens's glass, drawn in front of it",
+     "огонь светофора %s %u (%s): на %ld мм за стеклом линзы, рисуется перед ним"},
+
+    // viewer/src/thunder_view.cpp
+    {"thunder: %s: %s", "гром: %s: %s"},
+    {"thunder: %zu near, %zu middle, %zu far claps", "гром: раскатов вблизи %zu, на среднем расстоянии %zu, вдали %zu"},
+    {" (no SOUND/OPENRTS/THUNDER: the openrts-thunder pack is missing)", " (нет SOUND/OPENRTS/THUNDER: не хватает пакета openrts-thunder)"},
+
+    // viewer/src/road_traffic.cpp, particle_effects.cpp
+    {"road traffic: %s", "движение на дорогах: %s"},
+    {"car shape '%s': %s", "модель автомобиля '%s': %s"},
+    {"effect texture %s: %s", "текстура эффекта %s: %s"},
+
+    // viewer/src/train_extra_sounds.cpp
+    {"brake squeal: %s", "скрип тормозов: %s"},
+    {"none (no recorded squeal in the content: silent)", "нет (в контенте нет записи скрипа: без звука)"},
+    {", the stop's moan", ", стон при остановке"},
+    {", no stop's moan (no SOUND/OPENRTS/BRAKES/stop_moan.wav)", ", без стона при остановке (нет SOUND/OPENRTS/BRAKES/stop_moan.wav)"},
+    {", the stop's squeak", ", писк при остановке"},
+
+    // renderer/src/model_renderer.cpp
+    {"texture '%s': %s: %s; decoded", "текстура '%s': %s: %s; взята распакованной"},
+    {"texture '%s': smoothed BC7 in %d ms", "текстура '%s': сглаженная BC7 за %d мс"},
+    {"model '%s': not made: %s", "модель '%s': не создана: %s"},
+    {"texture '%s': as BC7: %s; as BC1", "текстура '%s': в BC7: %s; взята BC1"},
+    {"texture '%s': as BC1: %s; as RGBA8", "текстура '%s': в BC1: %s; взята RGBA8"},
+    {"texture '%s': %ux%u %s in %d ms", "текстура '%s': %ux%u %s за %d мс"},
+    {"texture '%s': compressed: %s; as RGBA8", "текстура '%s': сжатая: %s; взята RGBA8"},
+    {"texture '%s': upload failed (%s)", "текстура '%s': не удалось загрузить на видеокарту (%s)"},
+    {"texture '%s': %s", "текстура '%s': %s"},
+
+    // renderer/src/model_library.cpp
+    {"%s: %s (previous kept)", "%s: %s (оставлена прежняя версия)"},
+    {"%s: GPU model creation failed (previous kept)", "%s: не удалось создать модель на видеокарте (оставлена прежняя версия)"},
+    {"hot reload: %s", "горячая перезагрузка: %s"},
+    {"hot reload: %zu model(s), %zu texture(s)", "горячая перезагрузка: моделей %zu, текстур %zu"},
+    {"textures: %s, season %d, weather %d: %zu model(s) to reload", "текстуры: %s, сезон %d, погода %d: моделей к перезагрузке %zu"},
+    {"textures: largest side %u (0: as the files): %zu model(s) to reload",
+     "текстуры: наибольшая сторона %u (0: как в файлах): моделей к перезагрузке %zu"},
+
+    // renderer/src/sky_renderer.cpp, terrain_renderer.cpp
+    {"sky texture '%s': not found", "текстура неба '%s' не найдена"},
+    {"sky texture '%s': %s", "текстура неба '%s': %s"},
+    {"terrain texture '%s': %s", "текстура земли '%s': %s"},
+    {"upload failed", "не удалось загрузить на видеокарту"},
+
+    // renderer/src/model_materials.cpp
+    {"material: %s", "материал: %s"},
+    {"%s: cannot be read", "%s: не читается"},
+    {"%s (its last good reading kept)", "%s (оставлено последнее удачное прочтение)"},
+    {"%s: the tangents could not be made; its normal maps are left off", "%s: касательные построить нельзя; карты нормалей пропущены"},
+    {"%s: %zu triangles with a normal map but no texture area: the map is left off on them",
+     "%s: треугольников с картой нормалей, но без площади в текстуре: %zu; на них карта пропущена"},
+};
+
+} // namespace
+
+std::span<const TextPair> log_scene_texts() {
+    return {texts, std::size(texts)};
+}
+
+} // namespace openrts::ui

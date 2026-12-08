@@ -1,0 +1,8 @@
+OpenRTS v0.65.0 + DTRE crossings update kit
+Base: user-provided openRTS-0.65.0.zip
+DTRE: 4a93ba524caab5d84819469a73b4aaec390f2148
+Build status: automatic source integration script supplied; Windows build not run in this environment.
+
+APPLY-DTRE-CROSSINGS.ps1  9c7decafa30e08bc937355998d1e1d6998fce2f9b7498f2135d6e5d90c671893
+BUILD-OPENRTS.ps1  cceec8585107d7809d08e2e2416bfd5d955a7217bce37435ba5d424b18b6746f
+README-УКР.md  826fb54bcf5f04f251d8a0a1c69e0753f4c06af4f9cce3fea44d8e34f23f948a

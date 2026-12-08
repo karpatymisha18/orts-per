@@ -1,0 +1,26 @@
+# The Д1's second diesel from the head cab (testers 2026-11-30: only the
+# first one started; in RTS both do). D1.dll starts the other motor car's
+# diesel through Slaves[0] of the head car, which the host binds only over
+# the control cable; the trailers (.rtswag) carry SMECable in their Wagon
+# block, which openRTS did not read, so the head car had no slaves.
+#
+#   openrts-train-check <RTS root> --dll tsrDMU_D1-770_RTS D1-770-1-rts D1-770-2-rts D1-770-4-rts D1-770-3-rts
+#       --start on --seconds 45 --script tests/data/d1_second_diesel.script
+# Switches: 23 the blocking key (a KEY switch: 1 locked, 2 unlocked), 7 the
+# controller (1 "A"), 19 / 21 the starter selectors of car I / II, 20 / 22
+# their start buttons (held). Display 10 / 11 the motor cars' tachometers.
+1    switch 23 1
+1.2  switch 23 2
+1.5  switch 7 1
+2    switch 19 1
+3    switch 21 1
+5    switch 20 1
+20   switch 20 0
+22   expect_car 0 diesel == 1
+22   expect_car 0 rpm > 400
+22   expect_car 3 diesel == 0
+25   switch 22 1
+40   switch 22 0
+42   expect_car 0 diesel == 1
+42   expect_car 3 diesel == 1
+42   expect_car 3 rpm > 400

@@ -1,0 +1,25 @@
+# ЭР9П-218 driven from a turned head car (the train placed the other way:
+# cars 0 and 1 turned). Its DLL sends «Двери левые» as GM_DOOR_OPEN 2, the
+# side of a car not turned (from a car not turned: 1). Car 0's GlobalID 1
+# doors (DOOR_A, DOOR_B, x -1.7) are the driver's left: turned, they are on
+# the train's other side than in a train not turned. Taken as the sending
+# car's side, they were its GlobalID 2 doors (testers 2026-11-30: the rear
+# cab's doors the wrong way round).
+#
+#   openrts-train-check <RTS root> --dll mdd_ER9P-218 mdd_ER9P_01! mdd_ER9P_02! mdd_ER9P_08 mdd_ER9P_09 --script tests/data/er9p_turned_doors.script
+1    voltage 3000 0
+2    switch 1 2
+# The door control (lev_d, prav_d) on, the left doors (dv_lev).
+5    switch 7 1
+5.2  switch 8 1
+6    switch 24 0
+# Car 0 (turned, the cab driven): GlobalID 1.
+10   door 0 4 open
+10   door 0 5 open
+10   door 0 2 closed
+10   door 0 3 closed
+# Car 3 (not turned): GlobalID 2 (DOOR_D, DOOR_E, x +1.7), the same side.
+10   door 3 2 open
+10   door 3 3 open
+10   door 3 4 closed
+10   door 3 5 closed
