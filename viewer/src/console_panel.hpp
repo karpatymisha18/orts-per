@@ -38,7 +38,7 @@ class TrainView;
 // junction thrown or a signal's aspect there goes to the server.
 class ConsolePanel {
 public:
-    void draw(NetSession& net, TrainView& trains, TrackControl* map, const core::Vfs& vfs);
+    void draw(NetSession& net, TrainView& trains, TrackControl* map, const core::Vfs& vfs, bool* crossing_panel_open = nullptr);
 
 private:
     // "Станционные маршруты" (the server window's, rts_server.exe's

@@ -2595,7 +2595,7 @@ public:
         if (net_ && net_->down()) draw_server_gone();
         // The chat and the radio, the players' and the dispatcher's.
         if (net_ && !net_->down()) chat_.frame(*net_, audio_, origin_);
-        if (net_ && net_->console() && train_) console_panel_.draw(*net_, *train_, track_control_.get(), *content_.vfs());
+        if (net_ && net_->console() && train_) console_panel_.draw(*net_, *train_, track_control_.get(), *content_.vfs(), &crossing_panel_open_);
         if (net_ && !net_->console() && train_) {
             if (draw_players_section(*net_, *train_, camera.eye(), origin_, player_names_)) {
                 remember("player_names", player_names_ ? "1" : "0");

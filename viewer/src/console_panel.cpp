@@ -415,7 +415,7 @@ void ConsolePanel::placements(NetSession& net, TrainView& trains) {
     ImGui::EndDisabled();
 }
 
-void ConsolePanel::draw(NetSession& net, TrainView& trains, TrackControl* map, const core::Vfs& vfs) {
+void ConsolePanel::draw(NetSession& net, TrainView& trains, TrackControl* map, const core::Vfs& vfs, bool* crossing_panel_open) {
     ImGui::SetNextWindowSize(ImVec2(520.0f, 640.0f), ImGuiCond_FirstUseEver);
     // Room for the dispatching tab's two columns at the first opening.
     ImGui::SetNextWindowSize(ImVec2(900.0f, 620.0f), ImGuiCond_FirstUseEver);
@@ -428,6 +428,12 @@ void ConsolePanel::draw(NetSession& net, TrainView& trains, TrackControl* map, c
         return;
     }
     ImGui::PushTextWrapPos(ui::wrap_pos_here());
+    if (crossing_panel_open) {
+        if (ImGui::Button(tr("Crossing control"))) *crossing_panel_open = true;
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", tr("Open the crossing desk"));
+        ImGui::Separator();
+    }
     const auto& state = net.console_state();
     // A train picked on the map is picked here too.
     if (map && map->selected() != map_selected_) {

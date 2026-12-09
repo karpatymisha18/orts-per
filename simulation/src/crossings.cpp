@@ -42,6 +42,13 @@ void CrossingSystem::add(const formats::WorldObjectPlacement& object) {
     remove(object.uid);
     Crossing crossing;
     crossing.info.uid = object.uid;
+    // Every discovered crossing starts with raised barriers and no warning.
+    // Runtime demand (train approach / reserved route / explicit OPEN mode)
+    // is evaluated on the first simulation update.
+    crossing.info.state = CrossingState::open;
+    crossing.info.warned = false;
+    crossing.info.closed = false;
+    crossing.info.barrier_position = 0.0;
     crossing.rail_items = object.rail_items;
     crossing.road_items = object.road_items;
     crossing.tracks = (std::max)(object.crossing_tracks, 1u);
@@ -306,10 +313,10 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
         }
     }
 
-    // A protecting signal is also a closure request: OPEN mode requests a
-    // protected crossing, while an actually permissive aspect (including an
-    // automatic-block aspect) requests closure. A manual STOP with automatic
-    // block disabled leaves the road crossing open.
+    // An explicit OPEN-mode signal requests a protected crossing. An
+    // automatic-block permissive aspect requests closure only when its linked
+    // crossing belongs to an actually reserved route; idle green aspects on
+    // empty blocks must not close every free crossing at startup.
     if (signals) {
         for (const auto& head : signals->heads()) {
             if (!head.placed) continue;
@@ -323,6 +330,10 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
             const bool open_mode = signals->dispatched() && unit &&
                                    signals->unit_mode(*unit) == UnitMode::open;
             const bool permissive = head.aspect() > formats::SignalAspect::stop;
+            // Automatic block often displays a permissive aspect on an empty
+            // block at startup. The aspect alone is not a closure demand;
+            // below it is accepted only for the crossing on an actually
+            // reserved route. Explicit OPEN mode remains a direct command.
             if (!open_mode && !permissive) continue;
             for (const auto& item : path.items) {
                 if (item.item == head.track_item) continue;
@@ -332,7 +343,9 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
                 if (linked == by_rail_item_.end()) continue;
                 for (const auto uid : linked->second) {
                     const auto crossing = crossings_.find(uid);
-                    if (crossing != crossings_.end()) crossing->second.signal_demand_now = true;
+                    if (crossing != crossings_.end() &&
+                        (open_mode || (permissive && crossing->second.route_reserved_now)))
+                        crossing->second.signal_demand_now = true;
                 }
             }
         }

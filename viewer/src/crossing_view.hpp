@@ -3,6 +3,7 @@
 // Level crossings (world LevelCr objects): simulation::CrossingSystem owns
 // the approach/occupancy state; this view only animates gates, lights and bells.
 
+#include <array>
 #include <cstdint>
 #include <future>
 #include <map>
@@ -82,6 +83,7 @@ private:
     std::map<TileKey, std::future<formats::WorldTile>> loading_;
     std::map<TileKey, formats::WorldTile> tiles_;
     std::vector<std::string> event_log_; // latest crossing state transitions shown in the control window
+    std::array<char, 96> object_filter_{}; // UID or crossing shape name
     audio::SoundBank bank_;
     std::shared_ptr<const formats::SoundScript> bell_;
     core::VirtualPath bell_path_;

@@ -65,6 +65,14 @@ namespace {
     return core::fold_case(path.filename()) == "r-rrcros_lighters.s";
 }
 
+[[nodiscard]] bool is_supported_crossing_shape(const std::filesystem::path& path) {
+    return starts_with_ignoring_case(path.filename().string(), "R-rrcros");
+}
+
+[[nodiscard]] bool is_supported_crossing_shape(const core::VirtualPath& path) {
+    return starts_with_ignoring_case(path.filename(), "R-rrcros");
+}
+
 } // namespace
 
 CrossingView::CrossingView(std::shared_ptr<const core::Vfs> vfs, core::VirtualPath route, const simulation::TrackNetwork* network)
@@ -116,7 +124,8 @@ const formats::WorldObjectPlacement* CrossingView::world_object(const Key& key) 
         loading_.erase(job);
     }
     for (const auto& object : found->second.objects) {
-        if (object.kind == formats::WorldObjectKind::level_crossing && object.uid == std::get<2>(key)) return &object;
+        if (object.kind == formats::WorldObjectKind::level_crossing && is_supported_crossing_shape(object.shape_file) &&
+            object.uid == std::get<2>(key)) return &object;
     }
     return nullptr;
 }
@@ -164,7 +173,7 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
         auto tile = it->second.get();
         auto cached = tiles_.emplace(tile_key, std::move(tile)).first;
         for (const auto& object : cached->second.objects) {
-            if (object.kind != formats::WorldObjectKind::level_crossing) continue;
+            if (object.kind != formats::WorldObjectKind::level_crossing || !is_supported_crossing_shape(object.shape_file)) continue;
             const Key key{tile_key.first, tile_key.second, object.uid};
             const auto [found, inserted] = crossings_.try_emplace(key, Crossing{.object = object});
             if (inserted && crossings_sim_) crossings_sim_->add(object);
@@ -174,7 +183,7 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
 
     for (auto& [_, crossing] : crossings_) crossing.seen = false;
     for (const auto& instance : visible) {
-        if (instance.kind != formats::WorldObjectKind::level_crossing) continue;
+        if (instance.kind != formats::WorldObjectKind::level_crossing || !is_supported_crossing_shape(instance.source_path)) continue;
         const Key key{instance.world_tile_x, instance.world_tile_z, instance.uid};
         auto found = crossings_.find(key);
         if (found == crossings_.end()) {
@@ -295,6 +304,9 @@ void CrossingView::draw_panel(bool* open) {
         return;
     }
     ImGui::Text("%s: %zu    %s: %zu", tr("Crossings"), crossings_.size(), tr("Closed"), crossings_sim_->closed_count());
+    ImGui::SetNextItemWidth(-1.0f);
+    ImGui::InputTextWithHint("##crossing_object_filter", tr("Filter crossings by UID or object name"),
+                             object_filter_.data(), object_filter_.size());
     ImGui::Separator();
     if (crossings_.empty()) {
         ImGui::TextDisabled("%s", loading_.empty() ? tr("No crossings found on this route") : tr("Loading crossings..."));
@@ -302,6 +314,16 @@ void CrossingView::draw_panel(bool* open) {
     for (auto& [key, crossing] : crossings_) {
         (void)key;
         const auto uid = crossing.object.uid;
+        if (object_filter_[0]) {
+            std::string haystack = crossing.object.shape_file.filename().string();
+            haystack += " " + std::to_string(uid);
+            std::string needle = object_filter_.data();
+            std::transform(haystack.begin(), haystack.end(), haystack.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            std::transform(needle.begin(), needle.end(), needle.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            if (haystack.find(needle) == std::string::npos) continue;
+        }
         const auto* info = crossings_sim_->info(uid);
         if (!info) continue;
         ImGui::PushID(static_cast<int>(uid));
@@ -457,7 +479,7 @@ void CrossingView::stop_sound(audio::VoiceSink& sink) {
 
 std::optional<std::vector<renderer::NodeAdjustment>> CrossingView::adjustments(const renderer::StreamedInstance& instance,
                                                                                 renderer::ModelLibrary& library) {
-    if (instance.kind != formats::WorldObjectKind::level_crossing) return std::nullopt;
+    if (instance.kind != formats::WorldObjectKind::level_crossing || !is_supported_crossing_shape(instance.source_path)) return std::nullopt;
     const auto found = crossings_.find(Key{instance.world_tile_x, instance.world_tile_z, instance.uid});
     if (found == crossings_.end()) return std::nullopt;
     const auto* model = library.find(instance.source_path);
