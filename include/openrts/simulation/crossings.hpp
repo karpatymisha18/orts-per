@@ -50,6 +50,8 @@ struct CrossingInfo {
     double half_width{};
     double barrier_position{}; // 0 fully raised .. 1 fully lowered
     bool barriers_fully_closed = false;
+    bool signal_blocked = false; // protecting train signals are held at STOP until the crossing is opened
+    bool signal_controls_available = false;
 };
 
 class CrossingSystem {
@@ -77,6 +79,10 @@ public:
     // signals are held at STOP until the emergency is reset.
     bool emergency_open(std::uint32_t uid);
     bool reset_emergency_mode(std::uint32_t uid);
+    // Hold every protecting train signal at STOP until manual_open() releases the crossing.
+    bool block_protecting_signals(std::uint32_t uid);
+    // Set all signals protecting this crossing to OPEN, automatic block, or manual STOP.
+    bool set_protecting_signal_mode(std::uint32_t uid, UnitMode mode);
     // The view reports the animated barrier position back to the simulation;
     // a protecting train signal is not released until the barriers are down.
     void set_barrier_position(std::uint32_t uid, double position);
@@ -102,6 +108,9 @@ private:
         bool signal_zone_now = false;
         bool route_reserved_now = false;
         bool occupied_now = false;
+        bool signal_demand_now = false;
+        bool signal_interlock_pending = false;
+        bool manual_signal_block = false;
         double close_elapsed = 0.0;
         double closing_flash_remaining = 0.0;
         double release = 0.0;

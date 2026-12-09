@@ -2563,11 +2563,6 @@ public:
             bool tape_open = tape_view_.is_open();
             if (ImGui::Checkbox(tr("Speed recorder tape (Ctrl+F9)"), &tape_open)) tape_view_.toggle();
         }
-        if (crossings_) {
-            ImGui::SameLine();
-            ImGui::Checkbox(tr("Crossing control"), &crossing_panel_open_);
-            if (crossing_panel_open_) crossings_->draw_panel(&crossing_panel_open_);
-        }
         // The rest is for developers (F12): where the camera is, counts, culling, labels.
         if (developer_mode()) draw_world_debug(camera);
         draw_scene_marks();
@@ -2638,6 +2633,26 @@ public:
             if (activity_) activity_->draw();
         }
         if (developer_mode()) content_.draw_overlay(library_.get()); // the content: VFS, hot reload
+#endif
+    }
+
+    void draw_windows() const override {
+#ifdef OPENRTS_HAS_IMGUI
+        if (!crossings_) return;
+
+        // This launcher is deliberately independent of the selected side-panel
+        // tab: the World overlay is hidden on other tabs in window_viewer.cpp.
+        ImGui::SetNextWindowPos(ImVec2(18.0f, 76.0f), ImGuiCond_FirstUseEver);
+        ImGui::SetNextWindowSize(ImVec2(190.0f, 0.0f), ImGuiCond_FirstUseEver);
+        if (ImGui::Begin(tr("Crossings###crossing_launcher"), nullptr,
+                         ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse)) {
+            if (ImGui::Button(crossing_panel_open_ ? tr("Hide crossing control") : tr("Open crossing control"),
+                              ImVec2(-1.0f, 0.0f))) {
+                crossing_panel_open_ = !crossing_panel_open_;
+            }
+        }
+        ImGui::End();
+        if (crossing_panel_open_) crossings_->draw_panel(&crossing_panel_open_);
 #endif
     }
 

@@ -1235,6 +1235,8 @@ public:
         panel.console.editor = host != nullptr;
         const int game_windows = ui::game_windows_start();
         build_panels(scene, camera, renderer, clock, time_of_day_applies, panel, host != nullptr);
+        // Route-owned control windows stay available on every side-panel tab.
+        scene.draw_windows();
         // The editor's Map tab in front: the game's windows not over it.
         ui::game_windows_end(game_windows);
         if (host) host->end_frame(scene.vfs());

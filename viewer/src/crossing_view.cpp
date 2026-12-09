@@ -320,7 +320,45 @@ void CrossingView::draw_panel(bool* open) {
         }
         ImGui::SameLine();
         ImGui::TextDisabled("(%s)", info->manual ? tr("Manual mode") : tr("Automatic mode"));
+        if (info->signal_blocked) {
+            ImGui::TextColored(ImVec4(1.0f, 0.20f, 0.18f, 1.0f), "%s", tr("PROTECTIVE SIGNALS: STOP - LOCKED"));
+        }
         ImGui::ProgressBar(crossing.gates, ImVec2(-1.0f, 0.0f), tr("Barrier position"));
+
+        // Railway attendant's control desk lamps. Grey means that the current
+        // simulator data does not expose this electrical/diagnostic input.
+        const auto draw_desk_lamp = [&](const char* label, const bool white_on, const bool red_on,
+                                        const char* status, const bool unavailable = false) {
+            ImGui::Text("%s", tr(label));
+            ImGui::SameLine(0.0f, 12.0f);
+            const ImVec2 p = ImGui::GetCursorScreenPos();
+            ImDrawList* lamps = ImGui::GetWindowDrawList();
+            const ImU32 white = unavailable ? IM_COL32(75, 75, 75, 255) :
+                (white_on ? IM_COL32(245, 245, 235, 255) : IM_COL32(65, 65, 65, 255));
+            const ImU32 red = unavailable ? IM_COL32(75, 75, 75, 255) :
+                (red_on ? IM_COL32(245, 35, 30, 255) : IM_COL32(65, 25, 25, 255));
+            lamps->AddCircleFilled(ImVec2(p.x + 7.0f, p.y + 8.0f), 5.5f, white);
+            lamps->AddCircleFilled(ImVec2(p.x + 23.0f, p.y + 8.0f), 5.5f, red);
+            ImGui::Dummy(ImVec2(34.0f, 16.0f));
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s", tr(status));
+        };
+        const bool approach = info->train_approaching;
+        draw_desk_lamp("Approach even", !approach, approach,
+                       approach ? "Train approaching; parity not identified" : "No train on approach");
+        draw_desk_lamp("Approach odd", !approach, approach,
+                       approach ? "Train approaching; parity not identified" : "No train on approach");
+        if (approach)
+            ImGui::TextDisabled("%s", tr("Even/odd approach direction is not available from the current route telemetry"));
+        const bool road_warning = info->warned || info->closed || crossing.gates > 0.001f;
+        draw_desk_lamp("Crossing lights", !road_warning, road_warning,
+                       road_warning ? "Crossing lights active" : "Crossing lights off");
+        draw_desk_lamp("Flashing", !road_warning, road_warning,
+                       road_warning ? "Warning flashing" : "Normal / not flashing");
+        draw_desk_lamp("Battery", false, false, "Battery telemetry unavailable", true);
+        draw_desk_lamp("Signal Z2", !info->signal_blocked, info->signal_blocked,
+                       info->signal_blocked ? "Protective signal enabled" : "Protective signal not enabled");
+        ImGui::TextDisabled("%s", tr("Lamp failure detection is not connected to simulator telemetry"));
 
         // Ukrainian road-crossing indication: two alternating red lamps while
         // the crossing is protected, and a white lunar lamp while it is open.
@@ -351,13 +389,22 @@ void CrossingView::draw_panel(bool* open) {
         if (ImGui::Checkbox(tr("Automatic control"), &automatic))
             crossings_sim_->set_manual_mode(uid, !automatic);
         ImGui::SameLine();
+        ImGui::BeginDisabled(info->occupied || !info->signal_controls_available);
+        if (ImGui::Button(tr("Signal: Open"))) crossings_sim_->set_protecting_signal_mode(uid, simulation::UnitMode::open);
+        ImGui::SameLine();
+        if (ImGui::Button(tr("Signal: Automatic block"))) crossings_sim_->set_protecting_signal_mode(uid, simulation::UnitMode::automatic);
+        ImGui::SameLine();
+        if (ImGui::Button(tr("Signal: Close / STOP"))) crossings_sim_->set_protecting_signal_mode(uid, simulation::UnitMode::manual);
+        ImGui::EndDisabled();
+        if (!info->signal_controls_available)
+            ImGui::TextDisabled("%s", tr("Signal modes require dispatcher control"));
         ImGui::BeginDisabled(info->closed || info->occupied || info->closing_pending);
         if (ImGui::Button(tr("Close crossing"))) crossings_sim_->manual_close(uid);
         ImGui::EndDisabled();
         if (info->occupied) ImGui::TextDisabled("%s", tr("Manual closing is blocked while a train is on the crossing"));
         ImGui::SameLine();
         const bool unsafe_to_open = info->protected_by_train || info->closing_pending;
-        ImGui::BeginDisabled(!info->closed || unsafe_to_open);
+        ImGui::BeginDisabled((!info->closed && !info->signal_blocked) || unsafe_to_open);
         if (ImGui::Button(tr("Open crossing"))) crossings_sim_->manual_open(uid);
         ImGui::EndDisabled();
         if (unsafe_to_open)

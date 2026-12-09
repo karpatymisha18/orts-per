@@ -173,10 +173,12 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
         flash_system_ = signals;
     }
     for (auto& [_, crossing] : crossings_) {
+        crossing.info.signal_controls_available = signals && signals->dispatched();
         crossing.approach_now = false;
         crossing.signal_zone_now = false;
         crossing.route_reserved_now = false;
         crossing.occupied_now = false;
+        crossing.signal_demand_now = false;
     }
     if (max_approach_ <= 0.0) return;
 
@@ -304,6 +306,38 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
         }
     }
 
+    // A protecting signal is also a closure request: OPEN mode requests a
+    // protected crossing, while an actually permissive aspect (including an
+    // automatic-block aspect) requests closure. A manual STOP with automatic
+    // block disabled leaves the road crossing open.
+    if (signals) {
+        for (const auto& head : signals->heads()) {
+            if (!head.placed) continue;
+            const auto path = look_ahead(
+                network_, head.node, head.offset, head.forward, max_approach_,
+                [](const formats::TrackItem& item) {
+                    return item.kind == formats::TrackItemKind::level_crossing ||
+                           item.kind == formats::TrackItemKind::signal;
+                });
+            const auto unit = signals->unit_of_item(head.track_item);
+            const bool open_mode = signals->dispatched() && unit &&
+                                   signals->unit_mode(*unit) == UnitMode::open;
+            const bool permissive = head.aspect() > formats::SignalAspect::stop;
+            if (!open_mode && !permissive) continue;
+            for (const auto& item : path.items) {
+                if (item.item == head.track_item) continue;
+                if (item.item < network_.database().items.size() &&
+                    network_.database().items[item.item].kind == formats::TrackItemKind::signal) break;
+                const auto linked = by_rail_item_.find(item.item);
+                if (linked == by_rail_item_.end()) continue;
+                for (const auto uid : linked->second) {
+                    const auto crossing = crossings_.find(uid);
+                    if (crossing != crossings_.end()) crossing->second.signal_demand_now = true;
+                }
+            }
+        }
+    }
+
     const double dt = (std::max)(0.0, elapsed);
     for (auto& [_, crossing] : crossings_) {
         if (crossing.closing_flash_remaining > 0.0)
@@ -312,7 +346,11 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
         // a train physically entering the approach zone, is a closure demand.
         // A route merely being edited/prepared and a thrown junction alone do
         // not create this authority.
-        const bool close_demand = crossing.route_reserved_now || crossing.approach_now;
+        const bool close_demand = crossing.route_reserved_now || crossing.approach_now || crossing.signal_demand_now;
+        if (crossing.signal_demand_now && !crossing.info.barriers_fully_closed)
+            crossing.signal_interlock_pending = true;
+        if (crossing.info.barriers_fully_closed)
+            crossing.signal_interlock_pending = false;
         const bool occupied = crossing.occupied_now;
         if (crossing.emergency_open && (occupied || crossing.approach_now || crossing.signal_zone_now)) {
             crossing.emergency_open = false;
@@ -463,8 +501,9 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
                 for (const auto uid : linked->second) {
                     const auto crossing = crossings_.find(uid);
                     if (crossing != crossings_.end() &&
-                        (crossing->second.emergency_open ||
-                         ((crossing->second.route_reserved_now || crossing->second.approach_now) &&
+                        (crossing->second.emergency_open || crossing->second.manual_signal_block ||
+                         (((crossing->second.route_reserved_now || crossing->second.approach_now ||
+                            crossing->second.signal_demand_now || crossing->second.signal_interlock_pending)) &&
                           !crossing->second.info.barriers_fully_closed))) {
                         protects_route_crossing = true;
                         break;
@@ -577,7 +616,55 @@ bool CrossingSystem::manual_open(const std::uint32_t uid) {
     if (crossing.info.occupied || crossing.approach_now || crossing.route_reserved_now || crossing.signal_zone_now) return false;
     crossing.info.manual = true;
     crossing.manual_closed = false;
+    crossing.manual_signal_block = false;
+    crossing.info.signal_blocked = false;
     crossing.release = 0.0;
+    return true;
+}
+
+bool CrossingSystem::block_protecting_signals(const std::uint32_t uid) {
+    return set_protecting_signal_mode(uid, UnitMode::manual);
+}
+
+bool CrossingSystem::set_protecting_signal_mode(const std::uint32_t uid, const UnitMode mode) {
+    const auto found = crossings_.find(uid);
+    if (found == crossings_.end() || !flash_system_ || !flash_system_->dispatched()) return false;
+    auto& crossing = found->second;
+    if (mode == UnitMode::manual && (crossing.info.occupied || crossing.occupied_now)) return false;
+
+    std::unordered_set<std::uint32_t> units;
+    for (const auto& head : flash_system_->heads()) {
+        if (!head.placed) continue;
+        const auto path = look_ahead(
+            network_, head.node, head.offset, head.forward, max_approach_,
+            [](const formats::TrackItem& item) {
+                return item.kind == formats::TrackItemKind::level_crossing ||
+                       item.kind == formats::TrackItemKind::signal;
+            });
+        bool protects = false;
+        for (const auto& item : path.items) {
+            if (item.item == head.track_item) continue;
+            if (item.item < network_.database().items.size() &&
+                network_.database().items[item.item].kind == formats::TrackItemKind::signal) break;
+            if (std::find(crossing.rail_items.begin(), crossing.rail_items.end(), item.item) != crossing.rail_items.end()) {
+                protects = true;
+                break;
+            }
+        }
+        if (!protects) continue;
+        if (const auto unit = flash_system_->unit_of_item(head.track_item)) units.insert(*unit);
+    }
+    if (units.empty()) return false;
+    for (const auto unit : units) {
+        if (mode == UnitMode::manual)
+            flash_system_->hold_aspect(unit, formats::SignalAspect::stop, true);
+        else
+            flash_system_->set_unit_mode(unit, mode);
+    }
+    const bool blocked = mode == UnitMode::manual;
+    crossing.manual_signal_block = blocked;
+    crossing.info.signal_blocked = blocked;
+    crossing.info.manual = blocked;
     return true;
 }
 
