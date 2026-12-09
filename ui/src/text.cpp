@@ -3092,6 +3092,8 @@ const std::unordered_map<std::string_view, const char*>& russian() {
         {"Reset emergency mode", "Сбросить аварийный режим"},
         {"Crossing %u: emergency opening", "Переезд %u: аварийное открытие"},
         {"Crossing %u: emergency mode reset", "Переезд %u: аварийный режим сброшен"},
+        {"Emergency opening releases the road barriers even if a train is present. Detected protecting train signals will remain at STOP until emergency mode is reset.",
+         "Аварийное открытие освобождает дорожные заграждения, даже если на переезде находится поезд. Обнаруженные защитные железнодорожные сигналы останутся в положении STOP до сброса аварийного режима."},
         // Found missing by the test's scan of viewer/src (2026-12-03).
         {"car %zu", "вагон %zu"},
         {"block_state %d, route_set %d%s", "block_state %d, route_set %d%s"},
