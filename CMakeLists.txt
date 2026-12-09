@@ -259,6 +259,9 @@ add_subdirectory(sdk)
 add_subdirectory(audio)
 add_subdirectory(compat)
 add_subdirectory(net)
+
+# Independent native dispatcher workstation (Windows only).
+add_subdirectory(ARM-Dispatcher-OpenRTS)
 add_subdirectory(server)
 
 if(OPENRTS_BUILD_VIEWER)

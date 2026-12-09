@@ -653,7 +653,17 @@ TrackMap::Frame TrackMap::draw(const simulation::SignalSystem* signals, const bo
         } else {
             draw->AddCircleFilled(p, mark.radius, mark.colour);
         }
-        if (!mark.letter.empty()) draw->AddText(ImVec2(p.x - 4.0f, p.y - 7.0f), mark.letter_colour, mark.letter.c_str());
+        if (!mark.letter.empty())
+            draw->AddText(ImVec2(p.x - 4.0f, p.y - 7.0f), mark.letter_colour, mark.letter.c_str());
+        if (!mark.label.empty()) {
+            const ImVec2 label_size = ImGui::CalcTextSize(mark.label.c_str());
+            const ImVec2 label_at(p.x + mark.radius + 4.0f, p.y - label_size.y * 0.5f);
+            draw->AddRectFilled(
+                ImVec2(label_at.x - 3.0f, label_at.y - 2.0f),
+                ImVec2(label_at.x + label_size.x + 3.0f, label_at.y + label_size.y + 2.0f),
+                IM_COL32(0, 0, 0, 210), 3.0f);
+            draw->AddText(label_at, IM_COL32(255, 255, 255, 255), mark.label.c_str());
+        }
     }
     // Trains: their cars; the selected one outlined.
     for (const auto& train : trains) {

@@ -295,15 +295,23 @@ void CrossingView::draw_panel(bool* open) {
         return;
     }
     ImGui::Text("%s: %zu    %s: %zu", tr("Crossings"), crossings_.size(), tr("Closed"), crossings_sim_->closed_count());
+    static char crossing_search[64] = {};
+    ImGui::InputText("Search by UID", crossing_search, sizeof(crossing_search));
     ImGui::Separator();
+    bool any_matching_crossing = false;
     if (crossings_.empty()) {
         ImGui::TextDisabled("%s", loading_.empty() ? tr("No crossings found on this route") : tr("Loading crossings..."));
     }
     for (auto& [key, crossing] : crossings_) {
         (void)key;
         const auto uid = crossing.object.uid;
+        const auto uid_text = std::to_string(uid);
+        if (crossing_search[0] != '\0' &&
+            uid_text.find(crossing_search) == std::string::npos)
+            continue;
         const auto* info = crossings_sim_->info(uid);
         if (!info) continue;
+        any_matching_crossing = true;
         ImGui::PushID(static_cast<int>(uid));
         ImGui::Text("%s #%u", tr("Crossing"), uid);
         if (info->closing_pending) {
@@ -417,12 +425,9 @@ void CrossingView::draw_panel(bool* open) {
             ImGui::TextColored(ImVec4(1.0f, 0.25f, 0.20f, 1.0f), "%s", tr("Emergency mode"));
             if (ImGui::Button(tr("Reset emergency mode"))) crossings_sim_->reset_emergency_mode(uid);
         } else {
-            const bool emergency_blocked = info->occupied || info->train_approaching || info->train_in_signal_zone;
-            ImGui::BeginDisabled(emergency_blocked);
             if (ImGui::Button(tr("Emergency opening"))) ImGui::OpenPopup(tr("Confirm emergency opening"));
-            ImGui::EndDisabled();
             if (ImGui::BeginPopupModal(tr("Confirm emergency opening"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-                ImGui::TextWrapped("%s", tr("This will keep the protecting train signal at STOP while emergency mode is active."));
+                ImGui::TextWrapped("%s", tr("Emergency opening releases the road barriers even if a train is present. Detected protecting train signals will remain at STOP until emergency mode is reset."));
                 if (ImGui::Button(tr("Yes"))) {
                     crossings_sim_->emergency_open(uid);
                     ImGui::CloseCurrentPopup();
@@ -431,12 +436,12 @@ void CrossingView::draw_panel(bool* open) {
                 if (ImGui::Button(tr("Cancel"))) ImGui::CloseCurrentPopup();
                 ImGui::EndPopup();
             }
-            if (emergency_blocked)
-                ImGui::TextDisabled("%s", tr("Emergency opening is blocked while a train approaches or occupies the crossing"));
         }
         ImGui::Separator();
         ImGui::PopID();
     }
+    if (!any_matching_crossing && crossing_search[0] != '\0')
+        ImGui::TextDisabled("%s", "No crossings match this UID");
     ImGui::Spacing();
     ImGui::TextUnformatted(tr("Event log"));
     ImGui::BeginChild("##crossing_event_log", ImVec2(0.0f, 130.0f), true);
@@ -554,7 +559,8 @@ std::vector<trackmap::MapMark> CrossingView::map_markers() const {
             .x = p.x, .y = p.y, .z = p.z
         };
         marks.push_back({.at = at, .colour = colour, .letter = "X",
-                         .letter_colour = letter_colour, .radius = 8.0f, .ring = false});
+                         .letter_colour = letter_colour, .radius = 8.0f, .ring = false,
+                         .label = std::to_string(crossing.object.uid)});
     }
     return marks;
 }

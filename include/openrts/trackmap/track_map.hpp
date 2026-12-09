@@ -59,6 +59,7 @@ struct MapMark {
     ImU32 letter_colour{};
     float radius = 7.0f;
     bool ring = false;
+    std::string label; // Optional text displayed beside the mark.
 };
 
 enum class PickKind : std::uint8_t { none, train, junction, signal, track };

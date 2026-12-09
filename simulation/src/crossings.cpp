@@ -354,18 +354,37 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
         if (crossing.info.barriers_fully_closed)
             crossing.signal_interlock_pending = false;
         const bool occupied = crossing.occupied_now;
-        if (crossing.emergency_open && (occupied || crossing.approach_now || crossing.signal_zone_now)) {
-            crossing.emergency_open = false;
-            crossing.info.emergency_open = false;
-            crossing.info.manual = false;
-        }
         crossing.info.occupied = occupied;
         crossing.info.train_approaching = crossing.approach_now;
         crossing.info.train_in_signal_zone = crossing.signal_zone_now;
         crossing.info.protected_by_train = occupied || crossing.approach_now || crossing.signal_zone_now || crossing.route_reserved_now;
 
+        // Emergency road release has priority over train occupancy and
+        // automatic closure. Protecting train signals remain interlocked.
+        if (crossing.emergency_open) {
+            crossing.release = 0.0;
+            crossing.info.closing_pending = false;
+            crossing.info.close_remaining = 0.0;
+            crossing.closing_flash_remaining = 0.0;
+            if (occupied) {
+                // Never release the road barriers while a train occupies the crossing.
+                crossing.held = true;
+                crossing.close_elapsed = settings_.close_delay;
+                crossing.info.warned = true;
+                crossing.info.closed = true;
+                crossing.info.state = CrossingState::closed;
+            } else {
+                // Once the train clears the crossing, emergency mode releases the road.
+                crossing.held = false;
+                crossing.info.warned = false;
+                crossing.info.closed = false;
+                crossing.info.state = CrossingState::open;
+            }
+            continue;
+        }
+
         if (occupied) {
-            // A train already on the crossing always holds it closed.
+            // A train already on the crossing normally holds it closed.
             if (!crossing.held) crossing.closing_flash_remaining = 8.0;
             crossing.held = true;
             crossing.close_elapsed = settings_.close_delay;
@@ -375,17 +394,6 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
             crossing.info.warned = true;
             crossing.info.closed = true;
             crossing.info.state = CrossingState::closed;
-            continue;
-        }
-
-        if (crossing.emergency_open) {
-            crossing.held = false;
-            crossing.release = 0.0;
-            crossing.info.closing_pending = false;
-            crossing.info.close_remaining = 0.0;
-            crossing.info.warned = false;
-            crossing.info.closed = false;
-            crossing.info.state = CrossingState::open;
             continue;
         }
 
@@ -502,11 +510,13 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
                 if (linked == by_rail_item_.end()) continue;
                 for (const auto uid : linked->second) {
                     const auto crossing = crossings_.find(uid);
-                    if (crossing != crossings_.end() && crossing->second.info.zg_enabled &&
-                        (crossing->second.emergency_open || crossing->second.manual_signal_block ||
-                         (((crossing->second.route_reserved_now || crossing->second.approach_now ||
-                            crossing->second.signal_demand_now || crossing->second.signal_interlock_pending)) &&
-                          !crossing->second.info.barriers_fully_closed))) {
+                    if (crossing != crossings_.end() &&
+                        (crossing->second.emergency_open ||
+                         (crossing->second.info.zg_enabled &&
+                          (crossing->second.manual_signal_block ||
+                           ((crossing->second.route_reserved_now || crossing->second.approach_now ||
+                             crossing->second.signal_demand_now || crossing->second.signal_interlock_pending) &&
+                            !crossing->second.info.barriers_fully_closed))))) {
                         protects_route_crossing = true;
                         break;
                     }
@@ -682,55 +692,29 @@ bool CrossingSystem::emergency_open(const std::uint32_t uid) {
     const auto found = crossings_.find(uid);
     if (found == crossings_.end()) return false;
     auto& crossing = found->second;
-    // Emergency release can bypass a route reservation only while the train
-    // is still before its protecting signal. Once it enters the approach,
-    // signal-controlled section, or crossing, emergency release is refused.
-    if (crossing.info.occupied || crossing.occupied_now || crossing.approach_now || crossing.signal_zone_now)
-        return false;
-    if (crossing.route_reserved_now) {
-        // Do not allow an emergency road release to bypass an active train
-        // authority unless we can positively identify a protecting signal
-        // unit that this system can hold at STOP.
-        if (!flash_system_) return false;
-        bool protecting_signal_found = false;
-        for (const auto& head : flash_system_->heads()) {
-            if (!head.placed) continue;
-            const auto path = look_ahead(
-                network_, head.node, head.offset, head.forward, max_approach_,
-                [](const formats::TrackItem& item) {
-                    return item.kind == formats::TrackItemKind::level_crossing ||
-                           item.kind == formats::TrackItemKind::signal;
-                });
-            bool protects_this_crossing = false;
-            for (const auto& item : path.items) {
-                if (item.item == head.track_item) continue;
-                if (item.item < network_.database().items.size() &&
-                    network_.database().items[item.item].kind == formats::TrackItemKind::signal) break;
-                if (std::find(crossing.rail_items.begin(), crossing.rail_items.end(), item.item) != crossing.rail_items.end()) {
-                    protects_this_crossing = true;
-                    break;
-                }
-            }
-            if (!protects_this_crossing) continue;
-            const auto unit = flash_system_->unit_of_item(head.track_item);
-            if (unit && !flash_system_->unit_heads(*unit).empty()) {
-                protecting_signal_found = true;
-                break;
-            }
-        }
-        if (!protecting_signal_found) return false;
-    }
+    // Emergency mode can be requested at any time. If a train occupies
+    // the crossing, update() keeps the barriers closed until it clears.
+    // Detected protecting train signals remain interlocked until reset.
     crossing.emergency_open = true;
     crossing.info.emergency_open = true;
     crossing.info.manual = true;
     crossing.manual_closed = false;
-    crossing.held = false;
     crossing.release = 0.0;
+    crossing.closing_flash_remaining = 0.0;
     crossing.info.closing_pending = false;
     crossing.info.close_remaining = 0.0;
-    crossing.info.warned = false;
-    crossing.info.closed = false;
-    crossing.info.state = CrossingState::open;
+    if (crossing.occupied_now || crossing.info.occupied) {
+        crossing.held = true;
+        crossing.close_elapsed = settings_.close_delay;
+        crossing.info.warned = true;
+        crossing.info.closed = true;
+        crossing.info.state = CrossingState::closed;
+    } else {
+        crossing.held = false;
+        crossing.info.warned = false;
+        crossing.info.closed = false;
+        crossing.info.state = CrossingState::open;
+    }
     return true;
 }
 
