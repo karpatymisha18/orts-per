@@ -26,7 +26,7 @@
 namespace openrts::viewer {
 namespace {
 
-[[nodiscard]] bool starts_with_ignoring_case(const std::string& name, const std::string_view prefix) {
+[[nodiscard]] bool starts_with_ignoring_case(const std::string_view name, const std::string_view prefix) {
     if (name.size() < prefix.size()) return false;
     for (std::size_t i = 0; i < prefix.size(); ++i) {
         if (std::tolower(static_cast<unsigned char>(name[i])) != prefix[i]) return false;
