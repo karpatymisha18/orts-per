@@ -3,7 +3,6 @@
 // Level crossings (world LevelCr objects): simulation::CrossingSystem owns
 // the approach/occupancy state; this view only animates gates, lights and bells.
 
-#include <array>
 #include <cstdint>
 #include <future>
 #include <map>
@@ -26,6 +25,7 @@
 #include <openrts/simulation/crossings.hpp>
 #include <openrts/simulation/track_network.hpp>
 #include <openrts/simulation/train.hpp>
+#include <openrts/trackmap/track_map.hpp>
 
 namespace openrts::viewer {
 
@@ -54,6 +54,8 @@ public:
     [[nodiscard]] std::optional<bool> crossing_lighter_active(const renderer::StreamedInstance& instance) const;
     [[nodiscard]] std::size_t crossings() const noexcept { return crossings_.size(); }
     [[nodiscard]] std::size_t closed() const noexcept;
+    // Permanent X markers: white open, yellow warning/movement, red fully closed.
+    [[nodiscard]] std::vector<trackmap::MapMark> map_markers() const;
     void draw_panel(bool* open = nullptr);
 
 private:
@@ -83,7 +85,6 @@ private:
     std::map<TileKey, std::future<formats::WorldTile>> loading_;
     std::map<TileKey, formats::WorldTile> tiles_;
     std::vector<std::string> event_log_; // latest crossing state transitions shown in the control window
-    std::array<char, 96> object_filter_{}; // UID or crossing shape name
     audio::SoundBank bank_;
     std::shared_ptr<const formats::SoundScript> bell_;
     core::VirtualPath bell_path_;

@@ -32,6 +32,7 @@ public:
     void toggle() noexcept { open_ = !open_; }
     // Signal names (route database, Ctrl+F7) by signal object.
     void set_signal_names(std::function<std::string(std::uint32_t)> names) { map_.signal_name = std::move(names); }
+    void set_crossing_marks(std::vector<trackmap::MapMark> marks) { crossing_marks_ = std::move(marks); }
     [[nodiscard]] bool is_open() const noexcept { return open_; }
     // A consist is being placed (Esc drops it).
     [[nodiscard]] bool placing() const noexcept { return placement_.active; }
@@ -198,6 +199,7 @@ private:
     // A teleport to map point (x, z); `track` gives the height and heading.
     void request_teleport(double x, double z, const simulation::TrackPoint* track);
     trackmap::TrackMap map_;
+    std::vector<trackmap::MapMark> crossing_marks_;
     bool open_ = false;
     bool centred_ = false;
     std::uint64_t selected_ = 0;

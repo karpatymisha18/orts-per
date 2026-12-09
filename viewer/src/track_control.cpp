@@ -488,6 +488,7 @@ void TrackControl::draw_map(TrainView& trains, const simulation::SignalSystem* s
     map_.trains.clear();
     map_.lines.clear();
     map_.marks.clear();
+    map_.marks.insert(map_.marks.end(), crossing_marks_.begin(), crossing_marks_.end());
     map_.selected_train = selected_;
     map_.selected_signal = selected_signal_;
     // Electrification: each stretch in its supply type's colour (the

@@ -52,6 +52,7 @@ struct CrossingInfo {
     bool barriers_fully_closed = false;
     bool signal_blocked = false; // protecting train signals are held at STOP until the crossing is opened
     bool signal_controls_available = false;
+    bool zg_enabled = true; // ZG interlocking: when off, crossings do not hold train signals at STOP
 };
 
 class CrossingSystem {
@@ -81,6 +82,8 @@ public:
     bool reset_emergency_mode(std::uint32_t uid);
     // Hold every protecting train signal at STOP until manual_open() releases the crossing.
     bool block_protecting_signals(std::uint32_t uid);
+    // Enable/disable the crossing's ZG signal interlocking (road automation remains active).
+    bool set_zg_enabled(std::uint32_t uid, bool enabled);
     // Set all signals protecting this crossing to OPEN, automatic block, or manual STOP.
     bool set_protecting_signal_mode(std::uint32_t uid, UnitMode mode);
     // The view reports the animated barrier position back to the simulation;

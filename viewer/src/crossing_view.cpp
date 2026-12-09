@@ -26,7 +26,7 @@
 namespace openrts::viewer {
 namespace {
 
-[[nodiscard]] bool starts_with_ignoring_case(const std::string_view name, const std::string_view prefix) {
+[[nodiscard]] bool starts_with_ignoring_case(const std::string& name, const std::string_view prefix) {
     if (name.size() < prefix.size()) return false;
     for (std::size_t i = 0; i < prefix.size(); ++i) {
         if (std::tolower(static_cast<unsigned char>(name[i])) != prefix[i]) return false;
@@ -63,14 +63,6 @@ namespace {
 
 [[nodiscard]] bool is_crossing_lighter(const core::VirtualPath& path) {
     return core::fold_case(path.filename()) == "r-rrcros_lighters.s";
-}
-
-[[nodiscard]] bool is_supported_crossing_shape(const std::filesystem::path& path) {
-    return starts_with_ignoring_case(path.filename().string(), "R-rrcros");
-}
-
-[[nodiscard]] bool is_supported_crossing_shape(const core::VirtualPath& path) {
-    return starts_with_ignoring_case(path.filename(), "R-rrcros");
 }
 
 } // namespace
@@ -124,8 +116,7 @@ const formats::WorldObjectPlacement* CrossingView::world_object(const Key& key) 
         loading_.erase(job);
     }
     for (const auto& object : found->second.objects) {
-        if (object.kind == formats::WorldObjectKind::level_crossing && is_supported_crossing_shape(object.shape_file) &&
-            object.uid == std::get<2>(key)) return &object;
+        if (object.kind == formats::WorldObjectKind::level_crossing && object.uid == std::get<2>(key)) return &object;
     }
     return nullptr;
 }
@@ -173,7 +164,7 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
         auto tile = it->second.get();
         auto cached = tiles_.emplace(tile_key, std::move(tile)).first;
         for (const auto& object : cached->second.objects) {
-            if (object.kind != formats::WorldObjectKind::level_crossing || !is_supported_crossing_shape(object.shape_file)) continue;
+            if (object.kind != formats::WorldObjectKind::level_crossing) continue;
             const Key key{tile_key.first, tile_key.second, object.uid};
             const auto [found, inserted] = crossings_.try_emplace(key, Crossing{.object = object});
             if (inserted && crossings_sim_) crossings_sim_->add(object);
@@ -183,7 +174,7 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
 
     for (auto& [_, crossing] : crossings_) crossing.seen = false;
     for (const auto& instance : visible) {
-        if (instance.kind != formats::WorldObjectKind::level_crossing || !is_supported_crossing_shape(instance.source_path)) continue;
+        if (instance.kind != formats::WorldObjectKind::level_crossing) continue;
         const Key key{instance.world_tile_x, instance.world_tile_z, instance.uid};
         auto found = crossings_.find(key);
         if (found == crossings_.end()) {
@@ -304,9 +295,6 @@ void CrossingView::draw_panel(bool* open) {
         return;
     }
     ImGui::Text("%s: %zu    %s: %zu", tr("Crossings"), crossings_.size(), tr("Closed"), crossings_sim_->closed_count());
-    ImGui::SetNextItemWidth(-1.0f);
-    ImGui::InputTextWithHint("##crossing_object_filter", tr("Filter crossings by UID or object name"),
-                             object_filter_.data(), object_filter_.size());
     ImGui::Separator();
     if (crossings_.empty()) {
         ImGui::TextDisabled("%s", loading_.empty() ? tr("No crossings found on this route") : tr("Loading crossings..."));
@@ -314,16 +302,6 @@ void CrossingView::draw_panel(bool* open) {
     for (auto& [key, crossing] : crossings_) {
         (void)key;
         const auto uid = crossing.object.uid;
-        if (object_filter_[0]) {
-            std::string haystack = crossing.object.shape_file.filename().string();
-            haystack += " " + std::to_string(uid);
-            std::string needle = object_filter_.data();
-            std::transform(haystack.begin(), haystack.end(), haystack.begin(),
-                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-            std::transform(needle.begin(), needle.end(), needle.begin(),
-                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-            if (haystack.find(needle) == std::string::npos) continue;
-        }
         const auto* info = crossings_sim_->info(uid);
         if (!info) continue;
         ImGui::PushID(static_cast<int>(uid));
@@ -345,7 +323,6 @@ void CrossingView::draw_panel(bool* open) {
         if (info->signal_blocked) {
             ImGui::TextColored(ImVec4(1.0f, 0.20f, 0.18f, 1.0f), "%s", tr("PROTECTIVE SIGNALS: STOP - LOCKED"));
         }
-        ImGui::ProgressBar(crossing.gates, ImVec2(-1.0f, 0.0f), tr("Barrier position"));
 
         // Railway attendant's control desk lamps. Grey means that the current
         // simulator data does not expose this electrical/diagnostic input.
@@ -410,6 +387,11 @@ void CrossingView::draw_panel(bool* open) {
         bool automatic = !info->manual;
         if (ImGui::Checkbox(tr("Automatic control"), &automatic))
             crossings_sim_->set_manual_mode(uid, !automatic);
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", info->zg_enabled ? tr("ZG: ON") : tr("ZG: OFF"));
+        if (ImGui::Button(tr("Enable ZG"))) crossings_sim_->set_zg_enabled(uid, true);
+        ImGui::SameLine();
+        if (ImGui::Button(tr("Disable ZG"))) crossings_sim_->set_zg_enabled(uid, false);
         ImGui::SameLine();
         ImGui::BeginDisabled(info->occupied || !info->signal_controls_available);
         if (ImGui::Button(tr("Signal: Open"))) crossings_sim_->set_protecting_signal_mode(uid, simulation::UnitMode::open);
@@ -479,7 +461,7 @@ void CrossingView::stop_sound(audio::VoiceSink& sink) {
 
 std::optional<std::vector<renderer::NodeAdjustment>> CrossingView::adjustments(const renderer::StreamedInstance& instance,
                                                                                 renderer::ModelLibrary& library) {
-    if (instance.kind != formats::WorldObjectKind::level_crossing || !is_supported_crossing_shape(instance.source_path)) return std::nullopt;
+    if (instance.kind != formats::WorldObjectKind::level_crossing) return std::nullopt;
     const auto found = crossings_.find(Key{instance.world_tile_x, instance.world_tile_z, instance.uid});
     if (found == crossings_.end()) return std::nullopt;
     const auto* model = library.find(instance.source_path);
@@ -549,6 +531,32 @@ float CrossingView::crossing_half_width(const std::uint32_t road_item) const {
 
 std::size_t CrossingView::closed() const noexcept {
     return crossings_sim_ ? crossings_sim_->closed_count() : 0;
+}
+
+std::vector<trackmap::MapMark> CrossingView::map_markers() const {
+    std::vector<trackmap::MapMark> marks;
+    marks.reserve(crossings_.size());
+    for (const auto& [_, crossing] : crossings_) {
+        const auto* info = crossings_sim_ ? crossings_sim_->info(crossing.object.uid) : nullptr;
+        if (!info) continue;
+        const bool fully_closed = info->barriers_fully_closed;
+        const bool moving_or_warning = info->warned || info->closing_pending || info->closed ||
+                                       crossing.gates > 0.001f;
+        const ImU32 colour = fully_closed ? IM_COL32(220, 35, 35, 255)
+                            : moving_or_warning ? IM_COL32(255, 190, 0, 255)
+                                                : IM_COL32(245, 245, 245, 255);
+        const ImU32 letter_colour = fully_closed ? IM_COL32(255, 255, 255, 255)
+                                   : moving_or_warning ? IM_COL32(30, 30, 30, 255)
+                                                       : IM_COL32(25, 25, 25, 255);
+        const auto& p = crossing.object.position;
+        simulation::TrackPoint at{
+            .tile_x = p.tile_x, .tile_z = p.tile_z,
+            .x = p.x, .y = p.y, .z = p.z
+        };
+        marks.push_back({.at = at, .colour = colour, .letter = "X",
+                         .letter_colour = letter_colour, .radius = 8.0f, .ring = false});
+    }
+    return marks;
 }
 
 } // namespace openrts::viewer

@@ -2582,6 +2582,7 @@ public:
         if (train_) train_->draw_overlay();
         if (track_control_ && train_) {
             track_control_->set_viewer(camera.eye(), camera.forward(), origin_);
+            track_control_->set_crossing_marks(crossings_ ? crossings_->map_markers() : std::vector<trackmap::MapMark>{});
             track_control_->draw(*train_, signals_ ? signals_->system() : nullptr);
         }
         if (editor_map_ && train_) {
@@ -2595,7 +2596,7 @@ public:
         if (net_ && net_->down()) draw_server_gone();
         // The chat and the radio, the players' and the dispatcher's.
         if (net_ && !net_->down()) chat_.frame(*net_, audio_, origin_);
-        if (net_ && net_->console() && train_) console_panel_.draw(*net_, *train_, track_control_.get(), *content_.vfs(), &crossing_panel_open_);
+        if (net_ && net_->console() && train_) console_panel_.draw(*net_, *train_, track_control_.get(), *content_.vfs());
         if (net_ && !net_->console() && train_) {
             if (draw_players_section(*net_, *train_, camera.eye(), origin_, player_names_)) {
                 remember("player_names", player_names_ ? "1" : "0");
