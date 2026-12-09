@@ -102,7 +102,35 @@ int main() {
     check(std::strcmp(tr("Language"), "Мова") == 0, "Ukrainian language selection translates the interface");
     check(std::strcmp(tr("Save"), "Зберегти") == 0, "Ukrainian common UI text");
     check(std::strcmp(tr("Emergency opening"), "Аварійне відкриття") == 0, "Ukrainian crossing emergency control");
-    check(std::strcmp(tr("White moon light"), "Місячно-білий вогонь") == 0, "Ukrainian crossing road signal indication");
+    check(std::strcmp(tr("White moon light"), "Білий місячний вогонь") == 0, "Ukrainian crossing road signal indication");
+    // Every visible crossing-panel and dispatcher-button label must be Ukrainian;
+    // this prevents a mixed English/Russian/Ukrainian crossing desk.
+    const char* crossing_keys[] = {
+        "Crossing", "Crossing control", "Open the crossing desk", "Crossings", "Open crossing control",
+        "Hide crossing control", "Filter crossings by UID or object name", "Approach even", "Approach odd",
+        "No train on approach", "Train approaching; parity not identified",
+        "Even/odd approach direction is not available from the current route telemetry",
+        "Crossing lights", "Crossing lights active", "Crossing lights off", "Flashing", "Warning flashing",
+        "Normal / not flashing", "Battery", "Battery telemetry unavailable", "Signal Z2",
+        "Protective signal enabled", "Protective signal not enabled",
+        "Lamp failure detection is not connected to simulator telemetry", "Closed", "Crossing open",
+        "PROTECTIVE SIGNALS: STOP - LOCKED", "Block protecting signals", "Signal: Open",
+        "Signal: Automatic block", "Signal: Close / STOP", "Signal modes require dispatcher control",
+        "Warning before closing", "Train on crossing", "Manual mode", "Automatic mode", "Automatic control",
+        "Opening is blocked while a train has authority, approaches, or occupies the crossing",
+        "No crossings found on this route", "Loading crossings...", "Train approaches", "Event log",
+        "No crossing events yet", "Manual closing is blocked while a train is on the crossing",
+        "Close crossing", "Open crossing", "Barriers lowering", "Barriers raised", "Barriers raising",
+        "Barrier position", "Road signal", "Red lights", "White moon light", "Sound warning",
+        "Emergency opening is blocked while a train approaches or occupies the crossing", "Emergency opening",
+        "Confirm emergency opening", "This will keep the protecting train signal at STOP while emergency mode is active.",
+        "Emergency mode", "Reset emergency mode", "Crossing %u: warning started", "Crossing %u: barriers closing",
+        "Crossing %u: barriers fully closed", "Crossing %u: barriers opening", "Crossing %u: fully open",
+        "Crossing %u: emergency opening", "Crossing %u: emergency mode reset"
+    };
+    for (const char* crossing_key : crossing_keys)
+        check(std::strcmp(tr(crossing_key), crossing_key) != 0,
+              std::string("Ukrainian crossing translation missing: ") + crossing_key);
     check(std::strcmp(tr("Untranslated test key"), "Untranslated test key") == 0, "untranslated Ukrainian keys fall back to English");
     set_ui_language(UiLanguage::russian);
     check(std::strcmp(tr("Track control (Ctrl+Alt+F7)###track_control"), "Трек-контроль (Ctrl+Alt+F7)###track_control") == 0,
