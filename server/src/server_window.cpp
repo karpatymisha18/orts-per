@@ -503,6 +503,12 @@ public:
             ImGui::BeginDisabled();
         }
         if (ImGui::BeginTabBar("tabs")) {
+            // Put the server-owned crossing controls first: they are available
+            // immediately on startup, without opening Viewer or another panel.
+            if (ImGui::BeginTabItem(tr("Crossings"))) {
+                crossings_tab();
+                ImGui::EndTabItem();
+            }
             if (ImGui::BeginTabItem(tr("Trains"))) {
                 trains_tab();
                 ImGui::EndTabItem();
@@ -513,10 +519,6 @@ public:
             }
             if (ImGui::BeginTabItem(tr("Signals"))) {
                 signals_tab();
-                ImGui::EndTabItem();
-            }
-            if (ImGui::BeginTabItem(tr("Crossings"))) {
-                crossings_tab();
                 ImGui::EndTabItem();
             }
             if (ImGui::BeginTabItem("ПОНАБ")) {
