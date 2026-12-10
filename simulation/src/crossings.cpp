@@ -485,7 +485,13 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
             continue;
         }
 
-        if (close_demand) {
+        // Once the server starts the 10-second warning, latch it until the
+        // warning has fully elapsed. Train/route telemetry can briefly flicker
+        // while a route is being updated; cancelling here made the road lamps
+        // flash for only 2-5 seconds and repeatedly restart the warning.
+        // A latched warning is fail-safe: a transient loss of demand cannot
+        // interrupt the close sequence.
+        if (close_demand || crossing.info.closing_pending) {
             crossing.release = 0.0;
             if (!crossing.held && !crossing.info.closing_pending) {
                 crossing.info.closing_pending = settings_.close_delay > 0.0;
