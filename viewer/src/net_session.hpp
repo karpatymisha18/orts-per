@@ -76,6 +76,9 @@ public:
 
     // The dispatcher's console (openRTS's server, docs/server.md).
     [[nodiscard]] bool console() const noexcept { return console_; }
+    // A server-authoritative crossing command from the in-game crossing panel.
+    // The server applies the same safety interlocks as dispatcher commands.
+    void send_crossing_command(std::uint32_t uid, std::string_view action);
     // A command line for the server, as typed at its console.
     void send_command(std::string_view line);
     // A consist put on the track by its cars (console_place).

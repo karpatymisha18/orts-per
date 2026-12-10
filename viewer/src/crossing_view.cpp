@@ -421,11 +421,13 @@ void CrossingView::draw_panel(bool* open) {
         }
 
         const bool server_authoritative = net_ && net_->openrts_server();
-        const bool can_control = !net_ || (server_authoritative && net_->console());
+        // Crossing control is a dedicated server command, available to an
+        // in-game OpenRTS client as well as the dispatcher console. The server
+        // remains authoritative and enforces every train/signal interlock.
+        const bool can_control = !net_ || server_authoritative;
         const auto issue_command = [&](const char* action, const auto& local_action) {
             if (server_authoritative) {
-                if (!net_->console()) return false;
-                net_->send_command("crossing " + std::to_string(uid) + " " + action);
+                net_->send_crossing_command(uid, action);
                 return true;
             }
             return local_action();

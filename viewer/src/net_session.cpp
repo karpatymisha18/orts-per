@@ -179,6 +179,25 @@ void NetSession::send_voice(const net::VoiceFrame& frame) {
     connection_->send(net::id(net::Package::openrts_voice), body);
 }
 
+void NetSession::send_crossing_command(const std::uint32_t uid, const std::string_view action) {
+    if (!connection_ || uid == 0) return;
+    std::uint8_t code = 0;
+    if (action == "auto") code = 1;
+    else if (action == "manual") code = 2;
+    else if (action == "close") code = 3;
+    else if (action == "open") code = 4;
+    else if (action == "avo") code = 5;
+    else if (action == "reset") code = 6;
+    else if (action == "zg-on") code = 7;
+    else if (action == "zg-off") code = 8;
+    else return;
+    net::WireWriter w;
+    w.u32(uid);
+    w.u8(code);
+    connection_->send(net::id(net::Package::openrts_crossing_command), w.data());
+    console_log_.push_back(trf("> crossing %u %s", uid, std::string(action).c_str()));
+}
+
 void NetSession::send_command(const std::string_view line) {
     if (!connection_ || line.empty()) return;
     net::WireWriter w;

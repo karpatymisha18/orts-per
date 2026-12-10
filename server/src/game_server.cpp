@@ -1926,6 +1926,36 @@ void GameServer::received(const ConnectionId connection, const std::uint16_t id,
     }
     if (!user->playing) return;
 
+    // The in-game crossing panel is available to OpenRTS players and
+    // dispatcher consoles. Only the server changes crossing state; all
+    // commands pass through the same safety-interlocked control function.
+    if (id == P(Package::openrts_crossing_command)) {
+        if (!user->openrts && !user->console) return;
+        net::WireReader r(body);
+        const auto uid = r.u32();
+        const auto code = r.u8();
+        if (!r.ok() || uid == 0) return;
+        CrossingAction action;
+        switch (code) {
+        case 1: action = CrossingAction::automatic; break;
+        case 2: action = CrossingAction::manual; break;
+        case 3: action = CrossingAction::close; break;
+        case 4: action = CrossingAction::open; break;
+        case 5: action = CrossingAction::emergency_open; break;
+        case 6: action = CrossingAction::reset_emergency; break;
+        case 7: action = CrossingAction::zg_on; break;
+        case 8: action = CrossingAction::zg_off; break;
+        default: return;
+        }
+        std::string answer;
+        const bool ok = control_crossing(uid, action, answer);
+        impl.note(utf8(user->nick) + (ok ? ": " : ": crossing command refused: ") + answer);
+        send_to(*user, package(P(Package::console_reply), [&](net::WireWriter& w) {
+            w.text_u32(net::from_utf8(answer));
+        }));
+        return;
+    }
+
     if (id == P(Package::console_command)) {
         if (!user->console) return;
         net::WireReader r(body);
