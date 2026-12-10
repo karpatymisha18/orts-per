@@ -301,6 +301,10 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
                 const auto& leg = route->legs[progress->leg];
                 const double authority = (std::min)(progress->authority,
                     progress->head + dispatcher->settings().horizon);
+                // A route that has not reserved any track ahead is not a
+                // crossing command. In particular, placing a train at a
+                // station exit must not close a crossing at the current head.
+                if (authority <= progress->head + 0.5) continue;
                 for (auto& [_, crossing] : crossings_) {
                     for (const auto rail : crossing.rail_items) {
                         const auto place = item_place_.find(rail);
@@ -314,7 +318,7 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
                             } else if (!span.forward && offset <= span.from + 0.01 && offset >= span.to - 0.01) {
                                 distance = span.start + span.from - offset;
                             }
-                            if (distance >= progress->head - 0.5 && distance <= authority + 0.5) {
+                            if (distance > progress->head + 0.5 && distance <= authority + 0.5) {
                                 crossing.route_reserved_now = true;
                                 break;
                             }
@@ -401,7 +405,13 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
         // the approach zone, a permissive protecting signal, or a train that
         // has passed its protecting signal and is inside that signal section.
         // Merely editing a route or throwing a turnout is not a demand.
-        const bool close_demand = crossing.route_reserved_now || crossing.approach_now ||
+        // If a protecting train signal is linked, a train merely standing
+        // somewhere in the broad approach radius is not enough to close the
+        // crossing. Use its actual signal section or a reserved route instead.
+        // Keep approach-only protection as a fallback for unsignalled crossings.
+        const bool approach_without_signal = crossing.approach_now &&
+                                             crossing.info.protecting_signal_items.empty();
+        const bool close_demand = crossing.route_reserved_now || approach_without_signal ||
                                   crossing.signal_demand_now || crossing.signal_zone_now;
         if (close_demand && !crossing.info.barriers_fully_closed)
             crossing.signal_interlock_pending = true;
@@ -413,7 +423,8 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
         crossing.info.train_approaching = crossing.approach_now;
         crossing.info.train_in_signal_zone = crossing.signal_zone_now;
         crossing.info.route_reserved = crossing.route_reserved_now;
-        crossing.info.protected_by_train = occupied || crossing.approach_now || crossing.signal_zone_now || crossing.route_reserved_now;
+        crossing.info.protected_by_train = occupied || approach_without_signal ||
+                                             crossing.signal_zone_now || crossing.route_reserved_now;
 
         // Emergency road release has priority over train occupancy and
         // automatic closure. Protecting train signals remain interlocked.
@@ -746,8 +757,11 @@ bool CrossingSystem::manual_open(const std::uint32_t uid) {
     auto& crossing = found->second;
     // Never let a manual command raise barriers into a train's path or release
     // a crossing while a train has a route authority through it.
-    if (crossing.info.occupied || crossing.occupied_now || crossing.info.train_approaching || crossing.approach_now ||
-        crossing.info.route_reserved || crossing.route_reserved_now || crossing.info.train_in_signal_zone || crossing.signal_zone_now)
+    const bool approach_without_signal = (crossing.info.train_approaching || crossing.approach_now) &&
+                                         crossing.info.protecting_signal_items.empty();
+    if (crossing.info.occupied || crossing.occupied_now || approach_without_signal ||
+        crossing.info.route_reserved || crossing.route_reserved_now ||
+        crossing.info.train_in_signal_zone || crossing.signal_zone_now)
         return false;
     crossing.info.manual = true;
     crossing.manual_closed = false;
