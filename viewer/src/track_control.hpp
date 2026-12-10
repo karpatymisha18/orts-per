@@ -179,6 +179,7 @@ private:
     [[nodiscard]] std::optional<simulation::TrackLocation> nearest_track(float mouse_x, float mouse_y, double reach) const;
     void draw_map(TrainView& trains, const simulation::SignalSystem* signals);
     void draw_panel(TrainView& trains, simulation::SignalSystem* signals);
+    void draw_dispatcher_window(TrainView& trains);
     // "Signal info": a window with everything about one signal object.
     void draw_signal_window(simulation::SignalSystem* signals);
     std::optional<std::uint32_t> signal_window_;
@@ -202,6 +203,8 @@ private:
     std::vector<trackmap::MapMark> crossing_marks_;
     bool open_ = false;
     bool centred_ = false;
+    bool dispatcher_open_ = false;
+    int selected_station_ = -1;
     std::uint64_t selected_ = 0;
     std::optional<std::uint32_t> selected_signal_;
     bool editing_ = false;
