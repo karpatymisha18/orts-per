@@ -415,8 +415,8 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
         // Keep approach-only protection as a fallback for unsignalled crossings.
         const bool approach_without_signal = crossing.approach_now &&
                                              crossing.info.protecting_signal_items.empty();
-        const bool close_demand = crossing.route_reserved_now || crossing.moving_approach_now ||
-                                  approach_without_signal || crossing.signal_demand_now || crossing.signal_zone_now;
+        const bool close_demand = crossing.route_reserved_now || approach_without_signal ||
+                                  crossing.signal_demand_now || crossing.signal_zone_now;
         if (close_demand && !crossing.info.barriers_fully_closed)
             crossing.signal_interlock_pending = true;
         if (crossing.info.barriers_fully_closed ||
