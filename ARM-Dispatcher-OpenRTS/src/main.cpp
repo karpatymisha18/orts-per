@@ -48,7 +48,7 @@ static std::vector<std::string> itemBlocks(const std::string&raw,const std::stri
  return out;
 }
 static std::wstring quotedField(const std::string&block,const char*field){
- std::regex re(std::string(field)+R"(\s*\(\s*"([^"]*)")",std::regex::icase);std::smatch m;
+ std::regex re(std::string(field)+R"rx(\s*\(\s*"([^"]*)")rx",std::regex::icase);std::smatch m;
  return std::regex_search(block,m,re)?W(m[1].str()):L"";
 }
 static std::string readfile(const fs::path&p){std::ifstream f(p,std::ios::binary);std::string s((std::istreambuf_iterator<char>(f)),{});if(s.size()>1&&(unsigned char)s[0]==0xff&&(unsigned char)s[1]==0xfe){std::wstring w;for(size_t i=2;i+1<s.size();i+=2)w.push_back((wchar_t)((unsigned char)s[i]|((unsigned char)s[i+1]<<8)));return U(w);}if(s.size()>2&&(unsigned char)s[0]==0xef)s.erase(0,3);return s;}
@@ -165,7 +165,7 @@ static std::wstring registryString(HKEY root,const wchar_t* subkey,const wchar_t
  if(RegOpenKeyExW(root,subkey,0,KEY_QUERY_VALUE|view,&key)!=ERROR_SUCCESS)return result;
  DWORD type=0,bytes=0;
  if(RegQueryValueExW(key,value,nullptr,&type,nullptr,&bytes)==ERROR_SUCCESS&&(type==REG_SZ||type==REG_EXPAND_SZ)&&bytes>=sizeof(wchar_t)){
-  std::vector<wchar_t> buffer(bytes/sizeof(wchar_t)+1,L'\\0');
+  std::vector<wchar_t> buffer(bytes/sizeof(wchar_t)+1,L'\0');
   if(RegQueryValueExW(key,value,nullptr,&type,(LPBYTE)buffer.data(),&bytes)==ERROR_SUCCESS){
    result.assign(buffer.data());
    if(type==REG_EXPAND_SZ){DWORD n=ExpandEnvironmentStringsW(result.c_str(),nullptr,0);if(n){std::vector<wchar_t> expanded(n);ExpandEnvironmentStringsW(result.c_str(),expanded.data(),n);result=expanded.data();}}
