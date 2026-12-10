@@ -318,6 +318,26 @@ constexpr TextPair texts[] = {
     {"fast positions on: openRTS players send their trains' motion 10 times a second",
      "быстрые позиции включены: игроки openRTS шлют движение своих поездов 10 раз в секунду"},
     {"fast positions off: positions as RTS's, every 1.5 s", "быстрые позиции выключены: позиции как в RTS, раз в 1,5 с"},
+    // Level crossings and autonomous AI routes.
+    {"server level crossings loaded: %zu", "сервер загрузил переездов: %zu"},
+    {"level crossings are not loaded", "железнодорожные переезды не загружены"},
+    {"no level crossing with UID %u", "нет переезда с UID %u"},
+    {"crossing UID %u: %s", "переезд UID %u: %s"},
+    {"occupied: %s", "занят: %s"},
+    {"train approaching: %s", "приближается поезд: %s"},
+    {"signal zone: %s", "сигнальная зона: %s"},
+    {"occupied", "занят"},
+    {"ZG: %s", "ЗГ: %s"},
+    {"protecting signals: %s", "защитные сигналы: %s"},
+    {"STOP locked", "STOP заблокирован"},
+    {"not locked", "не заблокирован"},
+    {"closing in %.1f s", "закрытие через %.1f с"},
+    {"no level crossings on this route", "на этом маршруте нет переездов"},
+    {"server level crossings: %zu", "переездов под управлением сервера: %zu"},
+    {"command refused by crossing safety interlock (train, route or signal zone may be occupied)", "команда отклонена системой безопасности переезда (поезд, маршрут или сигнальная зона могут быть заняты)"},
+    {"train %u: autonomous AI %s on its dispatcher route; it will remain on track at the route end", "поезд %u: автономный ИИ %s следует по диспетчерскому маршруту; в конце маршрута он останется на путях"},
+    {"train %u: AI route rejected: %s", "поезд %u: маршрут ИИ отклонён: %s"},
+    {"train %u: AI route could not be reconstructed for TrafficDriver: %s", "поезд %u: не удалось восстановить маршрут ИИ для TrafficDriver: %s"},
 };
 
 } // namespace
