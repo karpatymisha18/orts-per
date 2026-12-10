@@ -91,6 +91,9 @@ public:
     void set_barrier_position(std::uint32_t uid, double position);
     [[nodiscard]] std::size_t closed_count() const;
     [[nodiscard]] std::size_t size() const noexcept { return crossings_.size(); }
+    [[nodiscard]] std::vector<std::uint32_t> ids() const;
+    // Apply the server's authoritative state to a client-side view.
+    void apply_server_state(std::uint32_t uid, std::uint8_t state, std::uint8_t flags, double barrier_position, double close_remaining);
 
 private:
     struct Place {
@@ -104,6 +107,7 @@ private:
         std::uint32_t tracks = 1;
         double min_distance = 50.0;
         double crossing_length = 0.0;
+        double barrier_travel_time = 5.0;
         bool held = false;
         bool manual_closed = false;
         bool emergency_open = false;

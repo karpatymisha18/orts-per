@@ -1241,6 +1241,7 @@ public:
             const auto trains = train_ ? train_->trains() : std::vector<const simulation::Train*>{};
             crossings_->update(clock.elapsed, streamer_->visible_instances(), trains, camera.eye(), audio_, outside_gain,
                                train_ ? &train_->speed_limits() : nullptr, signals_ ? signals_->system() : nullptr, train_ ? &train_->dispatcher() : nullptr);
+            if (net_ && net_->openrts_server()) crossings_->apply_server_states(net_->crossing_states());
         }
         if (roads_ && effects_.traffic) roads_->update(clock.elapsed, streamer_->visible_instances(), crossings_.get(), *library_);
         if (cargo_ && train_) cargo_->update(clock.elapsed, streamer_->visible_instances(), *library_, *train_, camera.eye(), audio_, outside_gain);
@@ -3742,7 +3743,7 @@ private:
     std::unique_ptr<SignalView> signals_;
     bool snapshot_signals_ = false; // the snapshot's aspects wait for the signals to load
     std::unique_ptr<CrossingView> crossings_;
-    mutable bool crossing_panel_open_ = false;
+    mutable bool crossing_panel_open_ = true;
     std::unique_ptr<CargoView> cargo_; // pickups and the cars' cargo (docs/cargo.md)
     std::unique_ptr<SpeedPostView> posts_;                        // the speed posts' numbers
     std::unique_ptr<renderer::ScreenQuadRenderer> post_digits_;

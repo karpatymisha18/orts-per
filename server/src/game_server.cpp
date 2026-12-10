@@ -19,6 +19,7 @@
 #include <openrts/net/world.hpp>
 #include <openrts/simulation/track_traveller.hpp>
 #include <openrts/simulation/signals.hpp>
+#include <openrts/simulation/crossings.hpp>
 #include <openrts/simulation/electrification.hpp>
 #include <openrts/simulation/track_network.hpp>
 #include <openrts/simulation/train.hpp>
@@ -403,6 +404,7 @@ struct GameServer::Impl {
     core::VirtualPath route;
     std::unique_ptr<simulation::SpeedLimits> limits;
     std::unique_ptr<simulation::Dispatcher> dispatcher;
+    std::unique_ptr<simulation::CrossingSystem> crossings;
     // The line for them on a route without sections (as a client's openRTS
     // has it: Electrification::load), else the dispatcher's (electro).
     std::unique_ptr<simulation::Electrification> own_line;
@@ -1232,6 +1234,7 @@ struct GameServer::Impl {
     double next_time = 0.0;
     double signal_step = 0.0; // unspent seconds of the 0.05-s signal step
     double next_console = 0.0; // the consoles' next console_state
+    double next_crossings = 0.0; // server-owned crossing snapshot to players and consoles
     std::optional<std::uint32_t> discord_players; // the players last told for Discord's party
     // Who asked a train's owner for its look (state_request), until when:
     // the answer reaches them wherever they are. A player's place is its
@@ -2678,6 +2681,16 @@ void GameServer::tick(const double now) {
     // told again every 30 s so the players' cycles stay with it.
     if (weather_.dynamic && !paused_) weather_.clock += dt * speed_;
     if (weather_.dynamic && now - weather_sent_ >= 30.0) set_weather(weather_);
+    // The server is the single authority for every level crossing. Feed it
+    // the same placed trains, signal system and dispatcher that govern routes.
+    if (impl.crossings && !paused_) {
+        std::vector<const simulation::Train*> placed;
+        placed.reserve(impl.trains.size());
+        for (const auto& [_, train] : impl.trains) {
+            if (train.run.train && train.run.train->placed()) placed.push_back(train.run.train.get());
+        }
+        impl.crossings->update(placed, dt * speed_, impl.signals, impl.dispatcher.get());
+    }
     // Discord's party: the openRTS players told again when their number
     // changes (their profiles show it).
     if (options_.discord_join) {
@@ -2809,6 +2822,29 @@ void GameServer::tick(const double now) {
             if (user.playing && user.connection) transport_.send(user.connection, bytes);
         }
     };
+
+    // Full server-owned crossing snapshot for every player and dispatcher.
+    // Clients render this state; they do not decide whether barriers close.
+    if (impl.crossings && now >= impl.next_crossings) {
+        impl.next_crossings = now + 1.0;
+        std::vector<net::CrossingWireState> states;
+        for (const auto uid : impl.crossings->ids()) {
+            const auto* info = impl.crossings->info(uid);
+            if (!info) continue;
+            std::uint8_t flags = 0;
+            if (info->occupied) flags |= 1u << 0;
+            if (info->train_approaching) flags |= 1u << 1;
+            if (info->train_in_signal_zone) flags |= 1u << 2;
+            if (info->zg_enabled) flags |= 1u << 3;
+            if (info->signal_blocked) flags |= 1u << 4;
+            if (info->emergency_open) flags |= 1u << 5;
+            if (info->manual) flags |= 1u << 6;
+            states.push_back({.uid = uid, .state = static_cast<std::uint8_t>(info->state), .flags = flags,
+                              .barrier_position = static_cast<float>(info->barrier_position),
+                              .close_remaining = static_cast<float>(info->close_remaining)});
+        }
+        to_playing(framed(P(Package::openrts_crossings), net::encode_crossings(states)));
+    }
 
     // The switches as the server has them, whoever set them: its own trains
     // set a switch back to MainRoute behind their tails and on a cancelled
@@ -3102,6 +3138,24 @@ void GameServer::set_content(const core::Vfs* vfs, core::VirtualPath route, cons
     impl_->vfs = vfs;
     impl_->route = std::move(route);
     impl_->route_database = database;
+
+    // Level crossings are loaded and owned by the server. Clients only render
+    // the state; they do not decide when a crossing opens or closes.
+    impl_->crossings = std::make_unique<simulation::CrossingSystem>(impl_->network);
+    if (vfs) {
+        if (const auto world = impl_->route.resolve(std::string_view("WORLD"))) {
+            for (const auto& entry : vfs->list(*world)) {
+                if (entry.directory) continue;
+                const auto file = std::string(entry.path.filename());
+                if (file.size() < 2 || (file.back() != 'w' && file.back() != 'W')) continue;
+                const auto tile = formats::load_world_tile(*vfs, entry.path);
+                for (const auto& object : tile.objects) {
+                    if (object.kind == formats::WorldObjectKind::level_crossing) impl_->crossings->add(object);
+                }
+            }
+        }
+    }
+    impl_->note(trf("server level crossings loaded: %zu", impl_->crossings->size()));
 }
 
 // The cars of a train the server runs into its DLL host: anew (`fresh`: its
@@ -3264,6 +3318,13 @@ bool GameServer::run_by_server(const std::uint32_t id, const bool server, std::s
         error = tr("its DLLs could not be run here (the server's log says why)");
         return false;
     }
+    if (t->run.role == simulation::TrainRole::ai) {
+        if (impl.dispatcher && t->run.train) impl.dispatcher->clear(t->run.train->id());
+        t->run.traffic.reset();
+        t->run.traffic_settings.reset();
+        if (t->run.train) t->run.train->set_kinematic(false);
+        t->run.role = simulation::TrainRole::standing;
+    }
     // The route's own limit (its .trk SpeedLimit), as a player's openRTS
     // has it (TrainView): without it the limits ahead were 0, and the
     // DLLs' КЛУБ and САУТ stood at 43 and 0 (2026-11-30, Kuban).
@@ -3310,15 +3371,19 @@ bool GameServer::server_hand(const std::uint32_t id, const std::uint32_t control
 void GameServer::step_own_trains(const double dt) {
     auto& impl = *impl_;
     std::vector<Train*> own;
-    for (auto& [_, t] : impl.trains)
-        if (t.by_server && t.run.train && t.run.train->placed()) own.push_back(&t);
+    for (auto& [_, t] : impl.trains) {
+        const bool server_ai = t.run.role == simulation::TrainRole::ai && t.run.traffic;
+        if ((t.by_server || server_ai) && t.run.train && t.run.train->placed()) own.push_back(&t);
+    }
     // The trains nobody runs (no player's, not the server's: standing,
-    // left) meet the server's in its step, passive (they do not move here);
-    // a player's train meets them on his computer, which sends the coupling.
+    // left) meet the server's in its step, passive (they do not move here).
+    // A server AI is stepped here just like a server-driven train, but has
+    // no DLL host: TrafficDriver supplies its motion.
     std::vector<Train*> passive;
     for (auto& [_, t] : impl.trains) {
-        t.run.remote = !t.by_server;
-        if (!t.by_server && t.owner == 0 && t.run.train && t.run.train->placed()) passive.push_back(&t);
+        const bool server_ai = t.run.role == simulation::TrainRole::ai && t.run.traffic;
+        t.run.remote = !t.by_server && !server_ai;
+        if (!t.by_server && !server_ai && t.owner == 0 && t.run.train && t.run.train->placed()) passive.push_back(&t);
     }
     if (own.empty()) {
         impl.run_due = 0.0;
@@ -3914,6 +3979,14 @@ bool GameServer::assign(const std::uint32_t train, const std::string_view nick, 
         if (const auto old = impl.users.find(t->owner); old != impl.users.end() && old->second.connection) {
             transport_.send(old->second.connection, assign_package(train, false, t->number, t->record.subtype, t->record.kind));
         }
+    }
+    if (t->run.role == simulation::TrainRole::ai) {
+        if (impl.dispatcher && t->run.train) impl.dispatcher->clear(t->run.train->id());
+        t->run.traffic.reset();
+        t->run.traffic_settings.reset();
+        t->run.role = simulation::TrainRole::standing;
+        t->run.train->set_kinematic(false);
+        t->run.remote = true;
     }
     t->owner = user->id;
     const bool kind_changed = t->record.kind != kind_player;
@@ -4791,6 +4864,60 @@ bool GameServer::restore_signal_defaults(std::string& error) {
     return true;
 }
 
+std::size_t GameServer::crossing_count() const noexcept {
+    return impl_->crossings ? impl_->crossings->size() : 0;
+}
+
+std::string GameServer::crossing_report(const std::uint32_t uid) const {
+    if (!impl_->crossings) return tr("level crossings are not loaded");
+    const auto* info = impl_->crossings->info(uid);
+    if (!info) return trf("no level crossing with UID %u", uid);
+    const char* state = info->state == simulation::CrossingState::closed ? "closed" :
+                        info->state == simulation::CrossingState::warned ? "warning / closing" : "open";
+    std::ostringstream out;
+    out << trf("crossing UID %u: %s", uid, tr(state))
+        << "; " << trf("occupied: %s", info->occupied ? tr("yes") : tr("no"))
+        << "; " << trf("train approaching: %s", info->train_approaching ? tr("yes") : tr("no"))
+        << "; " << trf("signal zone: %s", info->train_in_signal_zone ? tr("occupied") : tr("clear"))
+        << "; " << trf("ZG: %s", info->zg_enabled ? tr("on") : tr("off"))
+        << "; " << trf("protecting signals: %s", info->signal_blocked ? tr("STOP locked") : tr("not locked"));
+    if (info->closing_pending) out << "; " << trf("closing in %.1f s", info->close_remaining);
+    return out.str();
+}
+
+std::string GameServer::crossing_list() const {
+    if (!impl_->crossings) return tr("level crossings are not loaded");
+    const auto ids = impl_->crossings->ids();
+    if (ids.empty()) return tr("no level crossings on this route");
+    std::string result = trf("server level crossings: %zu", ids.size());
+    for (const auto uid : ids) result += "\n" + crossing_report(uid);
+    return result;
+}
+
+bool GameServer::control_crossing(const std::uint32_t uid, const CrossingAction action, std::string& result) const {
+    if (!impl_->crossings) { result = tr("level crossings are not loaded"); return false; }
+    const auto* info = impl_->crossings->info(uid);
+    if (!info) { result = trf("no level crossing with UID %u", uid); return false; }
+    bool ok = true;
+    switch (action) {
+    case CrossingAction::status: result = crossing_report(uid); return true;
+    case CrossingAction::automatic: ok = impl_->crossings->set_manual_mode(uid, false); break;
+    case CrossingAction::close: ok = impl_->crossings->manual_close(uid); break;
+    case CrossingAction::open: ok = impl_->crossings->manual_open(uid); break;
+    case CrossingAction::emergency_open: ok = impl_->crossings->emergency_open(uid); break;
+    case CrossingAction::reset_emergency: ok = impl_->crossings->reset_emergency_mode(uid); break;
+    case CrossingAction::zg_on: ok = impl_->crossings->set_zg_enabled(uid, true); break;
+    case CrossingAction::zg_off: ok = impl_->crossings->set_zg_enabled(uid, false); break;
+    case CrossingAction::signals_stop: ok = impl_->crossings->block_protecting_signals(uid); break;
+    }
+    if (!ok) {
+        result = tr("command refused by crossing safety interlock (train, route or signal zone may be occupied)");
+        return false;
+    }
+    result = crossing_report(uid);
+    return true;
+}
+
 std::string GameServer::signal_report(const std::uint32_t item) const {
     const auto* signals = impl_->signals;
     if (!signals) return tr("the route's signals did not load");
@@ -4991,6 +5118,79 @@ bool GameServer::hold_leg(const std::uint32_t train, const simulation::RouteLeg&
     const auto opened = held.opened.size();
     impl.routes[train] = std::move(held);
     if (is_free_route(train)) return true; // hold_free_leg names and tells it
+
+    // No .act file is needed for a train the dispatcher has placed and
+    // routed: an unowned locomotive consist follows this authority with the
+    // same TrafficDriver used by single-player traffic. A train given to a
+    // player or run by server-side locomotive DLLs is not changed.
+    if (auto* t = impl.train(train); t && !t->owner && t->waiting_owner.empty() && !t->by_server &&
+        t->record.kind != kind_player && t->run.train) {
+        const bool has_engine = std::any_of(t->run.train->cars().begin(), t->run.train->cars().end(),
+            [](const simulation::CarState& car) { return car.definition && car.definition->engine.has_value(); });
+        if (has_engine && !leg.spans.empty()) {
+            // The server's dispatcher keeps its own signal/junction authority
+            // for the network. Build the equivalent simulation PathPlan so
+            // TrafficDriver can read progress and reserved distance too.
+            simulation::PathPlan ai_plan;
+            ai_plan.name = "server-ai-" + std::to_string(train);
+            const auto& first = leg.spans.front();
+            const auto& last = leg.spans.back();
+            ai_plan.start = {first.node, first.from, first.forward};
+            simulation::PlanPoint finish;
+            finish.kind = simulation::PlanPointKind::end;
+            finish.node = last.node;
+            finish.offset = last.to;
+            for (const auto& junction : leg.junctions) {
+                finish.through.push_back(junction.junction);
+                if (junction.facing) finish.branches[junction.junction] = junction.branch;
+            }
+            ai_plan.points.push_back(std::move(finish));
+            auto ai_route = simulation::build_route(impl.network, ai_plan);
+            if (ai_route.ok() && ai_route.legs.size() == 1) {
+                if (!impl.limits) {
+                    float route_speed = 0.0f;
+                    if (impl.vfs) {
+                        const auto definition = formats::load_route_definition(*impl.vfs, impl.route);
+                        if (definition.ok()) route_speed = definition.speed_limit;
+                    }
+                    impl.limits = std::make_unique<simulation::SpeedLimits>(impl.network, route_speed);
+                }
+                if (!impl.dispatcher) impl.dispatcher = std::make_unique<simulation::Dispatcher>(impl.network);
+                const float route_limit = impl.limits->evaluate(*t->run.train, t->run.speed_category()).current;
+                auto settings = simulation::default_traffic_settings(*t->run.train, route_limit);
+                if (settings.problem().empty()) {
+                    const bool was_ai = t->run.role == simulation::TrainRole::ai && t->run.traffic;
+                    impl.dispatcher->assign(t->run.train->id(), std::move(ai_plan), std::move(ai_route));
+                    t->run.train->set_kinematic(true);
+                    t->run.train->set_asleep(false);
+                    t->run.role = simulation::TrainRole::ai;
+                    t->run.traffic_settings = settings;
+                    t->run.traffic = std::make_unique<simulation::TrafficDriver>(settings);
+                    t->run.scenario_traffic = false;
+                    t->run.remove_at_end = false;
+                    t->run.force_removal = false;
+                    t->run.remove_time.reset();
+                    t->run.activity_id.reset();
+                    t->run.wait_left = -1.0f;
+                    t->run.remote = false;
+                    t->record.kind = kind_loose;
+                    t->record.state = 2;
+                    t->record.stands = false;
+                    t->stood_at = -1.0;
+                    const auto info = info_package(t->record, t->number);
+                    for (auto& [_, user] : impl.users)
+                        if (user.playing && user.connection) transport_.send(user.connection, info);
+                    impl.note(trf("train %u: autonomous AI %s on its dispatcher route; it will remain on track at the route end",
+                                  static_cast<unsigned>(train), was_ai ? "route updated" : "started"));
+                } else {
+                    impl.note(trf("train %u: AI route rejected: %s", static_cast<unsigned>(train), settings.problem().c_str()));
+                }
+            } else {
+                impl.note(trf("train %u: AI route could not be reconstructed for TrafficDriver: %s",
+                              static_cast<unsigned>(train), ai_route.error.c_str()));
+            }
+        }
+    }
     send_route_left(train, static_cast<float>(leg.length()), from_rear);
     result = trf("train %s's route: %.0f m, %zu junctions (%zu thrown), held until its rear has passed them, %zu signals opened",
                  impl.train_label(train).c_str(), leg.length(), count, thrown, opened);

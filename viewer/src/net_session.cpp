@@ -1079,6 +1079,9 @@ void NetSession::apply(const net::ReceivedPackage& package, simulation::TrackNet
     case P(net::Package::console_state):
         if (auto state = net::decode_console_state(body)) console_state_ = std::move(*state);
         return;
+    case P(net::Package::openrts_crossings):
+        if (auto crossings = net::decode_crossings(body)) crossing_states_ = std::move(*crossings);
+        return;
     case P(net::Package::openrts_console_waiting):
         if (auto waiting = net::decode_console_waiting(body)) console_waiting_ = std::move(*waiting);
         return;

@@ -179,6 +179,8 @@ enum class Package : std::uint16_t {
     // car pushed at, f32 the force (N) over the last tenth of a second; 10
     // times a second while pushing (simulation::ContactResult::push).
     openrts_push = 0x45DD,
+    // Server-authoritative level-crossing state, sent to players and consoles.
+    openrts_crossings = 0x45DC,
     // Between openRTS's server and openRTS players (docs/net.md, "Players
     // and helpers"); a player sends them only after the server's hello.
     openrts_hello = 0x45F4,   // player -> server after the snapshot, the server's answer back: both are openRTS

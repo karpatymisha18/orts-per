@@ -10,8 +10,25 @@ Kuban scenario's 20 traffic trains, 32 standing ones and the player's: about
 train and for loose cars.
 
 The code is `simulation/traffic` (`TrafficDriver`, `traffic_orders`) and
-`Train::set_kinematic`; it has no viewer types, so the multiplayer server
-can run traffic the same way (planned, `docs/roadmap.md` step 7).
+`Train::set_kinematic`; it has no viewer types, so the multiplayer server can run it too. The
+server now starts this controller for an unowned locomotive train when the
+dispatcher establishes a route for it; see `server-ai-traffic-uk.md`.
+
+
+## The server's dispatcher-driven AI
+
+A train already placed on the server's track, not assigned to a player and
+not being run by locomotive DLLs, becomes AI when the dispatcher successfully
+sets a route for it. The server rebuilds that held route as a
+`simulation::Dispatcher` path, then uses the same `TrafficDriver` and
+50 ms world step as the single-player simulation. If the train is handed to
+a player or the server takes it over for DLL driving, the AI controller is
+stopped.
+
+This does not yet spawn a timetable of new traffic trains from `.act` files
+or infer train/path pairs from arbitrary `.pat` and `.con` files. The server
+does not automatically delete these AI trains: they stop at the end of the
+dispatcher route and remain on the track.
 
 ## How a traffic train runs
 

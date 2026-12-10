@@ -104,6 +104,9 @@ public:
     void note(std::string line) { console_log_.push_back(std::move(line)); }
     // The game as the server last told the console (every second).
     [[nodiscard]] const std::optional<net::ConsoleState>& console_state() const noexcept { return console_state_; }
+    // Latest server-owned crossing snapshot (0x45DC), also available to the
+    // dispatcher console and late-joining players.
+    [[nodiscard]] const std::vector<net::CrossingWireState>& crossing_states() const noexcept { return crossing_states_; }
     // Each train's head and way, apart (openrts_console_heads, 2026-11-29);
     // none from a server before 0.53.
     // The routes by signals waiting for their junctions (openrts_console_waiting).
@@ -523,6 +526,7 @@ private:
     std::uint32_t weather_serial_ = 0;
     std::optional<std::string> placement_text_;
     std::optional<net::ConsoleState> console_state_;
+    std::vector<net::CrossingWireState> crossing_states_;
     std::map<std::uint32_t, net::ConsoleHead> console_heads_;
     std::vector<net::ConsoleWaitingRoute> console_waiting_;
     std::vector<net::ConsoleWaitingRoute> console_releasing_;

@@ -401,15 +401,6 @@ void CrossingView::draw_panel(bool* open) {
         ImGui::SameLine();
         if (ImGui::Button(tr("Disable ZG"))) crossings_sim_->set_zg_enabled(uid, false);
         ImGui::SameLine();
-        ImGui::BeginDisabled(info->occupied || !info->signal_controls_available);
-        if (ImGui::Button(tr("Signal: Open"))) crossings_sim_->set_protecting_signal_mode(uid, simulation::UnitMode::open);
-        ImGui::SameLine();
-        if (ImGui::Button(tr("Signal: Automatic block"))) crossings_sim_->set_protecting_signal_mode(uid, simulation::UnitMode::automatic);
-        ImGui::SameLine();
-        if (ImGui::Button(tr("Signal: Close / STOP"))) crossings_sim_->set_protecting_signal_mode(uid, simulation::UnitMode::manual);
-        ImGui::EndDisabled();
-        if (!info->signal_controls_available)
-            ImGui::TextDisabled("%s", tr("Signal modes require dispatcher control"));
         ImGui::BeginDisabled(info->closed || info->occupied || info->closing_pending);
         if (ImGui::Button(tr("Close crossing"))) crossings_sim_->manual_close(uid);
         ImGui::EndDisabled();
@@ -425,9 +416,9 @@ void CrossingView::draw_panel(bool* open) {
             ImGui::TextColored(ImVec4(1.0f, 0.25f, 0.20f, 1.0f), "%s", tr("Emergency mode"));
             if (ImGui::Button(tr("Reset emergency mode"))) crossings_sim_->reset_emergency_mode(uid);
         } else {
-            if (ImGui::Button(tr("Emergency opening"))) ImGui::OpenPopup(tr("Confirm emergency opening"));
+            if (ImGui::Button(tr("АВО"))) ImGui::OpenPopup(tr("Confirm emergency opening"));
             if (ImGui::BeginPopupModal(tr("Confirm emergency opening"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-                ImGui::TextWrapped("%s", tr("Emergency opening releases the road barriers even if a train is present. Detected protecting train signals will remain at STOP until emergency mode is reset."));
+                ImGui::TextWrapped("%s", tr("Emergency opening requests road release. If a train physically occupies the crossing, the barriers stay closed until it clears. Detected protecting train signals remain at STOP until emergency mode is reset."));
                 if (ImGui::Button(tr("Yes"))) {
                     crossings_sim_->emergency_open(uid);
                     ImGui::CloseCurrentPopup();
@@ -455,6 +446,23 @@ void CrossingView::draw_panel(bool* open) {
     ImGui::EndChild();
     ImGui::End();
 #endif
+}
+
+void CrossingView::apply_server_states(const std::span<const net::CrossingWireState> states) {
+    if (!crossings_sim_) return;
+    for (const auto& state : states) {
+        crossings_sim_->apply_server_state(state.uid, state.state, state.flags, state.barrier_position, state.close_remaining);
+        for (auto& [_, crossing] : crossings_) {
+            if (crossing.object.uid != state.uid) continue;
+            const bool was_active = crossing.warned || crossing.closed;
+            crossing.closed = state.state == 2;
+            crossing.warned = state.state == 1;
+            crossing.gates = std::clamp(state.barrier_position, 0.0f, 1.0f);
+            const bool active = crossing.warned || crossing.closed || crossing.gates > 0.001f;
+            if (active && !was_active) crossing.triggers.push_back(3);
+            else if (!active && was_active) crossing.triggers.push_back(4);
+        }
+    }
 }
 
 void CrossingView::stop_sound(audio::VoiceSink& sink) {

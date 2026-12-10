@@ -9,7 +9,7 @@ original `rts1.exe` and openRTS clients log in to it as they log in to
 
 Not yet:
 - the openRTS protocol (Legacy off) and its settings for everyone;
-- trains the server drives itself (TRAFFIC, step 7);
+- automatic creation of traffic trains from scenario schedules or a generated timetable; an unowned locomotive train with a dispatcher route can already be run by the server's AI (docs/server-ai-traffic-uk.md);
 - `rts_server_DSP.exe` consoles: they would get the player's login reply,
   not the `0x4501`.. they expect (not read yet).
 
@@ -310,7 +310,7 @@ openRTS itself is the console (the user's choice, 2026-11-09):
     junctions the new one does not run over the same way;
   - a route the train approaches cannot have a junction thrown under it
     by a new one at all: "cancel the route" first.
-  
+
   Without a train placed on the server's track, or far from its route, a
   cancel frees everything at once as before. The delay runs while the game
   runs (not paused), in real seconds. A removed train's junctions are free
@@ -1015,3 +1015,31 @@ voice ("Voice between players and dispatchers" off) nothing is recorded.
 - Not yet checked: `rts1.exe` on it. The login, the counts, the `0x4601`
   layout (13 bytes, in the menu too) and the snapshot follow the live
   capture byte for byte.
+
+
+## Server-controlled level crossings
+
+The server loads `LevelCr` objects from the route's `WORLD` tiles and owns a
+`simulation::CrossingSystem`. On each server tick it updates crossings from the
+server's placed trains, signal system and dispatcher authority. A viewer copy is
+not the authority for these state transitions.
+
+Console commands:
+
+- `crossings` — list crossing UIDs and their current state.
+- `crossing <uid>` or `crossing <uid> status` — show state, occupancy, approach,
+  signal-zone, ZG and protecting-signal interlock status.
+- `crossing <uid> auto|close|open` — return to automatic mode, request closure
+  (with the configured warning delay), or request a safety-checked opening.
+- `crossing <uid> avo` — emergency road release; the barriers remain down while
+  a train physically occupies the crossing, and protecting signals remain
+  interlocked until `reset`.
+- `crossing <uid> reset` — leave emergency mode.
+- `crossing <uid> zg-on|zg-off` — enable/disable the crossing's ZG signal
+  interlocking without disabling automatic road-barrier operation.
+- `crossing <uid> signals-stop` — hold the protecting train signals at STOP.
+
+These commands execute on the server. The legacy multiplayer protocol does not
+yet carry a dedicated crossing-state packet to remote clients; client-side visual
+synchronization and remote ARM controls must be added before claiming that every
+client sees the server's live barrier state.

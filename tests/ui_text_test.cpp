@@ -102,6 +102,10 @@ int main() {
     check(std::strcmp(tr("Language"), "Мова") == 0, "Ukrainian language selection translates the interface");
     check(std::strcmp(tr("Save"), "Зберегти") == 0, "Ukrainian common UI text");
     check(std::strcmp(tr("Emergency opening"), "Аварійне відкриття") == 0, "Ukrainian crossing emergency control");
+    check(std::strcmp(tr("АВО"), "АВО") == 0, "Ukrainian emergency opening abbreviation");
+    check(std::strcmp(tr("Emergency opening requests road release. If a train physically occupies the crossing, the barriers stay closed until it clears. Detected protecting train signals remain at STOP until emergency mode is reset."),
+                       "АВО запитує відкриття дороги. Якщо поїзд фізично перебуває на переїзді, шлагбауми залишаються закритими до його звільнення. Виявлені загороджувальні сигнали залишаються на СТОП до скидання аварійного режиму.") == 0,
+          "Ukrainian emergency opening safety explanation");
     check(std::strcmp(tr("White moon light"), "Місячно-білий вогонь") == 0, "Ukrainian crossing road signal indication");
     check(std::strcmp(tr("Untranslated test key"), "Untranslated test key") == 0, "untranslated Ukrainian keys fall back to English");
     set_ui_language(UiLanguage::russian);

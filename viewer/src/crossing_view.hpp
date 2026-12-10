@@ -8,6 +8,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <tuple>
 #include <unordered_map>
@@ -19,6 +20,7 @@
 #include <openrts/audio/sound_instance.hpp>
 #include <openrts/core/vfs.hpp>
 #include <openrts/formats/route_world.hpp>
+#include <openrts/net/play.hpp>
 #include <openrts/renderer/model_library.hpp>
 #include <openrts/renderer/model_renderer.hpp>
 #include <openrts/renderer/route_streamer.hpp>
@@ -43,6 +45,8 @@ public:
                 float gain = 1.0f, const simulation::SpeedLimits* limits = nullptr,
                 simulation::SignalSystem* signals = nullptr, const simulation::Dispatcher* dispatcher = nullptr);
     void stop_sound(audio::VoiceSink& sink);
+    // Overrides local prediction with the server-owned crossing snapshot.
+    void apply_server_states(std::span<const net::CrossingWireState> states);
     // The gates' and lights' frames of a crossing's shape (nullopt: not a crossing).
     [[nodiscard]] std::optional<std::vector<renderer::NodeAdjustment>> adjustments(const renderer::StreamedInstance& instance,
                                                                                     renderer::ModelLibrary& library);

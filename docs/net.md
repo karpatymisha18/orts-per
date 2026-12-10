@@ -817,6 +817,23 @@ A train's **head** and its **way** are two things.
   seconds left in them). An empty list: none waits; consoles before it
   leave the package.
 
+## Server-authoritative level crossings (openRTS's own, 2026-12-10)
+
+- **`openrts_crossings` (`0x45DC`)**, server → all playing OpenRTS players
+  and dispatcher consoles: a complete crossing-state snapshot, sent once per
+  server tick interval. u32 count, then per crossing u32 LevelCr UID, u8 state
+  (0 open, 1 warning/barrier movement, 2 fully closed), u8 flags (bit 0 physical
+  occupancy, bit 1 approach occupied, bit 2 protecting-signal zone occupied,
+  bit 3 ZG enabled, bit 4 protecting signals held at STOP, bit 5 emergency-open
+  mode, bit 6 manual mode), f32 barrier position (0 raised .. 1 lowered), f32
+  seconds remaining before closure. An empty snapshot clears the receiver's list.
+  The server is authoritative; clients use this packet for crossing visuals and
+  telemetry, not to decide when barriers close.
+- The ARM dispatcher sends `crossing <uid> ...` through the existing
+  `console_command` (`0x45F0`) and receives `console_reply` (`0x45F1`) plus the
+  same `openrts_crossings` snapshot. Crossing commands do not use signal-control
+  packet `0x4618`; that packet remains reserved for railway signal telemetry.
+
 ## Chat and voice (openRTS's own, 2026-12-06)
 
 The openRTS players and dispatchers write to each other and talk over

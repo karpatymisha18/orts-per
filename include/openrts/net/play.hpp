@@ -457,6 +457,18 @@ struct ConsoleSegment {
     std::uint16_t thrown{};
     std::uint32_t junctions{};
 };
+// Server-authoritative crossing telemetry (0x45DC). Sent as a complete
+// snapshot so a late-joining client immediately receives every crossing.
+struct CrossingWireState {
+    std::uint32_t uid{};
+    std::uint8_t state{}; // 0 open, 1 warning/moving, 2 fully closed
+    std::uint8_t flags{}; // bit 0 occupied, 1 approaching, 2 signal zone, 3 ZG, 4 signal STOP locked, 5 emergency open, 6 manual
+    float barrier_position{};
+    float close_remaining{};
+};
+[[nodiscard]] Bytes encode_crossings(const std::vector<CrossingWireState>& crossings);
+[[nodiscard]] std::optional<std::vector<CrossingWireState>> decode_crossings(ByteView body);
+
 struct ConsoleState {
     float time{}; // s of the day
     bool paused = false;

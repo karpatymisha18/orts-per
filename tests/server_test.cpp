@@ -1002,6 +1002,14 @@ void fast_positions() {
                   (*waiting_back)[0].spans[0].from == 30.5,
               "openrts_console_waiting both ways");
         check(net::decode_console_waiting(net::encode_console_waiting({})).value().empty(), "no route waits: an empty list (clears them)");
+        const std::vector<net::CrossingWireState> crossings{{.uid = 519, .state = 2, .flags = 0x1D, .barrier_position = 1.0f, .close_remaining = 0.0f},
+                                                            {.uid = 520, .state = 1, .flags = 0x02, .barrier_position = 0.4f, .close_remaining = 6.5f}};
+        const auto crossings_back = net::decode_crossings(net::encode_crossings(crossings));
+        check(crossings_back && crossings_back->size() == 2 && (*crossings_back)[0].uid == 519 && (*crossings_back)[0].state == 2 &&
+                  ((*crossings_back)[0].flags & 0x10) != 0 && (*crossings_back)[1].barrier_position == 0.4f &&
+                  (*crossings_back)[1].close_remaining == 6.5f,
+              "server crossing state packet both ways");
+        check(net::decode_crossings(net::encode_crossings({})).value().empty(), "empty crossing snapshot clears client state");
         const std::vector<net::ConsoleSegmentWait> segment_waits{{.segment = 5, .kind = 3, .why = u"стрелка 20 заперта диспетчером"},
                                                                  {.segment = 6, .kind = 1, .why = u"очередь после участка 5"}};
         const auto segment_waits_back = net::decode_console_segment_waits(net::encode_console_segment_waits(segment_waits));
