@@ -86,7 +86,16 @@ struct Layers {
 
 class TrackMap {
 public:
+    // Station positions are derived from the route's real platform items
+    // (TrackDatabase), not from a manually entered timetable.
+    struct Station {
+        std::string name;
+        double x{}, z{}; // route metres against origin()
+        std::uint32_t items{};
+    };
+
     TrackMap(const simulation::TrackNetwork& network, formats::RoutePosition origin);
+    [[nodiscard]] const std::vector<Station>& stations() const noexcept { return stations_; }
 
     Layers layers;
     // What this frame shows besides the route, given before draw().
@@ -155,13 +164,6 @@ private:
         std::string name;
         std::vector<double> x, z; // route metres along the track
         double length{};          // m between its two ends
-    };
-    // Station names (RTS 0x555624): every platform item counted under its
-    // station's name, the label at the middle of them.
-    struct Station {
-        std::string name;
-        double x{}, z{};
-        std::uint32_t items{};
     };
     void build_lines();
     void build_places();
