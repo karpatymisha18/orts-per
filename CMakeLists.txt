@@ -260,6 +260,10 @@ add_subdirectory(audio)
 add_subdirectory(compat)
 add_subdirectory(net)
 
+if(WIN32)
+    add_subdirectory(ARM-Dispatcher-OpenRTS)
+endif()
+
 add_subdirectory(server)
 
 if(OPENRTS_BUILD_VIEWER)
