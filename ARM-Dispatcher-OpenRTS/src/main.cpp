@@ -14,6 +14,8 @@
 #include <map>
 #include <utility>
 #include <sstream>
+#include <cwctype>
+#include <winreg.h>
 namespace fs=std::filesystem;
 static HFONT font; static std::wstring dataDir,routeDir,routeInfo=L"Маршрут не завантажено";
 struct Table{std::wstring key,title;std::vector<std::wstring> cols;std::vector<std::vector<std::wstring>> rows;};
@@ -34,7 +36,7 @@ static void init(){tables={
 {L"trainsheets",L"Натурні листи",{L"№ поїзда",L"Локомотив",L"Вагони",L"Маса, т",L"Довжина, м",L"Звідки",L"Куди",L"Примітка"},{}},
 {L"stations",L"Станції та колії",{L"Станція",L"Код",L"Колія",L"Призначення",L"Примітка"},{}},
 {L"events",L"Журнал диспетчера",{L"Час",L"Категорія",L"Подія",L"Поїзд",L"Примітка"},{}}};for(auto&t:tables)load(t);}
-static std::vector<int> nodeIds;static std::vector<std::pair<int,int>> nodeEdges;static std::vector<std::wstring> stationNames;static HWND graphWindow=nullptr;
+static std::vector<int> nodeIds;static std::vector<std::pair<int,int>> nodeEdges;static std::vector<std::wstring> stationNames;static HWND graphWindow=nullptr;static HWND routeCombo=nullptr;static std::vector<std::pair<std::wstring,std::wstring>> installedRoutes;
 static std::string readfile(const fs::path&p){std::ifstream f(p,std::ios::binary);std::string s((std::istreambuf_iterator<char>(f)),{});if(s.size()>1&&(unsigned char)s[0]==0xff&&(unsigned char)s[1]==0xfe){std::wstring w;for(size_t i=2;i+1<s.size();i+=2)w.push_back((wchar_t)((unsigned char)s[i]|((unsigned char)s[i+1]<<8)));return U(w);}if(s.size()>2&&(unsigned char)s[0]==0xef)s.erase(0,3);return s;}
 static void loadRoute(const std::wstring&dir){
  routeDir=dir;nodeIds.clear();nodeEdges.clear();stationNames.clear();std::error_code ec;
@@ -165,6 +167,50 @@ static LRESULT CALLBACK graphproc(HWND h,UINT m,WPARAM w,LPARAM l){
  }
  return DefWindowProcW(h,m,w,l);
 }
+static std::wstring registryString(HKEY root,const wchar_t* subkey,const wchar_t* value,DWORD view){
+ HKEY key=nullptr;std::wstring result;
+ if(RegOpenKeyExW(root,subkey,0,KEY_QUERY_VALUE|view,&key)!=ERROR_SUCCESS)return result;
+ DWORD type=0,bytes=0;
+ if(RegQueryValueExW(key,value,nullptr,&type,nullptr,&bytes)==ERROR_SUCCESS&&(type==REG_SZ||type==REG_EXPAND_SZ)&&bytes>=sizeof(wchar_t)){
+  std::vector<wchar_t> buffer(bytes/sizeof(wchar_t)+1,L'\\0');
+  if(RegQueryValueExW(key,value,nullptr,&type,(LPBYTE)buffer.data(),&bytes)==ERROR_SUCCESS){
+   result.assign(buffer.data());
+   if(type==REG_EXPAND_SZ){DWORD n=ExpandEnvironmentStringsW(result.c_str(),nullptr,0);if(n){std::vector<wchar_t> expanded(n);ExpandEnvironmentStringsW(result.c_str(),expanded.data(),n);result=expanded.data();}}
+  }
+ }
+ RegCloseKey(key);return result;
+}
+static fs::path findMstsRoot(){
+ const wchar_t* keys[]={L"SOFTWARE\\Microsoft\\Microsoft Games\\Train Simulator\\1.0",L"SOFTWARE\\WOW6432Node\\Microsoft\\Microsoft Games\\Train Simulator\\1.0"};
+ const wchar_t* values[]={L"Path",L"InstallPath",L"EXE Path"};
+ for(HKEY root:{HKEY_LOCAL_MACHINE,HKEY_CURRENT_USER})for(const auto*key:keys)for(DWORD view:{KEY_WOW64_32KEY,KEY_WOW64_64KEY})for(const auto*value:values){
+  auto raw=registryString(root,key,value,view);if(raw.empty())continue;
+  fs::path p(raw);std::error_code ec;
+  if(fs::is_regular_file(p,ec))p=p.parent_path();
+  if(fs::is_directory(p/L"ROUTES",ec))return p;
+  if(fs::is_directory(p/L"routes",ec))return p;
+ }
+ return {};
+}
+static void discoverInstalledRoutes(){
+ installedRoutes.clear();fs::path root=findMstsRoot();if(root.empty())return;
+ fs::path routes=root/L"ROUTES";std::error_code ec;
+ if(!fs::is_directory(routes,ec))routes=root/L"routes";
+ for(fs::directory_iterator it(routes,ec),end;!ec&&it!=end;it.increment(ec)){
+  if(!it->is_directory(ec))continue;bool hasTrk=false;
+  for(fs::directory_iterator fi(it->path(),ec),fe;!ec&&fi!=fe;fi.increment(ec)){
+   if(fi->is_regular_file(ec)){auto ext=fi->path().extension().wstring();std::transform(ext.begin(),ext.end(),ext.begin(),[](wchar_t c){return (wchar_t)towlower(c);});if(ext==L".trk"){hasTrk=true;break;}}
+  }
+  if(hasTrk)installedRoutes.push_back({it->path().filename().wstring(),it->path().wstring()});
+ }
+ std::sort(installedRoutes.begin(),installedRoutes.end(),[](const auto&a,const auto&b){return a.first<b.first;});
+}
+static void selectInstalledRoute(HWND h,int index){
+ if(index<0||index>=(int)installedRoutes.size())return;
+ loadRoute(installedRoutes[index].second);graphScrollPos=0;
+ if(graphWindow&&IsWindow(graphWindow))InvalidateRect(graphWindow,nullptr,TRUE);
+ SetWindowTextW(GetDlgItem(h,20),routeInfo.c_str());
+}
 static void chooseRoute(HWND h){BROWSEINFOW b{};b.hwndOwner=h;b.lpszTitle=L"Оберіть папку маршруту";b.ulFlags=BIF_RETURNONLYFSDIRS|BIF_NEWDIALOGSTYLE;auto pid=SHBrowseForFolderW(&b);if(!pid)return;wchar_t p[MAX_PATH]{};SHGetPathFromIDListW(pid,p);CoTaskMemFree(pid);loadRoute(p);graphScrollPos=0;if(graphWindow&&IsWindow(graphWindow))InvalidateRect(graphWindow,nullptr,TRUE);SetWindowTextW(GetDlgItem(h,20),routeInfo.c_str());}
-static LRESULT CALLBACK mainproc(HWND h,UINT m,WPARAM w,LPARAM l){if(m==WM_CREATE){font=(HFONT)GetStockObject(DEFAULT_GUI_FONT);const wchar_t*bs[]={L"Відкрити маршрут",L"Графік виконання",L"Журнал руху поїздів і локомотивів",L"ДУ-61",L"ДУ-46 СЦБ",L"ДУ-58",L"Журнал телефонограм",L"Натурні листи",L"Станції / колії",L"Журнал диспетчера"};for(int i=0;i<10;++i){int x=10+(i%5)*238,y=10+(i/5)*42;HWND c=CreateWindowW(L"BUTTON",bs[i],WS_CHILD|WS_VISIBLE, x,y,228,32,h,(HMENU)(INT_PTR)(i+1),GetModuleHandleW(0),0);SendMessageW(c,WM_SETFONT,(WPARAM)font,1);}CreateWindowW(L"STATIC",routeInfo.c_str(),WS_CHILD|WS_VISIBLE,10,102,1150,45,h,(HMENU)20,0,0);return 0;}if(m==WM_COMMAND){int i=LOWORD(w);if(i==1)chooseRoute(h);if(i==2){graphScrollPos=0;HWND g=CreateWindowW(L"ArmGraph",L"Графік виконаного руху поїздів і локомотивів — 00:00–24:00",WS_OVERLAPPEDWINDOW|WS_VSCROLL,100,100,1200,800,h,0,GetModuleHandleW(0),0);graphWindow=g;ShowWindow(g,SW_SHOW);}if(i>=3&&i<=10){const int tableIndex[]={0,4,1,2,3,5,6,7};openTable(tableIndex[i-3],h);}return 0;}if(m==WM_CLOSE){for(auto&t:tables)save(t);DestroyWindow(h);return 0;}if(m==WM_DESTROY){PostQuitMessage(0);return 0;}return DefWindowProcW(h,m,w,l);}
+static LRESULT CALLBACK mainproc(HWND h,UINT m,WPARAM w,LPARAM l){if(m==WM_CREATE){font=(HFONT)GetStockObject(DEFAULT_GUI_FONT);const wchar_t*bs[]={L"Відкрити маршрут",L"Графік виконання",L"Журнал руху поїздів і локомотивів",L"ДУ-61",L"ДУ-46 СЦБ",L"ДУ-58",L"Журнал телефонограм",L"Натурні листи",L"Станції / колії",L"Журнал диспетчера"};for(int i=0;i<10;++i){int x=10+(i%5)*238,y=10+(i/5)*42;HWND c=CreateWindowW(L"BUTTON",bs[i],WS_CHILD|WS_VISIBLE, x,y,228,32,h,(HMENU)(INT_PTR)(i+1),GetModuleHandleW(0),0);SendMessageW(c,WM_SETFONT,(WPARAM)font,1);}CreateWindowW(L"STATIC",L"Маршрут MSTS:",WS_CHILD|WS_VISIBLE,10,102,105,25,h,0,0,0);routeCombo=CreateWindowExW(WS_EX_CLIENTEDGE,L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|WS_VSCROLL|CBS_DROPDOWNLIST,120,98,430,260,h,(HMENU)21,GetModuleHandleW(0),0);SendMessageW(routeCombo,WM_SETFONT,(WPARAM)font,1);discoverInstalledRoutes();for(const auto&rt:installedRoutes)SendMessageW(routeCombo,CB_ADDSTRING,0,(LPARAM)rt.first.c_str());if(!installedRoutes.empty()){SendMessageW(routeCombo,CB_SETCURSEL,0,0);selectInstalledRoute(h,0);}else SetWindowTextW(GetDlgItem(h,20),L"MSTS у реєстрі не знайдено або папка ROUTES порожня. Можна відкрити маршрут вручну.");CreateWindowW(L"STATIC",routeInfo.c_str(),WS_CHILD|WS_VISIBLE,10,135,1150,45,h,(HMENU)20,0,0);return 0;}if(m==WM_COMMAND){int i=LOWORD(w);if(i==21&&HIWORD(w)==CBN_SELCHANGE){selectInstalledRoute(h,(int)SendMessageW(routeCombo,CB_GETCURSEL,0,0));return 0;}if(i==1)chooseRoute(h);if(i==2){graphScrollPos=0;HWND g=CreateWindowW(L"ArmGraph",L"Графік виконаного руху поїздів і локомотивів — 00:00–24:00",WS_OVERLAPPEDWINDOW|WS_VSCROLL,100,100,1200,800,h,0,GetModuleHandleW(0),0);graphWindow=g;ShowWindow(g,SW_SHOW);}if(i>=3&&i<=10){const int tableIndex[]={0,4,1,2,3,5,6,7};openTable(tableIndex[i-3],h);}return 0;}if(m==WM_CLOSE){for(auto&t:tables)save(t);DestroyWindow(h);return 0;}if(m==WM_DESTROY){PostQuitMessage(0);return 0;}return DefWindowProcW(h,m,w,l);}
 int WINAPI wWinMain(HINSTANCE in,HINSTANCE,PWSTR,int show){INITCOMMONCONTROLSEX ic{sizeof(ic),ICC_LISTVIEW_CLASSES};InitCommonControlsEx(&ic);wchar_t p[MAX_PATH]{};GetEnvironmentVariableW(L"LOCALAPPDATA",p,MAX_PATH);dataDir=std::wstring(p)+L"\\ARM-Dispatcher-Offline";init();WNDCLASSW c{};c.hInstance=in;c.hCursor=LoadCursor(0,IDC_ARROW);c.hbrBackground=(HBRUSH)(COLOR_WINDOW+1);c.lpfnWndProc=mainproc;c.lpszClassName=L"ArmMain";RegisterClassW(&c);c.lpfnWndProc=dataproc;c.lpszClassName=L"ArmData";RegisterClassW(&c);c.lpfnWndProc=graphproc;c.lpszClassName=L"ArmGraph";RegisterClassW(&c);HWND h=CreateWindowW(L"ArmMain",L"АРМ диспетчера — автономний режим (без OpenRTS)",WS_OVERLAPPEDWINDOW,100,100,1240,210,0,0,in,0);if(!h)return 1;ShowWindow(h,show);MSG m;while(GetMessageW(&m,0,0,0)>0){TranslateMessage(&m);DispatchMessageW(&m);}return (int)m.wParam;}
