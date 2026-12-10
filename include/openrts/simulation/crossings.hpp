@@ -53,7 +53,7 @@ struct CrossingInfo {
     bool barriers_fully_closed = false;
     bool signal_blocked = false; // protecting train signals are held at STOP until the crossing is opened
     bool signal_controls_available = false;
-    bool zg_enabled = true; // ZG interlocking: when off, crossings do not hold train signals at STOP
+    bool zg_enabled = false; // ZG interlocking is disabled by default
     std::vector<std::uint32_t> protecting_signal_items; // normal train-signal TDB items protecting this crossing
 };
 
