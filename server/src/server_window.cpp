@@ -514,6 +514,10 @@ public:
                 signals_tab();
                 ImGui::EndTabItem();
             }
+            if (ImGui::BeginTabItem("ПОНАБ")) {
+                ponab_tab();
+                ImGui::EndTabItem();
+            }
             if (ImGui::BeginTabItem(tr("Players"))) {
                 players_tab();
                 ImGui::EndTabItem();
@@ -2310,6 +2314,41 @@ private:
             report(ok, result, result);
         }
         ImGui::TextWrapped("%s", trf("Saved into %s (the installation is not touched).", utf8_path(s_.route().saved_database_path()).c_str()).c_str());
+    }
+
+    // Initial server-side PONAB operator panel. Detector logic and signal
+    // integration are deliberately separate follow-up work; never show
+    // fabricated sensor readings or alarms here.
+    void ponab_tab() {
+        ImGui::SeparatorText("ПОНАБ — контроль перегріву букс");
+        ImGui::TextDisabled("Серверна панель моніторингу ПОНАБ.");
+        ImGui::Spacing();
+
+        if (ImGui::BeginTable("ponab_status", 2,
+                              ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_RowBg |
+                                  ImGuiTableFlags_SizingStretchProp,
+                              ImVec2(0.0f, 0.0f))) {
+            ImGui::TableSetupColumn("Параметр", ImGuiTableColumnFlags_WidthFixed, 190.0f);
+            ImGui::TableSetupColumn("Стан", ImGuiTableColumnFlags_WidthStretch);
+            ImGui::TableHeadersRow();
+            const auto row = [](const char* name, const char* value) {
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted(name);
+                ImGui::TableNextColumn();
+                ImGui::TextDisabled("%s", value);
+            };
+            row("Система", "Очікує підключення");
+            row("Пости ПОНАБ", "Не налаштовані");
+            row("Інфрачервоні датчики", "Не підключені");
+            row("Перегріті букси", "Немає даних");
+            row("Світлофор-покажчик", "Поки не прив’язаний");
+            ImGui::EndTable();
+        }
+
+        ImGui::Spacing();
+        ImGui::SeparatorText("Журнал тривог");
+        ImGui::TextWrapped("Події та попередження ПОНАБ з’являтимуться тут після підключення датчиків.");
     }
 
     void players_tab() {
