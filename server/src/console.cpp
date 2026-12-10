@@ -235,7 +235,50 @@ constexpr const char* help_text_ru =
     "  udppos on|off                  экспериментально: это движение по UDP, где он проходит, иначе по TCP\n"
     "  chat <текст>                   строка в чате игроков openRTS и диспетчеров от имени сервера\n"
     "  voice on|off                   голосовая связь игроков openRTS и диспетчеров (по умолчанию включена)\n"
-    "  quit                          остановить сервер\n";
+    "  quit                          остановить сервер\\n";
+
+constexpr const char* help_text_uk =
+    "КОМАНДИ СЕРВЕРА:\\n"
+    "  status                         стан сервера: маршрут, час, гравці, поїзди\\n"
+    "  users                          список гравців і диспетчерів\\n"
+    "  trains                         список поїздів\\n"
+    "  paths [текст]                  список маршрутів поїздів (.pat)\\n"
+    "  consists [текст]               список доступних складів\\n"
+    "  pause | resume                 зупинити або продовжити симуляцію\\n"
+    "  time [HH:MM[:SS]]              показати або встановити час доби\\n"
+    "  weather [clear|snow|rain|storm|dynamic]  встановити погоду\\n"
+    "  season [spring|summer|autumn|winter]     встановити сезон\\n"
+    "  add \"<consist>\" <path> [number]  додати склад на початок маршруту\\n"
+    "  remove <train>                 видалити поїзд\\n"
+    "  assign <train> <nick>          видати поїзд гравцеві\\n"
+    "  unassign <train>               забрати поїзд у гравця\\n"
+    "  route <train> <signal> [...]   прокласти маршрут до світлофора\\n"
+    "  route <train> cancel           скасувати маршрут поїзда\\n"
+    "  routes <station> [текст]       список маршрутів станції\\n"
+    "  junction <node> [branch]       перевести стрілку (вузол TDB)\\n"
+    "  signals [текст]                список світлофорів\\n"
+    "  signal <item|name> [aspect]    перегляд або керування світлофором\\n"
+    "  crossings                      список переїздів, якими керує сервер\\n"
+    "  crossing <uid>                 показати стан переїзду\\n"
+    "  crossing <uid> auto            автоматичне керування\\n"
+    "  crossing <uid> manual          ручне керування\\n"
+    "  crossing <uid> close           закрити (попередження 10 секунд)\\n"
+    "  crossing <uid> open            відкрити, якщо це дозволяє безпека\\n"
+    "  crossing <uid> avo             аварійне відкриття дороги із захистом сигналів\\n"
+    "  crossing <uid> reset           скинути аварійний режим\\n"
+    "  crossing <uid> zg-on|zg-off    увімкнути або вимкнути ЗГ\\n"
+    "  crossing <uid> signals-stop    утримувати захисні сигнали на СТОП\\n"
+    "  helper <nick> <train|off>      призначити або зняти помічника машиніста\\n"
+    "  owner <train> <nick> [off]     додати або зняти співвласника поїзда\\n"
+    "  say <nick|*> <текст>           надіслати повідомлення гравцеві або всім\\n"
+    "  chat <текст>                   повідомлення в ігровий чат від сервера\\n"
+    "  power [текст]                  стан підстанцій та електросекцій\\n"
+    "  placement save <назва>         зберегти розстановку поїздів\\n"
+    "  placement load <назва> [add]   завантажити розстановку\\n"
+    "  kick <nick>                    відключити гравця\\n"
+    "  admit on|off                   дозволити або заборонити нові підключення\\n"
+    "  help                           показати цю довідку\\n"
+    "  quit                           зупинити сервер\\n";
 
 std::string time_text(const double seconds) {
     const auto s = static_cast<int>(seconds);
@@ -869,7 +912,7 @@ static std::string run_command_unchecked(GameServer& server, ServerRoute& route,
     const auto done = [&](const bool ok, const std::string& what) { return ok ? what : std::string(tr("error: ")) + error; };
     std::ostringstream out;
 
-    if (command == "help" || command == "?") return ui::ui_language() == ui::UiLanguage::russian ? help_text_ru : help_text;
+    if (command == "help" || command == "?") return ui::ui_language() == ui::UiLanguage::russian ? help_text_ru : ui::ui_language() == ui::UiLanguage::ukrainian ? help_text_uk : help_text;
     if (command == "quit" || command == "exit") {
         quit = true;
         return tr("stopping");
