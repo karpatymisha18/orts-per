@@ -378,7 +378,7 @@ void CrossingView::draw_panel(bool* open) {
         draw_desk_lamp("Flashing", !road_warning, road_warning,
                        road_warning ? "Warning flashing" : "Normal / not flashing");
         draw_desk_lamp("Battery", false, false, "Battery telemetry unavailable", true);
-        draw_desk_lamp("Signal ZG", info->zg_enabled, !info->zg_enabled,
+        draw_desk_lamp("Signal ZG", !info->zg_enabled, info->zg_enabled,
                        info->zg_enabled ? "ZG enabled" : "ZG disabled");
         ImGui::TextDisabled("%s", tr("Lamp failure detection is not connected to simulator telemetry"));
 
