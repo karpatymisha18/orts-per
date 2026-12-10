@@ -19,6 +19,16 @@ std::atomic<UiLanguage> current{UiLanguage::ukrainian};
 
 const std::unordered_map<std::string_view, const char*>& russian() {
     static std::unordered_map<std::string_view, const char*> table{
+        {"Station dispatcher", "Диспетчерская станций"},
+        {"%zu stations", "Станций: %zu"},
+        {"Station dispatcher###station_dispatcher", "Диспетчерская станций###station_dispatcher"},
+        {"Route data: platform items from the loaded Track Database", "Данные маршрута: платформенные объекты загруженной базы путей"},
+        {"No named platform items were found in this route.", "В этом маршруте не найдены платформы с названиями."},
+        {"%u platform items", "Платформенных объектов: %u"},
+        {"Trains in the current simulation", "Поезда в текущей симуляции"},
+        {"No trains are currently registered.", "В симуляции пока нет зарегистрированных поездов."},
+        {"Driven", "Под управлением"},
+        {"AI traffic", "Автоматический поезд"},
         {"Track control (Ctrl+Alt+F7)", "Трек-контроль (Ctrl+Alt+F7)"},
         {"Language", "Язык"},
         {"A train here may have several owners: a coupling or the dispatcher makes a player one; each sits in his own cab.",
