@@ -48,7 +48,7 @@ static std::vector<std::string> itemBlocks(const std::string&raw,const std::stri
  return out;
 }
 static std::wstring quotedField(const std::string&block,const char*field){
- std::regex re(std::string(field)+R"(\\s*\\(\\s*"([^"]*)")",std::regex::icase);std::smatch m;
+ std::regex re(std::string(field)+R"(\s*\(\s*"([^"]*)")",std::regex::icase);std::smatch m;
  return std::regex_search(block,m,re)?W(m[1].str()):L"";
 }
 static std::string readfile(const fs::path&p){std::ifstream f(p,std::ios::binary);std::string s((std::istreambuf_iterator<char>(f)),{});if(s.size()>1&&(unsigned char)s[0]==0xff&&(unsigned char)s[1]==0xfe){std::wstring w;for(size_t i=2;i+1<s.size();i+=2)w.push_back((wchar_t)((unsigned char)s[i]|((unsigned char)s[i+1]<<8)));return U(w);}if(s.size()>2&&(unsigned char)s[0]==0xef)s.erase(0,3);return s;}
@@ -57,9 +57,9 @@ static void loadRoute(const std::wstring&dir){
  for(auto&e:fs::recursive_directory_iterator(dir,ec)){
   if(ec)break;if(!e.is_regular_file())continue;auto ext=e.path().extension();
   if(ext==L".tdb"){
-   auto raw=readfile(e.path());std::regex startNode(R"(TrackNode\\s*\\(\\s*([0-9]+))",std::regex::icase);
+   auto raw=readfile(e.path());std::regex startNode(R"(TrackNode\s*\(\s*([0-9]+))",std::regex::icase);
    std::vector<std::pair<size_t,int>>starts;for(std::sregex_iterator i(raw.begin(),raw.end(),startNode),z;i!=z;++i)starts.push_back({(size_t)i->position(),std::stoi((*i)[1])});
-   std::regex pin(R"(TrPin\\s*\\(\\s*([0-9]+)\\s+([0-9]+)\\s*\\))",std::regex::icase);
+   std::regex pin(R"(TrPin\s*\(\s*([0-9]+)\s+([0-9]+)\s*\))",std::regex::icase);
    for(size_t n=0;n<starts.size();++n){size_t from=starts[n].first,to=n+1<starts.size()?starts[n+1].first:raw.size();std::string block=raw.substr(from,to-from);int id=starts[n].second;nodeIds.push_back(id);for(std::sregex_iterator p(block.begin(),block.end(),pin),z;p!=z;++p){int target=std::stoi((*p)[1]);if(target!=id)nodeEdges.push_back({id,target});}}
    // MSTS platform endpoints carry the station name and platform/track name.
    // Read both ends, then deduplicate pairs below.
@@ -69,7 +69,7 @@ static void loadRoute(const std::wstring&dir){
     if(!station.empty())stationNames.push_back(station);
    }
   }
-  if(ext==L".tit"||ext==L".rdb"||ext==L".trk"){auto raw=readfile(e.path());std::regex re(R"rx((?:StationName|PlatformName|SidingName|Name)\\s*\\(\\s*"([^"]+)")rx",std::regex::icase);for(std::sregex_iterator i(raw.begin(),raw.end(),re),z;i!=z;++i)stationNames.push_back(W((*i)[1]));}
+  if(ext==L".tit"||ext==L".rdb"||ext==L".trk"){auto raw=readfile(e.path());std::regex re(R"rx((?:StationName|PlatformName|SidingName|Name)\s*\(\s*"([^"]+)")rx",std::regex::icase);for(std::sregex_iterator i(raw.begin(),raw.end(),re),z;i!=z;++i)stationNames.push_back(W((*i)[1]));}
  }
  std::sort(nodeIds.begin(),nodeIds.end());nodeIds.erase(std::unique(nodeIds.begin(),nodeIds.end()),nodeIds.end());std::sort(nodeEdges.begin(),nodeEdges.end());nodeEdges.erase(std::unique(nodeEdges.begin(),nodeEdges.end()),nodeEdges.end());
  std::sort(stationNames.begin(),stationNames.end());stationNames.erase(std::unique(stationNames.begin(),stationNames.end()),stationNames.end());
