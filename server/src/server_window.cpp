@@ -2317,31 +2317,42 @@ private:
         ImGui::TextWrapped("%s", trf("Saved into %s (the installation is not touched).", utf8_path(s_.route().saved_database_path()).c_str()).c_str());
     }
 
-    // PONAB operator panel. Until route assets expose the apk_v_* objects
-    // and their positions, show only real server train telemetry here:
-    // never invent infrared temperatures or axlebox alarms.
+    // PONAB training simulation. All generated temperatures are explicitly
+    // marked as simulated and are never mixed with real detector telemetry.
     void ponab_tab() {
         auto& game = s_.game();
         const auto trains = game.trains();
+
+        static bool simulation_enabled = true;
+        static bool inject_hot_bearing = false;
+        static int hot_bearing = 0;
         ImGui::SeparatorText("ПОНАБ — контроль перегріву букс");
-        ImGui::TextDisabled("Віртуальний контроль рухомого складу. Температура букс поки не вимірюється.");
+        ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.12f, 1.0f),
+                           "ІМІТАЦІЯ — температури та тривоги згенеровані програмно");
+        ImGui::Checkbox("Увімкнути імітацію датчиків", &simulation_enabled);
+        ImGui::SameLine();
+        ImGui::Checkbox("Тест перегрітої букси", &inject_hot_bearing);
+        ImGui::BeginDisabled(!inject_hot_bearing);
+        ImGui::SliderInt("Номер букси для тесту (1–8)", &hot_bearing, 0, 7);
+        ImGui::EndDisabled();
+        ImGui::TextDisabled("Модель: 8 букс на вагон; попередження від 70 °C, аварійна тривога від 90 °C.");
         ImGui::Spacing();
 
-        const auto moving = static_cast<std::size_t>(std::count_if(trains.begin(), trains.end(), [](const auto& t) {
-            return t.placed && std::abs(t.speed) > 0.05f;
-        }));
-        const auto placed = static_cast<std::size_t>(std::count_if(trains.begin(), trains.end(), [](const auto& t) {
-            return t.placed;
-        }));
-        const auto cars = std::accumulate(trains.begin(), trains.end(), std::size_t{0}, [](const std::size_t n, const auto& t) {
-            return n + (t.placed ? t.cars : 0);
-        }));
+        const double sim_time = ImGui::GetTime();
+        std::size_t placed = 0, moving = 0, cars = 0, sensors = 0;
+        std::size_t warnings = 0, critical = 0;
+        for (const auto& train : trains) {
+            if (!train.placed) continue;
+            ++placed;
+            if (std::abs(train.speed) > 0.05f) ++moving;
+            cars += train.cars;
+            if (simulation_enabled) sensors += train.cars * 8;
+        }
 
         if (ImGui::BeginTable("ponab_status", 2,
                               ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_RowBg |
-                                  ImGuiTableFlags_SizingStretchProp,
-                              ImVec2(0.0f, 0.0f))) {
-            ImGui::TableSetupColumn("Параметр", ImGuiTableColumnFlags_WidthFixed, 210.0f);
+                                  ImGuiTableFlags_SizingStretchProp)) {
+            ImGui::TableSetupColumn("Параметр", ImGuiTableColumnFlags_WidthFixed, 220.0f);
             ImGui::TableSetupColumn("Стан", ImGuiTableColumnFlags_WidthStretch);
             ImGui::TableHeadersRow();
             const auto row = [](const char* name, const std::string& value) {
@@ -2351,52 +2362,91 @@ private:
                 ImGui::TableNextColumn();
                 ImGui::TextUnformatted(value.c_str());
             };
-            row("Система", "Панель активна; датчики ще не прив’язані");
+            row("Режим", simulation_enabled ? "ІМІТАЦІЯ УВІМКНЕНА" : "Імітацію вимкнено");
             row("Поїзди на колії", std::to_string(placed));
             row("Поїзди в русі", std::to_string(moving));
-            row("Вагони під спостереженням", std::to_string(cars));
-            row("Датчики apk_v_*", "Очікують пошуку в об’єктах маршруту");
-            row("Круглі індикатори", "Будуть включені до пошуку apk_v_*");
-            row("Температура букс", "Немає вимірювань");
-            row("Тривоги перегріву", "Немає підтверджених подій");
-            row("Світлофор-покажчик", "Не прив’язаний");
+            row("Вагони під контролем", std::to_string(cars));
+            row("Віртуальні буксові датчики", simulation_enabled ? std::to_string(sensors) : "Неактивні");
+            row("Поріг попередження", "70 °C");
+            row("Поріг аварії", "90 °C");
+            row("Світлофор-покажчик", "Тестова індикація; реальний вихід не підключений");
             ImGui::EndTable();
         }
 
         ImGui::Spacing();
-        ImGui::SeparatorText("Рухомий склад");
-        if (trains.empty()) {
-            ImGui::TextDisabled("На сервері ще немає поїздів.");
-        } else if (ImGui::BeginTable("ponab_trains", 5,
+        ImGui::SeparatorText("Контроль букс рухомого складу");
+        if (!simulation_enabled) {
+            ImGui::TextDisabled("Імітацію вимкнено. Реальні вимірювання датчиків ще не підключені.");
+        } else if (placed == 0) {
+            ImGui::TextDisabled("Немає розміщених поїздів. Після появи поїзда тут відобразяться його віртуальні букси.");
+        } else if (ImGui::BeginTable("ponab_axleboxes", 6,
                                      ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
                                          ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_ScrollY,
-                                     ImVec2(0.0f, 220.0f))) {
-            ImGui::TableSetupColumn("№ поїзда");
-            ImGui::TableSetupColumn("ID");
-            ImGui::TableSetupColumn("Вагони");
-            ImGui::TableSetupColumn("Швидкість");
+                                     ImVec2(0.0f, 270.0f))) {
+            ImGui::TableSetupColumn("Поїзд");
+            ImGui::TableSetupColumn("Вагон");
+            ImGui::TableSetupColumn("Букса");
+            ImGui::TableSetupColumn("Температура");
             ImGui::TableSetupColumn("Стан");
+            ImGui::TableSetupColumn("Джерело");
             ImGui::TableHeadersRow();
+
+            std::size_t displayed = 0;
             for (const auto& train : trains) {
                 if (!train.placed) continue;
-                ImGui::TableNextRow();
-                ImGui::TableNextColumn();
-                ImGui::Text("%u", train.number);
-                ImGui::TableNextColumn();
-                ImGui::Text("%u", train.id);
-                ImGui::TableNextColumn();
-                ImGui::Text("%zu", train.cars);
-                ImGui::TableNextColumn();
-                ImGui::Text("%.1f км/год", std::abs(train.speed) * 3.6f);
-                ImGui::TableNextColumn();
-                ImGui::TextUnformatted(std::abs(train.speed) > 0.05f ? "Рухається" : "Стоїть");
+                const double speed_kmh = std::abs(static_cast<double>(train.speed)) * 3.6;
+                for (std::size_t car = 0; car < train.cars && displayed < 240; ++car) {
+                    for (int bearing = 0; bearing < 8 && displayed < 240; ++bearing) {
+                        const double variation = 2.5 * std::sin(sim_time * 0.8 + train.id * 0.13 + car * 0.7 + bearing * 0.41);
+                        double temperature = 34.0 + std::min(speed_kmh, 140.0) * 0.075 + variation;
+                        if (inject_hot_bearing && bearing == hot_bearing && car == 0)
+                            temperature = 94.0 + 3.0 * std::sin(sim_time * 1.4 + train.id * 0.17);
+                        const bool is_critical = temperature >= 90.0;
+                        const bool is_warning = temperature >= 70.0;
+                        if (is_critical) ++critical;
+                        else if (is_warning) ++warnings;
+
+                        ImGui::TableNextRow();
+                        ImGui::TableNextColumn();
+                        ImGui::Text("%u", train.number);
+                        ImGui::TableNextColumn();
+                        ImGui::Text("%zu", car + 1);
+                        ImGui::TableNextColumn();
+                        ImGui::Text("%d", bearing + 1);
+                        ImGui::TableNextColumn();
+                        ImGui::Text("%.1f °C", temperature);
+                        ImGui::TableNextColumn();
+                        if (is_critical) {
+                            ImGui::TextColored(ImVec4(1.0f, 0.20f, 0.16f, 1.0f), "АВАРІЯ");
+                        } else if (is_warning) {
+                            ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.12f, 1.0f), "УВАГА");
+                        } else {
+                            ImGui::TextColored(ImVec4(0.25f, 0.85f, 0.35f, 1.0f), "НОРМА");
+                        }
+                        ImGui::TableNextColumn();
+                        ImGui::TextUnformatted("СИМУЛЯЦІЯ");
+                        ++displayed;
+                    }
+                }
             }
             ImGui::EndTable();
+            if (displayed >= 240)
+                ImGui::TextDisabled("Показано перші 240 букс; решта враховуються у загальній кількості датчиків.");
         }
 
         ImGui::Spacing();
-        ImGui::SeparatorText("Журнал тривог");
-        ImGui::TextWrapped("Журнал заповнюватиметься лише після виявлення датчиків apk_v_* та реалізації моделі вимірювання. Статичні й круглі індикатори не відкидаються.");
+        ImGui::SeparatorText("Журнал імітованих тривог");
+        if (!simulation_enabled) {
+            ImGui::TextDisabled("Журнал призупинено.");
+        } else if (critical == 0 && warnings == 0) {
+            ImGui::TextColored(ImVec4(0.25f, 0.85f, 0.35f, 1.0f), "Немає активних імітованих тривог.");
+        } else {
+            if (critical)
+                ImGui::TextColored(ImVec4(1.0f, 0.20f, 0.16f, 1.0f), "АВАРІЯ: %zu букс із температурою 90 °C або вище.", critical);
+            if (warnings)
+                ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.12f, 1.0f), "УВАГА: %zu букс із температурою 70–89,9 °C.", warnings);
+        }
+        ImGui::TextWrapped("Тест перегрітої букси створює контрольовану аварійну подію на першому вагоні кожного поїзда. Це лише перевірка інтерфейсу: реальні apk_v_* датчики, вимірювання та керування світлофором-покажчиком не задіяні.");
     }
 
     void players_tab() {
