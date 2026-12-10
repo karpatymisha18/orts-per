@@ -36,29 +36,54 @@ static void init(){tables={
 {L"trainsheets",L"Натурні листи",{L"№ поїзда",L"Локомотив",L"Вагони",L"Маса, т",L"Довжина, м",L"Звідки",L"Куди",L"Примітка"},{}},
 {L"stations",L"Станції та колії",{L"Станція",L"Код",L"Колія",L"Призначення",L"Примітка"},{}},
 {L"events",L"Журнал диспетчера",{L"Час",L"Категорія",L"Подія",L"Поїзд",L"Примітка"},{}}};for(auto&t:tables)load(t);}
-static std::vector<int> nodeIds;static std::vector<std::pair<int,int>> nodeEdges;static std::vector<std::wstring> stationNames;static HWND graphWindow=nullptr;static HWND routeCombo=nullptr;static std::vector<std::pair<std::wstring,std::wstring>> installedRoutes;
+static std::vector<int> nodeIds;static std::vector<std::pair<int,int>> nodeEdges;static std::vector<std::wstring> stationNames;static std::vector<std::pair<std::wstring,std::wstring>> routeStationTracks;static HWND graphWindow=nullptr;static HWND routeCombo=nullptr;static std::vector<std::pair<std::wstring,std::wstring>> installedRoutes;
+static std::vector<std::string> itemBlocks(const std::string&raw,const std::string&token){
+ std::vector<std::string> out;size_t pos=0;
+ while((pos=raw.find(token,pos))!=std::string::npos){
+  size_t open=raw.find('(',pos+token.size());if(open==std::string::npos)break;
+  int depth=0;bool quoted=false;size_t end=open;
+  for(;end<raw.size();++end){char c=raw[end];if(c=='"'&&(end==0||raw[end-1]!='\\'))quoted=!quoted;if(quoted)continue;if(c=='(')++depth;else if(c==')'&&--depth==0){out.push_back(raw.substr(open+1,end-open-1));break;}}
+  pos=end<raw.size()?end+1:raw.size();
+ }
+ return out;
+}
+static std::wstring quotedField(const std::string&block,const char*field){
+ std::regex re(std::string(field)+R"(\\s*\\(\\s*"([^"]*)")",std::regex::icase);std::smatch m;
+ return std::regex_search(block,m,re)?W(m[1].str()):L"";
+}
 static std::string readfile(const fs::path&p){std::ifstream f(p,std::ios::binary);std::string s((std::istreambuf_iterator<char>(f)),{});if(s.size()>1&&(unsigned char)s[0]==0xff&&(unsigned char)s[1]==0xfe){std::wstring w;for(size_t i=2;i+1<s.size();i+=2)w.push_back((wchar_t)((unsigned char)s[i]|((unsigned char)s[i+1]<<8)));return U(w);}if(s.size()>2&&(unsigned char)s[0]==0xef)s.erase(0,3);return s;}
 static void loadRoute(const std::wstring&dir){
- routeDir=dir;nodeIds.clear();nodeEdges.clear();stationNames.clear();std::error_code ec;
+ routeDir=dir;nodeIds.clear();nodeEdges.clear();stationNames.clear();routeStationTracks.clear();std::error_code ec;
  for(auto&e:fs::recursive_directory_iterator(dir,ec)){
   if(ec)break;if(!e.is_regular_file())continue;auto ext=e.path().extension();
   if(ext==L".tdb"){
-   auto raw=readfile(e.path());std::regex start(R"(TrackNode\s*\(\s*([0-9]+))",std::regex::icase);
-   std::vector<std::pair<size_t,int>> starts;for(std::sregex_iterator i(raw.begin(),raw.end(),start),z;i!=z;++i)starts.push_back({(size_t)i->position(),std::stoi((*i)[1])});
-   std::regex pin(R"(TrPin\s*\(\s*([0-9]+)\s+([0-9]+)\s*\))",std::regex::icase);
-   for(size_t n=0;n<starts.size();++n){size_t from=starts[n].first;size_t to=n+1<starts.size()?starts[n+1].first:raw.size();std::string block=raw.substr(from,to-from);int id=starts[n].second;nodeIds.push_back(id);
-    for(std::sregex_iterator p(block.begin(),block.end(),pin),z;p!=z;++p){int target=std::stoi((*p)[1]);if(target!=id)nodeEdges.push_back({id,target});}
+   auto raw=readfile(e.path());std::regex startNode(R"(TrackNode\\s*\\(\\s*([0-9]+))",std::regex::icase);
+   std::vector<std::pair<size_t,int>>starts;for(std::sregex_iterator i(raw.begin(),raw.end(),startNode),z;i!=z;++i)starts.push_back({(size_t)i->position(),std::stoi((*i)[1])});
+   std::regex pin(R"(TrPin\\s*\\(\\s*([0-9]+)\\s+([0-9]+)\\s*\\))",std::regex::icase);
+   for(size_t n=0;n<starts.size();++n){size_t from=starts[n].first,to=n+1<starts.size()?starts[n+1].first:raw.size();std::string block=raw.substr(from,to-from);int id=starts[n].second;nodeIds.push_back(id);for(std::sregex_iterator p(block.begin(),block.end(),pin),z;p!=z;++p){int target=std::stoi((*p)[1]);if(target!=id)nodeEdges.push_back({id,target});}}
+   // MSTS platform endpoints carry the station name and platform/track name.
+   // Read both ends, then deduplicate pairs below.
+   for(const auto&block:itemBlocks(raw,"PlatformItem")){
+    auto station=quotedField(block,"Station"),platform=quotedField(block,"PlatformName");
+    if(!station.empty()&&!platform.empty())routeStationTracks.push_back({station,platform});
+    if(!station.empty())stationNames.push_back(station);
    }
   }
-  if(ext==L".tit"||ext==L".rdb"||ext==L".trk"){auto raw=readfile(e.path());std::regex re(R"rx((?:StationName|PlatformName|SidingName|Name)\s*\(\s*"([^"]+)")rx",std::regex::icase);for(std::sregex_iterator i(raw.begin(),raw.end(),re),z;i!=z;++i)stationNames.push_back(W((*i)[1]));}
+  if(ext==L".tit"||ext==L".rdb"||ext==L".trk"){auto raw=readfile(e.path());std::regex re(R"rx((?:StationName|PlatformName|SidingName|Name)\\s*\\(\\s*"([^"]+)")rx",std::regex::icase);for(std::sregex_iterator i(raw.begin(),raw.end(),re),z;i!=z;++i)stationNames.push_back(W((*i)[1]));}
  }
- std::sort(nodeIds.begin(),nodeIds.end());nodeIds.erase(std::unique(nodeIds.begin(),nodeIds.end()),nodeIds.end());
- std::sort(nodeEdges.begin(),nodeEdges.end());nodeEdges.erase(std::unique(nodeEdges.begin(),nodeEdges.end()),nodeEdges.end());
+ std::sort(nodeIds.begin(),nodeIds.end());nodeIds.erase(std::unique(nodeIds.begin(),nodeIds.end()),nodeIds.end());std::sort(nodeEdges.begin(),nodeEdges.end());nodeEdges.erase(std::unique(nodeEdges.begin(),nodeEdges.end()),nodeEdges.end());
  std::sort(stationNames.begin(),stationNames.end());stationNames.erase(std::unique(stationNames.begin(),stationNames.end()),stationNames.end());
+ std::sort(routeStationTracks.begin(),routeStationTracks.end());routeStationTracks.erase(std::unique(routeStationTracks.begin(),routeStationTracks.end()),routeStationTracks.end());
  auto st=std::find_if(tables.begin(),tables.end(),[](auto&t){return t.key==L"stations";});
- if(st!=tables.end()){st->rows.erase(std::remove_if(st->rows.begin(),st->rows.end(),[](const auto&r){return r.size()>3&&r[3]==L"Імпортовано з файлів маршруту";}),st->rows.end());for(auto&name:stationNames){bool exists=std::any_of(st->rows.begin(),st->rows.end(),[&](auto&r){return !r.empty()&&r[0]==name;});if(!exists)st->rows.push_back({name,L"",L"",L"Імпортовано з файлів маршруту",L""});}save(*st);}
- routeInfo=L"Маршрут: "+fs::path(dir).filename().wstring()+L" | вузлів TDB: "+std::to_wstring(nodeIds.size())+L" | з'єднань: "+std::to_wstring(nodeEdges.size())+L" | назв: "+std::to_wstring(stationNames.size());
-}struct D{Table*t;HWND list;};
+ if(st!=tables.end()){
+  st->rows.erase(std::remove_if(st->rows.begin(),st->rows.end(),[](const auto&r){return r.size()>3&&r[3]==L"Імпортовано з файлів маршруту";}),st->rows.end());
+  for(const auto&name:stationNames){bool exists=std::any_of(st->rows.begin(),st->rows.end(),[&](const auto&r){return !r.empty()&&r[0]==name;});if(!exists)st->rows.push_back({name,L"",L"",L"Імпортовано з файлів маршруту",L""});}
+  for(const auto&entry:routeStationTracks){bool exists=std::any_of(st->rows.begin(),st->rows.end(),[&](const auto&r){return r.size()>2&&r[0]==entry.first&&r[2]==entry.second;});if(!exists)st->rows.push_back({entry.first,L"",entry.second,L"Імпортовано з TDB (платформа)",L""});}
+  save(*st);
+ }
+ routeInfo=L"Маршрут: "+fs::path(dir).filename().wstring()+L" | вузлів TDB: "+std::to_wstring(nodeIds.size())+L" | з'єднань: "+std::to_wstring(nodeEdges.size())+L" | станцій: "+std::to_wstring(stationNames.size())+L" | платформ/колій: "+std::to_wstring(routeStationTracks.size());
+}
+struct D{Table*t;HWND list;};
 static std::vector<HWND> editControls; static std::vector<std::wstring> editValues; static bool editAccepted=false;
 static HWND editStationControl=nullptr,editTrackControl=nullptr;
 static void fillTrackCombo(HWND combo,const std::wstring&station){
