@@ -81,7 +81,7 @@ static LRESULT CALLBACK graphproc(HWND h,UINT m,WPARAM w,LPARAM l){
   auto stIt=std::find_if(tables.begin(),tables.end(),[](auto&t){return t.key==L"stations";});
   if(ttIt==tables.end()||stIt==tables.end()){EndPaint(h,&p);return 0;}
   auto&tt=*ttIt;auto&st=*stIt;std::vector<std::wstring> stations;
-  for(auto&row:tt.rows)if(row.size()>1&&!row[1].empty()&&std::find(stations.begin(),stations.end(),row[1])==stations.end())stations.push_back(row[1]);
+  for(auto&row:tt.rows)if(row.size()>2&&!row[2].empty()&&std::find(stations.begin(),stations.end(),row[2])==stations.end())stations.push_back(row[2]);
   for(auto&row:st.rows)if(!row.empty()&&!row[0].empty()&&std::find(stations.begin(),stations.end(),row[0])==stations.end())stations.push_back(row[0]);
   if(stations.empty()){
    const wchar_t*msg=L"Немає станцій. Додайте станції та рядки руху у вікні «Графік руху».";
