@@ -35,14 +35,14 @@ static void loadRoute(const std::wstring&dir){
  for(auto&e:fs::recursive_directory_iterator(dir,ec)){
   if(ec)break;if(!e.is_regular_file())continue;auto ext=e.path().extension();
   if(ext==L".tdb"){
-   auto raw=readfile(e.path());std::regex start(R"(TrackNode\\s*\\(\\s*([0-9]+))",std::regex::icase);
+   auto raw=readfile(e.path());std::regex start(R"(TrackNode\s*\(\s*([0-9]+))",std::regex::icase);
    std::vector<std::pair<size_t,int>> starts;for(std::sregex_iterator i(raw.begin(),raw.end(),start),z;i!=z;++i)starts.push_back({(size_t)i->position(),std::stoi((*i)[1])});
-   std::regex pin(R"(TrPin\\s*\\(\\s*([0-9]+)\\s+([0-9]+)\\s*\\))",std::regex::icase);
+   std::regex pin(R"(TrPin\s*\(\s*([0-9]+)\s+([0-9]+)\s*\))",std::regex::icase);
    for(size_t n=0;n<starts.size();++n){size_t from=starts[n].first;size_t to=n+1<starts.size()?starts[n+1].first:raw.size();std::string block=raw.substr(from,to-from);int id=starts[n].second;nodeIds.push_back(id);
     for(std::sregex_iterator p(block.begin(),block.end(),pin),z;p!=z;++p){int target=std::stoi((*p)[1]);if(target!=id)nodeEdges.push_back({id,target});}
    }
   }
-  if(ext==L".tit"||ext==L".rdb"||ext==L".trk"){auto raw=readfile(e.path());std::regex re(R"((?:StationName|PlatformName|SidingName|Name)\\s*\\(\\s*"([^"]+)")",std::regex::icase);for(std::sregex_iterator i(raw.begin(),raw.end(),re),z;i!=z;++i)stationNames.push_back(W((*i)[1]));}
+  if(ext==L".tit"||ext==L".rdb"||ext==L".trk"){auto raw=readfile(e.path());std::regex re(R"((?:StationName|PlatformName|SidingName|Name)\s*\(\s*"([^"]+)")",std::regex::icase);for(std::sregex_iterator i(raw.begin(),raw.end(),re),z;i!=z;++i)stationNames.push_back(W((*i)[1]));}
  }
  std::sort(nodeIds.begin(),nodeIds.end());nodeIds.erase(std::unique(nodeIds.begin(),nodeIds.end()),nodeIds.end());
  std::sort(nodeEdges.begin(),nodeEdges.end());nodeEdges.erase(std::unique(nodeEdges.begin(),nodeEdges.end()),nodeEdges.end());
