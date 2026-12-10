@@ -457,6 +457,9 @@ void TrackControl::draw(TrainView& trains, simulation::SignalSystem* signals) {
         map_.centre(map_x(eye_.x), map_z(eye_.z));
     }
     focused_ = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+    if (ImGui::Button(tr("Station dispatcher"))) dispatcher_open_ = true;
+    ImGui::SameLine();
+    ImGui::TextDisabled(tr("%zu stations"), map_.stations().size());
     poll_routing();
     // Its text wraps at its shown edge; what cannot (a row of buttons, a
     // table) scrolls sideways (2026-12-06, the organizer: the console's text
@@ -475,10 +478,62 @@ void TrackControl::draw(TrainView& trains, simulation::SignalSystem* signals) {
     draw_map(trains, signals);
     ImGui::EndChild();
     ImGui::End();
+    draw_dispatcher_window(trains);
     draw_signal_window(signals);
 #else
     (void)trains;
     (void)signals;
+#endif
+}
+
+void TrackControl::draw_dispatcher_window(TrainView& trains) {
+#ifdef OPENRTS_HAS_IMGUI
+    if (!dispatcher_open_) return;
+    if (ImGui::Begin(tr("Station dispatcher###station_dispatcher"), &dispatcher_open_)) {
+        ImGui::TextDisabled(tr("Route data: platform items from the loaded Track Database"));
+        ImGui::Separator();
+        const float left_width = 270.0f;
+        if (ImGui::BeginChild("dispatcher_stations", ImVec2(left_width, 0.0f), ImGuiChildFlags_Borders)) {
+            ImGui::TextUnformatted(tr("Stations"));
+            ImGui::Separator();
+            const auto& stations = map_.stations();
+            if (stations.empty()) {
+                ImGui::TextWrapped("%s", tr("No named platform items were found in this route."));
+            }
+            for (std::size_t i = 0; i < stations.size(); ++i) {
+                const bool selected = selected_station_ == static_cast<int>(i);
+                if (ImGui::Selectable(stations[i].name.c_str(), selected)) {
+                    selected_station_ = static_cast<int>(i);
+                    map_.centre(stations[i].x, stations[i].z);
+                    open_ = true;
+                }
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("%u platform items"), stations[i].items);
+            }
+        }
+        ImGui::EndChild();
+        ImGui::SameLine();
+        if (ImGui::BeginChild("dispatcher_trains", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders)) {
+            ImGui::TextUnformatted(tr("Trains in the current simulation"));
+            ImGui::Separator();
+            const auto summaries = trains.summaries();
+            if (summaries.empty()) ImGui::TextDisabled("%s", tr("No trains are currently registered."));
+            for (const auto& summary : summaries) {
+                const auto* train = trains.train_by_id(summary.id);
+                if (!train || !train->placed()) continue;
+                const bool selected = selected_ == summary.id;
+                const char* role = summary.role == TrainView::Role::driven ? tr("Driven")
+                                 : summary.role == TrainView::Role::ai ? tr("AI traffic") : tr("Standing");
+                ImGui::PushID(static_cast<int>(summary.id & 0x7fffffff));
+                if (ImGui::Selectable(summary.name.c_str(), selected)) show_train(trains, summary.id);
+                ImGui::SameLine();
+                ImGui::TextDisabled("%s  %.1f km/h  %zu %s", role, std::abs(summary.speed) * 3.6,
+                                    summary.cars, tr("cars"));
+                ImGui::PopID();
+            }
+        }
+        ImGui::EndChild();
+    }
+    ImGui::End();
 #endif
 }
 
