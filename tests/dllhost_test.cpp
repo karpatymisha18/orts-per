@@ -99,6 +99,10 @@ int main(int argc, char** argv) {
         std::printf("host: %s\n", error.c_str());
         return 1;
     }
+    // CI runners can be heavily loaded while starting the 32-bit DLL host.
+    // Keep the production default (3 s), but give this end-to-end test more
+    // time before it declares the child process hung.
+    host->set_step_timeout(10000);
     const auto module = std::filesystem::path(argv[2]).u16string();
 
     // Two engines joined by control cables, then a wagon.
@@ -136,7 +140,9 @@ int main(int argc, char** argv) {
     step.dt = 0.05f;
     step.cars = enter.cars;
     step.cars[0].velocity = step.cars[1].velocity = 2.0f;
-    check(host->step(step, reply), "step");
+    const bool first_step_ok = host->step(step, reply);
+    if (!first_step_ok) std::printf("DLL host first step error: %s\n", host->error().c_str());
+    check(first_step_ok, "step");
     bool message = false, sound = false;
     for (const auto& m : reply.cars[0].messages)
         if (m.action == 14 && trainplugin::utf16_to_utf8(m.text) == "fake: init done") message = true;
