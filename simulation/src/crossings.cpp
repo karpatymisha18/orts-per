@@ -392,10 +392,19 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
                 if (linked == by_rail_item_.end()) continue;
                 for (const auto uid : linked->second) {
                     const auto crossing = crossings_.find(uid);
-                    if (crossing != crossings_.end() && item.distance <= crossing->second.info.approach_length &&
-                        ((is_dedicated_crossing_head(head) && open_mode) ||
-                         (permissive && crossing->second.route_reserved_now)))
-                        crossing->second.signal_demand_now = true;
+                    const bool signal_requests_crossing =
+                        (is_dedicated_crossing_head(head) && open_mode) ||
+                        (!is_dedicated_crossing_head(head) && permissive);
+                    if (crossing == crossings_.end() ||
+                        item.distance > crossing->second.info.approach_length ||
+                        !signal_requests_crossing) continue;
+                    // The signal facing the train is beyond the crossing. Its
+                    // permissive aspect is the command to close that crossing,
+                    // even when the dispatcher did not create a route object.
+                    crossing->second.signal_demand_now = true;
+                    auto& repeaters = crossing->second.repeater_objects;
+                    if (std::find(repeaters.begin(), repeaters.end(), head.object) == repeaters.end())
+                        repeaters.push_back(head.object);
                 }
             }
         }
@@ -612,11 +621,11 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
                     const auto crossing = crossings_.find(uid);
                     if (crossing != crossings_.end() && item.distance <= crossing->second.info.approach_length &&
                         (crossing->second.emergency_open ||
-                         (crossing->second.info.zg_enabled &&
-                          (crossing->second.manual_signal_block ||
-                           ((crossing->second.route_reserved_now || crossing->second.approach_now ||
-                             crossing->second.signal_demand_now || crossing->second.signal_interlock_pending) &&
-                            !crossing->second.info.barriers_fully_closed))))) {
+                         crossing->second.manual_signal_block ||
+                         ((crossing->second.route_reserved_now ||
+                           crossing->second.signal_demand_now ||
+                           crossing->second.signal_interlock_pending) &&
+                          !crossing->second.info.barriers_fully_closed))) {
                         protects_route_crossing = true;
                         protected_crossings.push_back(uid);
                     }
