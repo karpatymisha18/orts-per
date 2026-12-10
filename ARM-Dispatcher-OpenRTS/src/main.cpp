@@ -105,12 +105,14 @@ static bool editrow(HWND owner,Table&t,std::vector<std::wstring>&row){
  HWND h=CreateWindowExW(WS_EX_DLGMODALFRAME,L"ArmEdit",t.title.c_str(),WS_CAPTION|WS_SYSMENU|WS_POPUP,200,100,620,(int)t.cols.size()*48+90,owner,0,GetModuleHandleW(0),0);std::vector<HWND>ed;
  for(size_t i=0;i<t.cols.size();++i){int y=10+(int)i*44;CreateWindowW(L"STATIC",t.cols[i].c_str(),WS_CHILD|WS_VISIBLE,10,y+4,160,24,h,0,0,0);HWND e=nullptr;
   if(t.key==L"timetable"&&i==2){
-   e=CreateWindowExW(WS_EX_CLIENTEDGE,L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|WS_VSCROLL|CBS_DROPDOWN|CBS_AUTOHSCROLL,175,y,410,240,h,(HMENU)102,GetModuleHandleW(0),0);
+   e=CreateWindowExW(WS_EX_CLIENTEDGE,L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|WS_VSCROLL|CBS_DROPDOWN|CBS_AUTOHSCROLL,175,y,410,280,h,(HMENU)102,GetModuleHandleW(0),0);
+   SendMessageW(e,CB_SETMINVISIBLE,14,0); // Показувати до 14 рядків; решта доступна прокруткою.
    std::vector<std::wstring>names=stationNames;auto st=std::find_if(tables.begin(),tables.end(),[](const Table&x){return x.key==L"stations";});if(st!=tables.end())for(const auto&sr:st->rows)if(!sr.empty()&&!sr[0].empty())names.push_back(sr[0]);
    std::sort(names.begin(),names.end());names.erase(std::unique(names.begin(),names.end()),names.end());for(const auto&name:names)SendMessageW(e,CB_ADDSTRING,0,(LPARAM)name.c_str());
    SetWindowTextW(e,i<row.size()?row[i].c_str():L"");editStationControl=e;
   }else if(t.key==L"timetable"&&i==3){
-   e=CreateWindowExW(WS_EX_CLIENTEDGE,L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|WS_VSCROLL|CBS_DROPDOWN|CBS_AUTOHSCROLL,175,y,410,240,h,(HMENU)103,GetModuleHandleW(0),0);
+   e=CreateWindowExW(WS_EX_CLIENTEDGE,L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|WS_VSCROLL|CBS_DROPDOWN|CBS_AUTOHSCROLL,175,y,410,280,h,(HMENU)103,GetModuleHandleW(0),0);
+   SendMessageW(e,CB_SETMINVISIBLE,14,0); // Список колій також прокручується, якщо записів більше.
    editTrackControl=e;fillTrackCombo(e,row.size()>2?row[2]:L"");SetWindowTextW(e,i<row.size()?row[i].c_str():L"");
   }else e=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",i<row.size()?row[i].c_str():L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_AUTOHSCROLL,175,y,410,28,h,(HMENU)(INT_PTR)(100+i),GetModuleHandleW(0),0);
   SendMessageW(e,WM_SETFONT,(WPARAM)font,1);ed.push_back(e);
