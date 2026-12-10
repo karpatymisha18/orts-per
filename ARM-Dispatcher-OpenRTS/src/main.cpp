@@ -23,7 +23,7 @@ static std::string U(const std::wstring&s){if(s.empty())return{};int n=WideCharT
 static std::wstring get(HWND h){int n=GetWindowTextLengthW(h);std::wstring s(n+1,0);GetWindowTextW(h,s.data(),n+1);s.resize(n);return s;}
 static std::vector<std::wstring> split(const std::wstring&s){std::vector<std::wstring>v;std::wstring a;bool q=false;for(size_t i=0;i<s.size();++i){wchar_t c=s[i];if(c==L'"'){if(q&&i+1<s.size()&&s[i+1]==L'"'){a+=c;++i;}else q=!q;}else if(c==L','&&!q){v.push_back(a);a.clear();}else a+=c;}v.push_back(a);return v;}
 static std::wstring quote(const std::wstring&s){std::wstring r=L"\"";for(auto c:s){if(c==L'"')r+=L"\"\"";else r+=c;}return r+L"\"";}
-static void save(Table&t){fs::create_directories(dataDir);std::ofstream f(fs::path(dataDir)/(U(t.key)+".csv"),std::ios::binary);for(size_t i=0;i<t.cols.size();++i){if(i)f<<',';f<<quote(t.cols[i]);}f<<"\r\n";for(auto&r:t.rows){for(size_t i=0;i<t.cols.size();++i){if(i)f<<',';f<<quote(i<r.size()?r[i]:L"");}f<<"\r\n";}}
+static void save(Table&t){fs::create_directories(dataDir);std::ofstream f(fs::path(dataDir)/(U(t.key)+".csv"),std::ios::binary);for(size_t i=0;i<t.cols.size();++i){if(i)f<<',';f<<U(quote(t.cols[i]));}f<<"\r\n";for(auto&r:t.rows){for(size_t i=0;i<t.cols.size();++i){if(i)f<<',';f<<U(quote(i<r.size()?r[i]:L""));}f<<"\r\n";}}
 static void load(Table&t){std::ifstream f(fs::path(dataDir)/(U(t.key)+".csv"),std::ios::binary);std::string s;bool first=true;while(std::getline(f,s)){if(!s.empty()&&s.back()=='\r')s.pop_back();if(first){first=false;continue;}auto r=split(W(s));r.resize(t.cols.size());if(!r.empty())t.rows.push_back(std::move(r));}}
 static void init(){tables={
 {L"timetable",L"Графік руху",{L"№ поїзда",L"Станція",L"Колія",L"Прибуття",L"Відправлення",L"Примітка"},{}},
