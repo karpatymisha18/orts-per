@@ -226,6 +226,7 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
         crossing.info.signal_controls_available = signals && signals->dispatched();
         if (!signals) crossing.info.signal_blocked = false;
         crossing.approach_now = false;
+        crossing.moving_approach_now = false;
         crossing.signal_zone_now = false;
         crossing.route_reserved_now = false;
         crossing.occupied_now = false;
@@ -233,13 +234,15 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
     }
     if (max_approach_ <= 0.0) return;
 
-    const auto mark_approach = [&](const std::uint32_t item, const double distance) {
+    const auto mark_approach = [&](const std::uint32_t item, const double distance, const bool moving) {
         const auto found = by_rail_item_.find(item);
         if (found == by_rail_item_.end()) return;
         for (const auto uid : found->second) {
             const auto crossing = crossings_.find(uid);
-            if (crossing != crossings_.end() && distance <= crossing->second.info.approach_length)
+            if (crossing != crossings_.end() && distance <= crossing->second.info.approach_length) {
                 crossing->second.approach_now = true;
+                crossing->second.moving_approach_now = crossing->second.moving_approach_now || moving;
+            }
         }
     };
     const auto mark_occupied = [&](const std::uint32_t item) {
@@ -347,7 +350,8 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
         if (lead) {
             const bool forward = direction >= 0.0f ? lead->forward() : !lead->forward();
             const auto ahead = look_ahead(network_, lead->node(), lead->offset(), forward, max_approach_, is_crossing_item);
-            for (const auto& item : ahead.items) mark_approach(item.item, item.distance);
+            const bool moving_toward = std::abs(speed) > 0.05f;
+            for (const auto& item : ahead.items) mark_approach(item.item, item.distance, moving_toward);
 
             // A train is in a signal-controlled zone after passing the protecting
             // signal and before the next signal, on the currently selected route.
@@ -411,8 +415,8 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
         // Keep approach-only protection as a fallback for unsignalled crossings.
         const bool approach_without_signal = crossing.approach_now &&
                                              crossing.info.protecting_signal_items.empty();
-        const bool close_demand = crossing.route_reserved_now || approach_without_signal ||
-                                  crossing.signal_demand_now || crossing.signal_zone_now;
+        const bool close_demand = crossing.route_reserved_now || crossing.moving_approach_now ||
+                                  approach_without_signal || crossing.signal_demand_now || crossing.signal_zone_now;
         if (close_demand && !crossing.info.barriers_fully_closed)
             crossing.signal_interlock_pending = true;
         if (crossing.info.barriers_fully_closed ||
@@ -423,8 +427,8 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
         crossing.info.train_approaching = crossing.approach_now;
         crossing.info.train_in_signal_zone = crossing.signal_zone_now;
         crossing.info.route_reserved = crossing.route_reserved_now;
-        crossing.info.protected_by_train = occupied || approach_without_signal ||
-                                             crossing.signal_zone_now || crossing.route_reserved_now;
+        crossing.info.protected_by_train = occupied || crossing.moving_approach_now ||
+                                             approach_without_signal || crossing.signal_zone_now || crossing.route_reserved_now;
 
         // Emergency road release has priority over train occupancy and
         // automatic closure. Protecting train signals remain interlocked.
