@@ -69,14 +69,14 @@ static void loadRoute(const std::wstring&dir){
     if(!station.empty())stationNames.push_back(station);
    }
   }
-  if(ext==L".tit"||ext==L".rdb"||ext==L".trk"){auto raw=readfile(e.path());std::regex re(R"rx((?:StationName|PlatformName|SidingName|Name)\s*\(\s*"([^"]+)")rx",std::regex::icase);for(std::sregex_iterator i(raw.begin(),raw.end(),re),z;i!=z;++i)stationNames.push_back(W((*i)[1]));}
+  if(ext==L".tit"||ext==L".rdb"||ext==L".trk"){auto raw=readfile(e.path());std::regex re(R"rx(StationName\s*\(\s*"([^"]+)")rx",std::regex::icase);for(std::sregex_iterator i(raw.begin(),raw.end(),re),z;i!=z;++i)stationNames.push_back(W((*i)[1]));}
  }
  std::sort(nodeIds.begin(),nodeIds.end());nodeIds.erase(std::unique(nodeIds.begin(),nodeIds.end()),nodeIds.end());std::sort(nodeEdges.begin(),nodeEdges.end());nodeEdges.erase(std::unique(nodeEdges.begin(),nodeEdges.end()),nodeEdges.end());
  std::sort(stationNames.begin(),stationNames.end());stationNames.erase(std::unique(stationNames.begin(),stationNames.end()),stationNames.end());
  std::sort(routeStationTracks.begin(),routeStationTracks.end());routeStationTracks.erase(std::unique(routeStationTracks.begin(),routeStationTracks.end()),routeStationTracks.end());
  auto st=std::find_if(tables.begin(),tables.end(),[](auto&t){return t.key==L"stations";});
  if(st!=tables.end()){
-  st->rows.erase(std::remove_if(st->rows.begin(),st->rows.end(),[](const auto&r){return r.size()>3&&r[3]==L"Імпортовано з файлів маршруту";}),st->rows.end());
+  st->rows.erase(std::remove_if(st->rows.begin(),st->rows.end(),[](const auto&r){return r.size()>3&&(r[3]==L"Імпортовано з файлів маршруту"||r[3]==L"Імпортовано з TDB (платформа)");}),st->rows.end());
   for(const auto&name:stationNames){bool exists=std::any_of(st->rows.begin(),st->rows.end(),[&](const auto&r){return !r.empty()&&r[0]==name;});if(!exists)st->rows.push_back({name,L"",L"",L"Імпортовано з файлів маршруту",L""});}
   for(const auto&entry:routeStationTracks){bool exists=std::any_of(st->rows.begin(),st->rows.end(),[&](const auto&r){return r.size()>2&&r[0]==entry.first&&r[2]==entry.second;});if(!exists)st->rows.push_back({entry.first,L"",entry.second,L"Імпортовано з TDB (платформа)",L""});}
   save(*st);
