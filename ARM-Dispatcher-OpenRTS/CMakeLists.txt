@@ -1,0 +1,8 @@
+add_executable(ARM_Dispatcher WIN32 src/main.cpp)
+target_compile_features(ARM_Dispatcher PRIVATE cxx_std_20)
+target_compile_definitions(ARM_Dispatcher PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(ARM_Dispatcher PRIVATE comctl32 comdlg32 shell32 ole32)
+if(MSVC)
+  target_compile_options(ARM_Dispatcher PRIVATE /W4 /permissive- /utf-8)
+endif()
+set_target_properties(ARM_Dispatcher PROPERTIES OUTPUT_NAME "ARM_Dispatcher" RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/ARM-Dispatcher")
