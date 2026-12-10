@@ -392,12 +392,18 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
                 if (linked == by_rail_item_.end()) continue;
                 for (const auto uid : linked->second) {
                     const auto crossing = crossings_.find(uid);
-                    const bool signal_requests_crossing =
-                        (is_dedicated_crossing_head(head) && open_mode) ||
-                        (!is_dedicated_crossing_head(head) && permissive);
                     if (crossing == crossings_.end() ||
-                        item.distance > crossing->second.info.approach_length ||
-                        !signal_requests_crossing) continue;
+                        item.distance > crossing->second.info.approach_length) continue;
+                    // A permissive aspect by itself is not a crossing command:
+                    // signals may remain permissive while no train is approaching.
+                    // Require an actual train/route demand to prevent autonomous cycling.
+                    const auto& target = crossing->second;
+                    const bool train_or_route_demand = target.approach_now || target.signal_zone_now ||
+                                                        target.route_reserved_now || target.occupied_now;
+                    const bool signal_requests_crossing = train_or_route_demand &&
+                        ((is_dedicated_crossing_head(head) && open_mode) ||
+                         (!is_dedicated_crossing_head(head) && permissive));
+                    if (!signal_requests_crossing) continue;
                     // The signal facing the train is beyond the crossing. Its
                     // permissive aspect is the command to close that crossing,
                     // even when the dispatcher did not create a route object.
@@ -422,7 +428,9 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
         // somewhere in the broad approach radius is not enough to close the
         // crossing. Use its actual signal section or a reserved route instead.
         // Keep approach-only protection as a fallback for unsignalled crossings.
-        const bool approach_without_signal = crossing.approach_now &&
+        // On an unsignalled section, only a moving train requests closure.
+        // A train merely placed/stopped in the detection radius leaves it open.
+        const bool approach_without_signal = crossing.approach_now && crossing.moving_approach_now &&
                                              crossing.info.protecting_signal_items.empty();
         const bool close_demand = crossing.route_reserved_now || approach_without_signal ||
                                   crossing.signal_demand_now || crossing.signal_zone_now;
