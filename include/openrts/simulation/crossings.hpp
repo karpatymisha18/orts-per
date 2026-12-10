@@ -117,6 +117,7 @@ private:
         bool manual_closed = false;
         bool emergency_open = false;
         bool approach_now = false;
+        bool moving_approach_now = false;
         bool signal_zone_now = false;
         bool route_reserved_now = false;
         bool occupied_now = false;
