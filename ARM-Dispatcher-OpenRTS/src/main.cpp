@@ -50,6 +50,8 @@ static void loadRoute(const std::wstring&dir){
  std::sort(nodeIds.begin(),nodeIds.end());nodeIds.erase(std::unique(nodeIds.begin(),nodeIds.end()),nodeIds.end());
  std::sort(nodeEdges.begin(),nodeEdges.end());nodeEdges.erase(std::unique(nodeEdges.begin(),nodeEdges.end()),nodeEdges.end());
  std::sort(stationNames.begin(),stationNames.end());stationNames.erase(std::unique(stationNames.begin(),stationNames.end()),stationNames.end());
+ auto st=std::find_if(tables.begin(),tables.end(),[](auto&t){return t.key==L"stations";});
+ if(st!=tables.end()){for(auto&name:stationNames){bool exists=std::any_of(st->rows.begin(),st->rows.end(),[&](auto&r){return !r.empty()&&r[0]==name;});if(!exists)st->rows.push_back({name,L"",L"",L"Імпортовано з файлів маршруту",L""});}save(*st);}
  routeInfo=L"Маршрут: "+fs::path(dir).filename().wstring()+L" | вузлів TDB: "+std::to_wstring(nodeIds.size())+L" | з'єднань: "+std::to_wstring(nodeEdges.size())+L" | назв: "+std::to_wstring(stationNames.size());
 }struct D{Table*t;HWND list;};
 static std::vector<HWND> editControls; static std::vector<std::wstring> editValues; static bool editAccepted=false;
