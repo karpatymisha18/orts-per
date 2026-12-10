@@ -35,16 +35,19 @@ namespace {
     return true;
 }
 
-// The last key frame of matrix `m`'s tracks in the shape's first animation.
-[[nodiscard]] float last_frame(const assets::Model& rig, const std::int32_t m) {
-    float last = 0.0f;
-    if (rig.animations.empty()) return last;
+// Compute each matrix's last key frame in one pass. Crossing adjustments are
+// requested every rendered frame; rescanning every animation track separately
+// for every gate/light node multiplied this work by the number of animated nodes.
+[[nodiscard]] std::vector<float> last_frames(const assets::Model& rig) {
+    std::vector<float> result(rig.nodes.size(), 0.0f);
+    if (rig.animations.empty()) return result;
     for (const auto& node : rig.animations.front().nodes) {
-        if (node.matrix_index != m) continue;
+        if (node.matrix_index < 0 || static_cast<std::size_t>(node.matrix_index) >= result.size()) continue;
+        auto& last = result[static_cast<std::size_t>(node.matrix_index)];
         for (const auto& key : node.positions) last = (std::max)(last, static_cast<float>(key.frame));
         for (const auto& key : node.rotations) last = (std::max)(last, static_cast<float>(key.frame));
     }
-    return last;
+    return result;
 }
 
 // RTS's world file name of a tile: w-004493+014580.w.
@@ -530,13 +533,14 @@ std::optional<std::vector<renderer::NodeAdjustment>> CrossingView::adjustments(c
     const auto* rig = model ? model->rig() : nullptr;
     if (!rig) return std::nullopt;
     std::vector<renderer::NodeAdjustment> nodes;
+    const auto animation_last_frames = last_frames(*rig);
     for (std::size_t m = 0; m < rig->nodes.size(); ++m) {
         const auto& name = rig->nodes[m].name;
         // 0x420E7C: nodes named gate* are the gates, signal* the lights.
         const bool gate = starts_with_ignoring_case(name, "gate");
         const bool light = !gate && starts_with_ignoring_case(name, "signal");
         if (!gate && !light) continue;
-        const float last = last_frame(*rig, static_cast<std::int32_t>(m));
+        const float last = animation_last_frames[m];
         nodes.push_back({.matrix = static_cast<std::int32_t>(m), .frame = (gate ? found->second.gates : found->second.lights) * last});
     }
     // openRTS, as MSTS and Open Rails: a crossing's shape with neither gate*
@@ -548,7 +552,7 @@ std::optional<std::vector<renderer::NodeAdjustment>> CrossingView::adjustments(c
     if (nodes.empty() && !rig->animations.empty()) {
         for (const auto& node : rig->animations.front().nodes) {
             if (node.matrix_index < 0 || (node.positions.empty() && node.rotations.empty())) continue;
-            const float last = last_frame(*rig, node.matrix_index);
+            const float last = animation_last_frames[static_cast<std::size_t>(node.matrix_index)];
             nodes.push_back({.matrix = node.matrix_index, .frame = found->second.gates * last});
         }
     }
