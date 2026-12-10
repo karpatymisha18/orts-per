@@ -208,24 +208,6 @@ jobs:
           retention-days: 90
           if-no-files-found: warn
 
-      # ARM_DISPATCHER_ARTIFACT_STEP
-      - name: Build ARM Dispatcher
-        shell: pwsh
-        run: |
-          cmake --build build --config Release --target ARM_Dispatcher --parallel
-          $exe = Get-ChildItem -Path build -Filter ARM_Dispatcher.exe -Recurse -File | Select-Object -First 1
-          if (-not $exe) { throw "ARM_Dispatcher.exe was not produced by CMake" }
-          New-Item -ItemType Directory -Force -Path artifacts\ARM-Dispatcher | Out-Null
-          Copy-Item $exe.FullName artifacts\ARM-Dispatcher\ARM_Dispatcher.exe -Force
-          "ARM Dispatcher for OpenRTS" | Set-Content artifacts\ARM-Dispatcher\README.txt -Encoding UTF8
-          "Native Windows executable. Local records are stored under %LOCALAPPDATA%\ARM-Dispatcher-OpenRTS." | Add-Content artifacts\ARM-Dispatcher\README.txt -Encoding UTF8
-      - name: Upload ARM Dispatcher
-        uses: actions/upload-artifact@v4
-        with:
-          name: ARM-Dispatcher-Windows
-          path: artifacts/ARM-Dispatcher/*
-          if-no-files-found: error
-
   release:
     # The archive of the Windows job as a GitHub release, with the text from
     # .github/scripts/release-notes.sh (what is needed to run, then the
