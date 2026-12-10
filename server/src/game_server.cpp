@@ -4899,6 +4899,10 @@ std::size_t GameServer::crossing_count() const noexcept {
     return impl_->crossings ? impl_->crossings->size() : 0;
 }
 
+std::vector<std::uint32_t> GameServer::crossing_ids() const {
+    return impl_->crossings ? impl_->crossings->ids() : std::vector<std::uint32_t>{};
+}
+
 std::string GameServer::crossing_report(const std::uint32_t uid) const {
     if (!impl_->crossings) return tr("level crossings are not loaded");
     const auto* info = impl_->crossings->info(uid);
