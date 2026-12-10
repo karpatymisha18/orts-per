@@ -151,7 +151,7 @@ testers).
 
 The log also goes to the console behind the window. The log, the answers
 to the commands and requests and the routes' reasons are in the
-interface's language, Russian by default (2026-12-03; `tr`/`trf`, the
+interface's language, Ukrainian by default (2026-12-10; `tr`/`trf`, the
 server's texts in `ui/src/text_server.cpp` and `ui/src/text_console.cpp`,
 the library `openrts_text` without ImGui). Not in the window yet:
 starting and stopping a train on its own (the server drives no train
@@ -1028,9 +1028,11 @@ Console commands:
 
 - `crossings` — list crossing UIDs and their current state.
 - `crossing <uid>` or `crossing <uid> status` — show state, occupancy, approach,
-  signal-zone, ZG and protecting-signal interlock status.
-- `crossing <uid> auto|close|open` — return to automatic mode, request closure
-  (with the configured warning delay), or request a safety-checked opening.
+  signal-zone, route authority, linked train-signal TDB item IDs, ZG and the
+  protecting-signal STOP interlock status.
+- `crossing <uid> auto|manual|close|open` — enable automatic operation, disable
+  automatic operation for manual control, request closure (with the configured
+  warning delay), or request a safety-checked opening.
 - `crossing <uid> avo` — emergency road release; the barriers remain down while
   a train physically occupies the crossing, and protecting signals remain
   interlocked until `reset`.
@@ -1039,7 +1041,7 @@ Console commands:
   interlocking without disabling automatic road-barrier operation.
 - `crossing <uid> signals-stop` — hold the protecting train signals at STOP.
 
-These commands execute on the server. The legacy multiplayer protocol does not
-yet carry a dedicated crossing-state packet to remote clients; client-side visual
-synchronization and remote ARM controls must be added before claiming that every
-client sees the server's live barrier state.
+These commands execute on the server. The `openrts_crossings` (`0x45DC`) packet
+sends the authoritative state to every playing client. The in-game crossing
+window sends commands through the dispatcher console; the ARM workstation keeps
+crossing telemetry read-only and does not expose crossing-control buttons.

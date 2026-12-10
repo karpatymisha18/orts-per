@@ -2839,6 +2839,7 @@ void GameServer::tick(const double now) {
             if (info->signal_blocked) flags |= 1u << 4;
             if (info->emergency_open) flags |= 1u << 5;
             if (info->manual) flags |= 1u << 6;
+            if (info->route_reserved) flags |= 1u << 7;
             states.push_back({.uid = uid, .state = static_cast<std::uint8_t>(info->state), .flags = flags,
                               .barrier_position = static_cast<float>(info->barrier_position),
                               .close_remaining = static_cast<float>(info->close_remaining)});
@@ -4874,11 +4875,21 @@ std::string GameServer::crossing_report(const std::uint32_t uid) const {
     if (!info) return trf("no level crossing with UID %u", uid);
     const char* state = info->state == simulation::CrossingState::closed ? "closed" :
                         info->state == simulation::CrossingState::warned ? "warning / closing" : "open";
+    std::string linked_signals;
+    for (const auto item : info->protecting_signal_items) {
+        if (!linked_signals.empty()) linked_signals += ", ";
+        linked_signals += "#" + std::to_string(item);
+    }
+    if (linked_signals.empty()) linked_signals = "-";
     std::ostringstream out;
     out << trf("crossing UID %u: %s", uid, tr(state))
         << "; " << trf("occupied: %s", info->occupied ? tr("yes") : tr("no"))
         << "; " << trf("train approaching: %s", info->train_approaching ? tr("yes") : tr("no"))
         << "; " << trf("signal zone: %s", info->train_in_signal_zone ? tr("occupied") : tr("clear"))
+        << "; " << trf("route authority: %s", info->route_reserved ? tr("yes") : tr("no"))
+        << "; " << trf("linked train signals: %s", linked_signals.c_str())
+        << "; " << trf("manual mode: %s", info->manual ? tr("yes") : tr("no"))
+        << "; " << trf("emergency mode: %s", info->emergency_open ? tr("yes") : tr("no"))
         << "; " << trf("ZG: %s", info->zg_enabled ? tr("on") : tr("off"))
         << "; " << trf("protecting signals: %s", info->signal_blocked ? tr("STOP locked") : tr("not locked"));
     if (info->closing_pending) out << "; " << trf("closing in %.1f s", info->close_remaining);
@@ -4902,6 +4913,7 @@ bool GameServer::control_crossing(const std::uint32_t uid, const CrossingAction 
     switch (action) {
     case CrossingAction::status: result = crossing_report(uid); return true;
     case CrossingAction::automatic: ok = impl_->crossings->set_manual_mode(uid, false); break;
+    case CrossingAction::manual: ok = impl_->crossings->set_manual_mode(uid, true); break;
     case CrossingAction::close: ok = impl_->crossings->manual_close(uid); break;
     case CrossingAction::open: ok = impl_->crossings->manual_open(uid); break;
     case CrossingAction::emergency_open: ok = impl_->crossings->emergency_open(uid); break;
@@ -4914,6 +4926,9 @@ bool GameServer::control_crossing(const std::uint32_t uid, const CrossingAction 
         result = tr("command refused by crossing safety interlock (train, route or signal zone may be occupied)");
         return false;
     }
+    // Send the changed state on the next server tick instead of waiting for
+    // the regular one-second telemetry interval.
+    impl_->next_crossings = 0.0;
     result = crossing_report(uid);
     return true;
 }

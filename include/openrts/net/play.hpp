@@ -462,7 +462,7 @@ struct ConsoleSegment {
 struct CrossingWireState {
     std::uint32_t uid{};
     std::uint8_t state{}; // 0 open, 1 warning/moving, 2 fully closed
-    std::uint8_t flags{}; // bit 0 occupied, 1 approaching, 2 signal zone, 3 ZG, 4 signal STOP locked, 5 emergency open, 6 manual
+    std::uint8_t flags{}; // bit 0 occupied, 1 approaching, 2 signal zone, 3 ZG, 4 signal STOP locked, 5 emergency, 6 manual, 7 route reserved
     float barrier_position{};
     float close_remaining{};
 };

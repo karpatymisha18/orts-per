@@ -41,6 +41,7 @@ struct CrossingInfo {
     bool occupied = false;
     bool train_approaching = false;
     bool train_in_signal_zone = false;
+    bool route_reserved = false;
     bool protected_by_train = false;
     bool closing_pending = false;
     bool manual = false;
@@ -53,6 +54,7 @@ struct CrossingInfo {
     bool signal_blocked = false; // protecting train signals are held at STOP until the crossing is opened
     bool signal_controls_available = false;
     bool zg_enabled = true; // ZG interlocking: when off, crossings do not hold train signals at STOP
+    std::vector<std::uint32_t> protecting_signal_items; // normal train-signal TDB items protecting this crossing
 };
 
 class CrossingSystem {
@@ -62,6 +64,9 @@ public:
     void remove(std::uint32_t uid);
     void clear();
     void set_speed_limits(const SpeedLimits* limits);
+    // Rebuild spatial links from normal train signals to the next crossing ahead.
+    // Safe to call on clients that only render server-authoritative state.
+    void refresh_signal_links(SignalSystem* signals);
     void update(std::span<const Train* const> trains, double elapsed, SignalSystem* signals = nullptr,
                 const Dispatcher* dispatcher = nullptr);
 

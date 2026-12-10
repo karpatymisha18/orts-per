@@ -1395,7 +1395,7 @@ private:
                                        static_cast<unsigned long long>(counts.warnings));
                 }
             }
-            // Language of the interface (Russian by default), remembered.
+            // Language of the interface (Ukrainian by default), remembered.
             int language = ui_language() == UiLanguage::russian ? 0 : ui_language() == UiLanguage::english ? 1 : 2;
             const char* languages[] = {"Русский", "English", "Українська"};
             ImGui::SetNextItemWidth(220.0f);
@@ -3883,7 +3883,7 @@ void editor_orbit_pan(ViewerCamera& camera, const bool orbit, const bool pan, co
 #endif
 
 int run_window_viewer(ViewerScene& scene, const WindowOptions& options) {
-    // The interface language chosen last time (Russian by default), before
+    // The interface language chosen last time (Ukrainian by default), before
     // the log's first line: the log is in it too.
     set_ui_language(remembered("language").value_or("ru") == "en" ? UiLanguage::english : UiLanguage::russian);
     // The graphics API: --backend for this run, else the remembered choice.

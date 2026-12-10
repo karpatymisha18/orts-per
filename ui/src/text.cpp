@@ -15,7 +15,7 @@ namespace openrts::ui {
 namespace {
 
 // Read by every thread that writes the log.
-std::atomic<UiLanguage> current{UiLanguage::russian};
+std::atomic<UiLanguage> current{UiLanguage::ukrainian};
 
 const std::unordered_map<std::string_view, const char*>& russian() {
     static std::unordered_map<std::string_view, const char*> table{
@@ -3034,6 +3034,13 @@ const std::unordered_map<std::string_view, const char*>& russian() {
         {"Battery", "Батарея"},
         {"Battery telemetry unavailable", "Нет данных контроля батареи"},
         {"Signal Z2", "Светофор З2"},
+        {"Signal ZG", "Светофор ЗГ"},
+        {"ZG enabled", "ЗГ включена"},
+        {"ZG disabled", "ЗГ выключена"},
+        {"A dispatcher route is reserved through this crossing", "Диспетчерский маршрут проходит через этот переезд"},
+        {"Protecting train signals", "Связанные поездные светофоры"},
+        {"No protecting train signals linked", "Защитные поездные светофоры не связаны"},
+        {"Crossing controls require the dispatcher console on the server", "Для управления переездами нужна диспетчерская консоль сервера"},
         {"Protective signal enabled", "Заградительный сигнал включён"},
         {"Protective signal not enabled", "Заградительный сигнал не включён"},
         {"Lamp failure detection is not connected to simulator telemetry", "Контроль перегорания ламп пока не подключён к телеметрии симулятора"},
@@ -3234,6 +3241,13 @@ const std::unordered_map<std::string_view, const char*>& ukrainian() {
         {"Battery", "Батарея"},
         {"Battery telemetry unavailable", "Немає даних контролю батареї"},
         {"Signal Z2", "Світлофор З2"},
+        {"Signal ZG", "Світлофор ЗГ"},
+        {"ZG enabled", "ЗГ увімкнена"},
+        {"ZG disabled", "ЗГ вимкнена"},
+        {"A dispatcher route is reserved through this crossing", "Диспетчерський маршрут проходить через цей переїзд"},
+        {"Protecting train signals", "Прив’язані поїзні світлофори"},
+        {"No protecting train signals linked", "Захисні поїзні світлофори не прив’язані"},
+        {"Crossing controls require the dispatcher console on the server", "Для керування переїздами потрібна диспетчерська консоль сервера"},
         {"Protective signal enabled", "Загороджувальний сигнал увімкнений"},
         {"Protective signal not enabled", "Загороджувальний сигнал не увімкнений"},
         {"Lamp failure detection is not connected to simulator telemetry", "Контроль перегорання ламп поки не підключений до телеметрії симулятора"},
@@ -3293,6 +3307,7 @@ const std::unordered_map<std::string_view, const char*>& ukrainian() {
         {"Reset emergency mode", "Скинути аварійний режим"},
         {"Crossing %u: emergency opening", "Переїзд %u: аварійне відкриття"},
         {"Crossing %u: emergency mode reset", "Переїзд %u: аварійний режим скинуто"},
+        {"server level crossings loaded: %zu", "Сервер завантажив переїздів: %zu"},
         {"level crossings are not loaded", "Переїзди не завантажено"},
         {"no level crossing with UID %u", "Переїзду з UID %u не знайдено"},
         {"crossing UID %u: %s", "Переїзд UID %u: %s"},
@@ -3304,6 +3319,10 @@ const std::unordered_map<std::string_view, const char*>& ukrainian() {
         {"signal zone: %s", "зона сигналу: %s"},
         {"ZG: %s", "ЗГ: %s"},
         {"protecting signals: %s", "загороджувальні сигнали: %s"},
+        {"route authority: %s", "маршрутне призначення: %s"},
+        {"linked train signals: %s", "прив’язані поїзні світлофори: %s"},
+        {"manual mode: %s", "ручний режим: %s"},
+        {"emergency mode: %s", "аварійний режим: %s"},
         {"yes", "так"},
         {"no", "ні"},
         {"occupied", "зайнята"},

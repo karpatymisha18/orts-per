@@ -1240,8 +1240,8 @@ public:
         if (crossings_) {
             const auto trains = train_ ? train_->trains() : std::vector<const simulation::Train*>{};
             crossings_->update(clock.elapsed, streamer_->visible_instances(), trains, camera.eye(), audio_, outside_gain,
-                               train_ ? &train_->speed_limits() : nullptr, signals_ ? signals_->system() : nullptr, train_ ? &train_->dispatcher() : nullptr);
-            if (net_ && net_->openrts_server()) crossings_->apply_server_states(net_->crossing_states());
+                               train_ ? &train_->speed_limits() : nullptr, signals_ ? signals_->system() : nullptr,
+                               train_ ? &train_->dispatcher() : nullptr, net_.get());
         }
         if (roads_ && effects_.traffic) roads_->update(clock.elapsed, streamer_->visible_instances(), crossings_.get(), *library_);
         if (cargo_ && train_) cargo_->update(clock.elapsed, streamer_->visible_instances(), *library_, *train_, camera.eye(), audio_, outside_gain);

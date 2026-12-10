@@ -96,6 +96,7 @@ std::vector<std::string> keys_in(const std::filesystem::path& file) {
 
 int main() {
     using namespace openrts::viewer;
+    check(ui_language() == UiLanguage::ukrainian, "Ukrainian is the default interface language");
     set_ui_language(UiLanguage::russian);
     check(std::strcmp(tr("Teleport here"), "Телепортироваться сюда") == 0, "a key gives its Russian text (UTF-8)");
     set_ui_language(UiLanguage::ukrainian);
@@ -107,6 +108,11 @@ int main() {
                        "АВО запитує відкриття дороги. Якщо поїзд фізично перебуває на переїзді, шлагбауми залишаються закритими до його звільнення. Виявлені загороджувальні сигнали залишаються на СТОП до скидання аварійного режиму.") == 0,
           "Ukrainian emergency opening safety explanation");
     check(std::strcmp(tr("White moon light"), "Місячно-білий вогонь") == 0, "Ukrainian crossing road signal indication");
+    check(std::strcmp(tr("Signal ZG"), "Світлофор ЗГ") == 0, "Ukrainian ZG signal label");
+    check(std::strcmp(tr("Protecting train signals"), "Прив’язані поїзні світлофори") == 0, "Ukrainian crossing-to-train-signal link label");
+    check(std::strcmp(tr("Crossing controls require the dispatcher console on the server"), "Для керування переїздами потрібна диспетчерська консоль сервера") == 0,
+          "Ukrainian server-authoritative crossing controls explanation");
+    check(std::strcmp(tr("route authority: %s"), "маршрутне призначення: %s") == 0, "Ukrainian crossing route-authority report");
     check(std::strcmp(tr("Untranslated test key"), "Untranslated test key") == 0, "untranslated Ukrainian keys fall back to English");
     set_ui_language(UiLanguage::russian);
     check(std::strcmp(tr("Track control (Ctrl+Alt+F7)###track_control"), "Трек-контроль (Ctrl+Alt+F7)###track_control") == 0,

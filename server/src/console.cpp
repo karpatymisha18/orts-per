@@ -124,7 +124,7 @@ constexpr const char* help_text =
     "  signal save                    the defaults and the types shown as normal into the server's copy of\n"
     "                                 the route database (its data folder; the installation is not touched)\n"
     "  crossings                      list the level crossings controlled by the server\n"
-    "  crossing <uid> [status|auto|close|open|avo|reset|zg-on|zg-off|signals-stop]  control one crossing\n"
+    "  crossing <uid> [status|auto|manual|close|open|avo|reset|zg-on|zg-off|signals-stop]  control one crossing\n"
     "                                 auto: return to automatic; avo: emergency road opening with signal interlock\n"
     "                                 zg-on/off: enable/disable the ZG signal interlocking\n"
     "  helper <nick> <train|off>      make a player the helper (помощник машиниста) on a train's cab, or not\n"
@@ -223,7 +223,7 @@ constexpr const char* help_text_ru =
     "  signal save                    умолчания и типы, показываемые как нормальные, — в копию базы маршрута на сервере\n"
     "                                 (в его папке данных; установленная игра не меняется)\n"
     "  crossings                      список переездов, которыми управляет сервер\n"
-    "  crossing <uid> [status|auto|close|open|avo|reset|zg-on|zg-off|signals-stop]  управление переездом\n"
+    "  crossing <uid> [status|auto|manual|close|open|avo|reset|zg-on|zg-off|signals-stop]  управление переездом\n"
     "  helper <nick> <train|off>      сделать игрока помощником машиниста в кабине поезда или снять\n"
     "  owner <train> <nick> [off]     сделать игрока ещё одним владельцем поезда (за управлением вместе с машинистом)\n"
     "                                 или снять\n"
@@ -1635,7 +1635,7 @@ static std::string run_command_unchecked(GameServer& server, ServerRoute& route,
         return server.crossing_list();
     }
     if (command == "crossing") {
-        const std::string usage = "usage: crossing <uid> [status|auto|close|open|avo|reset|zg-on|zg-off|signals-stop]";
+        const std::string usage = "usage: crossing <uid> [status|auto|manual|close|open|avo|reset|zg-on|zg-off|signals-stop]";
         if (words.size() < 2) return usage;
         const auto uid = number_of(arg(1));
         if (!uid) return usage;
@@ -1643,6 +1643,7 @@ static std::string run_command_unchecked(GameServer& server, ServerRoute& route,
         if (words.size() >= 3) {
             const auto what = lower(arg(2));
             if (what == "auto" || what == "automatic") action = GameServer::CrossingAction::automatic;
+            else if (what == "manual") action = GameServer::CrossingAction::manual;
             else if (what == "close") action = GameServer::CrossingAction::close;
             else if (what == "open") action = GameServer::CrossingAction::open;
             else if (what == "avo" || what == "emergency") action = GameServer::CrossingAction::emergency_open;

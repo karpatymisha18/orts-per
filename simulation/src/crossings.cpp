@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <unordered_set>
 #include <utility>
 
 #include <glm/geometric.hpp>
@@ -23,14 +24,20 @@ namespace {
     return item.kind == formats::TrackItemKind::level_crossing;
 }
 
-// The supplied xUSSR and APK signal-script sets identify the dedicated
-// protecting heads by their script type. Keep ordinary main/distant signals
-// as section boundaries, but only these script families are candidates for
-// the crossing's protecting-signal interlock.
-[[nodiscard]] bool is_crossing_protecting_head(const SignalHead& head) {
+// A normal train signal is a candidate protector when the track path ahead
+// reaches a crossing before another signal. Dedicated RTS/APK barrier scripts
+// remain a fallback for non-NORMAL signal types.
+[[nodiscard]] bool is_dedicated_crossing_head(const SignalHead& head) {
     if (!head.script) return false;
     const auto& name = head.script->name;
     return name == "zagrad" || name.starts_with("apk_zagraditelnij");
+}
+
+[[nodiscard]] bool is_crossing_protecting_head(const SignalHead& head) {
+    // Every normal train signal facing a crossing is a candidate protector;
+    // the track path links it only to the next crossing before the next signal.
+    return (head.type && head.type->function == formats::SignalFunction::normal) ||
+           is_dedicated_crossing_head(head);
 }
 
 [[nodiscard]] std::optional<glm::dvec2> world_xz(const TrackPoint& point) {
@@ -166,6 +173,37 @@ void CrossingSystem::rebuild_max_approach() {
         max_approach_ = (std::max)(max_approach_, crossing.info.approach_length);
 }
 
+void CrossingSystem::refresh_signal_links(SignalSystem* signals) {
+    for (auto& [_, crossing] : crossings_) crossing.info.protecting_signal_items.clear();
+    if (!signals || max_approach_ <= 0.0) return;
+
+    for (const auto& head : signals->heads()) {
+        if (!head.placed || !is_crossing_protecting_head(head)) continue;
+        const auto path = look_ahead(
+            network_, head.node, head.offset, head.forward, max_approach_,
+            [](const formats::TrackItem& item) {
+                return item.kind == formats::TrackItemKind::level_crossing ||
+                       item.kind == formats::TrackItemKind::signal;
+            });
+        for (const auto& item : path.items) {
+            if (item.item == head.track_item) continue;
+            if (item.item < network_.database().items.size() &&
+                network_.database().items[item.item].kind == formats::TrackItemKind::signal) break;
+            const auto linked = by_rail_item_.find(item.item);
+            if (linked == by_rail_item_.end()) continue;
+            for (const auto uid : linked->second) {
+                const auto crossing = crossings_.find(uid);
+                if (crossing == crossings_.end() || item.distance > crossing->second.info.approach_length) continue;
+                auto& items = crossing->second.info.protecting_signal_items;
+                if (std::find(items.begin(), items.end(), head.track_item) == items.end())
+                    items.push_back(head.track_item);
+            }
+        }
+    }
+    for (auto& [_, crossing] : crossings_)
+        std::sort(crossing.info.protecting_signal_items.begin(), crossing.info.protecting_signal_items.end());
+}
+
 void CrossingSystem::update(const std::span<const Train* const> trains, const double elapsed, SignalSystem* signals, const Dispatcher* dispatcher) {
     if (signals != flash_system_) {
         if (flash_system_) {
@@ -183,8 +221,10 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
         saved_signal_overrides_.clear();
         flash_system_ = signals;
     }
+    refresh_signal_links(signals);
     for (auto& [_, crossing] : crossings_) {
         crossing.info.signal_controls_available = signals && signals->dispatched();
+        if (!signals) crossing.info.signal_blocked = false;
         crossing.approach_now = false;
         crossing.signal_zone_now = false;
         crossing.route_reserved_now = false;
@@ -239,7 +279,7 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
             if (found == by_rail_item_.end()) continue;
             for (const auto uid : found->second) {
                 const auto crossing = crossings_.find(uid);
-                if (crossing == crossings_.end()) continue;
+                if (crossing == crossings_.end() || item.distance > crossing->second.info.approach_length) continue;
                 crossing->second.signal_zone_now = true;
                 auto& objects = crossing->second.repeater_objects;
                 if (std::find(objects.begin(), objects.end(), head->object) == objects.end())
@@ -318,10 +358,10 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
         }
     }
 
-    // A protecting signal is also a closure request: OPEN mode requests a
-    // protected crossing, while an actually permissive aspect (including an
-    // automatic-block aspect) requests closure. A manual STOP with automatic
-    // block disabled leaves the road crossing open.
+    // A dedicated RTS/APK crossing-protection head in OPEN mode requests
+    // closure. An ordinary train signal is linked to the crossing for route
+    // authority and STOP interlocking, but its permissive aspect alone must
+    // not close an otherwise empty crossing.
     if (signals) {
         for (const auto& head : signals->heads()) {
             if (!head.placed || !is_crossing_protecting_head(head)) continue;
@@ -344,8 +384,9 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
                 if (linked == by_rail_item_.end()) continue;
                 for (const auto uid : linked->second) {
                     const auto crossing = crossings_.find(uid);
-                    if (crossing != crossings_.end() &&
-                        (open_mode || (permissive && crossing->second.route_reserved_now)))
+                    if (crossing != crossings_.end() && item.distance <= crossing->second.info.approach_length &&
+                        ((is_dedicated_crossing_head(head) && open_mode) ||
+                         (permissive && crossing->second.route_reserved_now)))
                         crossing->second.signal_demand_now = true;
                 }
             }
@@ -371,6 +412,7 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
         crossing.info.occupied = occupied;
         crossing.info.train_approaching = crossing.approach_now;
         crossing.info.train_in_signal_zone = crossing.signal_zone_now;
+        crossing.info.route_reserved = crossing.route_reserved_now;
         crossing.info.protected_by_train = occupied || crossing.approach_now || crossing.signal_zone_now || crossing.route_reserved_now;
 
         // Emergency road release has priority over train occupancy and
@@ -441,29 +483,43 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
             continue;
         }
 
-        // A dispatcher may hold a crossing closed manually. Manual CLOSE has
-        // the same warning and 10-second delay as automatic closure.
-        if (crossing.info.manual && crossing.manual_closed) {
-            crossing.release = 0.0;
-            if (crossing.info.closing_pending) {
-                crossing.close_elapsed += dt;
-                crossing.info.close_remaining = (std::max)(0.0, settings_.close_delay - crossing.close_elapsed);
-                crossing.info.warned = true;
-                crossing.info.closed = false;
-                crossing.info.state = CrossingState::warned;
-                if (crossing.close_elapsed >= settings_.close_delay) {
-                    crossing.info.closing_pending = false;
-                    crossing.info.close_remaining = 0.0;
+        // Manual mode really disables automatic road closure. The operator's
+        // last explicit state is held: CLOSE follows the warning delay; OPEN
+        // stays open. Physical occupancy above still has absolute priority.
+        if (crossing.info.manual) {
+            if (crossing.manual_closed) {
+                crossing.release = 0.0;
+                if (crossing.info.closing_pending) {
+                    crossing.close_elapsed += dt;
+                    crossing.info.close_remaining = (std::max)(0.0, settings_.close_delay - crossing.close_elapsed);
+                    crossing.info.warned = true;
+                    crossing.info.closed = false;
+                    crossing.info.state = CrossingState::warned;
+                    if (crossing.close_elapsed >= settings_.close_delay) {
+                        crossing.info.closing_pending = false;
+                        crossing.info.close_remaining = 0.0;
+                        crossing.held = true;
+                        crossing.closing_flash_remaining = 8.0;
+                        crossing.info.closed = true;
+                        crossing.info.state = CrossingState::closed;
+                    }
+                } else {
                     crossing.held = true;
-                    crossing.closing_flash_remaining = 8.0;
+                    crossing.info.warned = true;
                     crossing.info.closed = true;
                     crossing.info.state = CrossingState::closed;
                 }
             } else {
-                crossing.held = true;
-                crossing.info.warned = true;
-                crossing.info.closed = true;
-                crossing.info.state = CrossingState::closed;
+                crossing.info.closing_pending = false;
+                crossing.info.close_remaining = 0.0;
+                crossing.close_elapsed = 0.0;
+                crossing.held = false;
+                crossing.release = 0.0;
+                crossing.info.warned = false;
+                crossing.info.closed = false;
+                crossing.info.state = CrossingState::open;
+                crossing.closing_flash_remaining = 0.0;
+                crossing.repeater_objects.clear();
             }
             continue;
         }
@@ -514,6 +570,7 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
     }
 
     if (signals) {
+        std::unordered_set<std::uint32_t> signal_interlocked_crossings;
         // A route may be assembled while its protecting signal is still at
         // STOP. Keep that signal at STOP during the warning and gate movement;
         // release our temporary STOP override only after the view confirms
@@ -529,6 +586,7 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
                            item.kind == formats::TrackItemKind::signal;
                 });
             bool protects_route_crossing = false;
+            std::vector<std::uint32_t> protected_crossings;
             for (const auto& item : protected_path.items) {
                 if (item.item == head.track_item) continue;
                 if (item.item < network_.database().items.size() &&
@@ -537,7 +595,7 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
                 if (linked == by_rail_item_.end()) continue;
                 for (const auto uid : linked->second) {
                     const auto crossing = crossings_.find(uid);
-                    if (crossing != crossings_.end() &&
+                    if (crossing != crossings_.end() && item.distance <= crossing->second.info.approach_length &&
                         (crossing->second.emergency_open ||
                          (crossing->second.info.zg_enabled &&
                           (crossing->second.manual_signal_block ||
@@ -545,14 +603,14 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
                              crossing->second.signal_demand_now || crossing->second.signal_interlock_pending) &&
                             !crossing->second.info.barriers_fully_closed))))) {
                         protects_route_crossing = true;
-                        break;
+                        protected_crossings.push_back(uid);
                     }
                 }
-                if (protects_route_crossing) break;
             }
             if (!protects_route_crossing) continue;
             const auto unit = signals->unit_of_item(head.track_item);
             if (!unit) continue;
+            for (const auto uid : protected_crossings) signal_interlocked_crossings.insert(uid);
             for (const auto unit_head : signals->unit_heads(*unit)) desired_interlocks.insert(unit_head);
         }
         for (const auto head : interlocked_signal_heads_) {
@@ -573,6 +631,8 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
             signals->set_override(head, stop);
         }
         interlocked_signal_heads_ = std::move(desired_interlocks);
+        for (auto& [uid, crossing] : crossings_)
+            crossing.info.signal_blocked = signal_interlocked_crossings.contains(uid);
 
         std::unordered_set<std::uint32_t> desired;
         for (const auto& [_, crossing] : crossings_) {
@@ -628,6 +688,7 @@ void CrossingSystem::apply_server_state(const std::uint32_t uid, const std::uint
     info.occupied = (flags & (1u << 0)) != 0;
     info.train_approaching = (flags & (1u << 1)) != 0;
     info.train_in_signal_zone = (flags & (1u << 2)) != 0;
+    info.route_reserved = (flags & (1u << 7)) != 0;
     info.zg_enabled = (flags & (1u << 3)) != 0;
     info.signal_blocked = (flags & (1u << 4)) != 0;
     info.emergency_open = (flags & (1u << 5)) != 0;
@@ -636,7 +697,7 @@ void CrossingSystem::apply_server_state(const std::uint32_t uid, const std::uint
     info.barriers_fully_closed = info.barrier_position >= 0.999;
     info.close_remaining = (std::max)(0.0, close_remaining);
     info.closing_pending = info.close_remaining > 0.0;
-    info.protected_by_train = info.occupied || info.train_approaching || info.train_in_signal_zone;
+    info.protected_by_train = info.occupied || info.train_approaching || info.train_in_signal_zone || info.route_reserved;
 }
 
 std::vector<std::uint32_t> CrossingSystem::ids() const {
@@ -655,8 +716,11 @@ const CrossingInfo* CrossingSystem::info(const std::uint32_t uid) const {
 bool CrossingSystem::set_manual_mode(const std::uint32_t uid, const bool manual) {
     const auto found = crossings_.find(uid);
     if (found == crossings_.end()) return false;
-    found->second.info.manual = manual;
-    if (!manual) found->second.manual_closed = false;
+    auto& crossing = found->second;
+    if (manual && !crossing.info.manual)
+        crossing.manual_closed = crossing.held || crossing.info.closed || crossing.info.closing_pending;
+    crossing.info.manual = manual;
+    if (!manual) crossing.manual_closed = false;
     return true;
 }
 
@@ -682,12 +746,21 @@ bool CrossingSystem::manual_open(const std::uint32_t uid) {
     auto& crossing = found->second;
     // Never let a manual command raise barriers into a train's path or release
     // a crossing while a train has a route authority through it.
-    if (crossing.info.occupied || crossing.approach_now || crossing.route_reserved_now || crossing.signal_zone_now) return false;
+    if (crossing.info.occupied || crossing.occupied_now || crossing.info.train_approaching || crossing.approach_now ||
+        crossing.info.route_reserved || crossing.route_reserved_now || crossing.info.train_in_signal_zone || crossing.signal_zone_now)
+        return false;
     crossing.info.manual = true;
     crossing.manual_closed = false;
     crossing.manual_signal_block = false;
     crossing.info.signal_blocked = false;
+    crossing.info.closing_pending = false;
+    crossing.info.close_remaining = 0.0;
+    crossing.close_elapsed = 0.0;
+    crossing.held = false;
     crossing.release = 0.0;
+    crossing.info.warned = false;
+    crossing.info.closed = false;
+    crossing.info.state = CrossingState::open;
     return true;
 }
 

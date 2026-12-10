@@ -18,6 +18,7 @@
 #include <openrts/simulation/track_traveller.hpp>
 
 #include "ui_text.hpp"
+#include "net_session.hpp"
 
 #ifdef OPENRTS_HAS_IMGUI
 #include <imgui.h>
@@ -152,7 +153,10 @@ void CrossingView::start_sound(Crossing& crossing) {
 
 void CrossingView::update(const float elapsed, const std::vector<renderer::StreamedInstance>& visible,
                           const std::vector<const simulation::Train*>& trains, const glm::vec3& listener, audio::VoiceSink* sink,
-                          const float gain, const simulation::SpeedLimits* limits, simulation::SignalSystem* signals, const simulation::Dispatcher* dispatcher) {
+                          const float gain, const simulation::SpeedLimits* limits, simulation::SignalSystem* signals,
+                          const simulation::Dispatcher* dispatcher, NetSession* net) {
+    net_ = net;
+    const bool server_authoritative = net_ && net_->openrts_server();
     // Complete the background load of all world tiles containing track
     // crossing items. Their automation is independent of camera visibility.
     for (auto it = loading_.begin(); it != loading_.end();) {
@@ -197,7 +201,14 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
 
     if (crossings_sim_) {
         crossings_sim_->set_speed_limits(limits);
-        crossings_sim_->update(trains, elapsed, signals, dispatcher);
+        crossings_sim_->refresh_signal_links(signals);
+        if (server_authoritative) {
+            // The server owns closure, signal interlocking and barrier position.
+            // A connected client applies snapshots and never runs a second controller.
+            apply_server_states(net_->crossing_states());
+        } else {
+            crossings_sim_->update(trains, elapsed, signals, dispatcher);
+        }
     }
     for (auto& [_, crossing] : crossings_) {
         const auto& object = crossing.object;
@@ -230,10 +241,14 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
         // A real barrier takes about 7..9 s to move; the 10 s notice delay
         // before closing is handled by CrossingSystem.
         const float gate_time = std::clamp(object.crossing_timing[2], 7.0f, 9.0f);
-        const float target = closed ? 1.0f : 0.0f;
-        const float step = elapsed / gate_time;
-        crossing.gates = crossing.gates < target ? (std::min)(target, crossing.gates + step) : (std::max)(target, crossing.gates - step);
-        if (crossings_sim_) crossings_sim_->set_barrier_position(object.uid, crossing.gates);
+        if (server_authoritative && info) {
+            crossing.gates = static_cast<float>(std::clamp(info->barrier_position, 0.0, 1.0));
+        } else {
+            const float target = closed ? 1.0f : 0.0f;
+            const float step = elapsed / gate_time;
+            crossing.gates = crossing.gates < target ? (std::min)(target, crossing.gates + step) : (std::max)(target, crossing.gates - step);
+            if (crossings_sim_) crossings_sim_->set_barrier_position(object.uid, crossing.gates);
+        }
         if (closed && old_gates < 0.999f && crossing.gates >= 0.999f) {
             event_log_.push_back(trf("Crossing %u: barriers fully closed", object.uid));
         }
@@ -363,8 +378,8 @@ void CrossingView::draw_panel(bool* open) {
         draw_desk_lamp("Flashing", !road_warning, road_warning,
                        road_warning ? "Warning flashing" : "Normal / not flashing");
         draw_desk_lamp("Battery", false, false, "Battery telemetry unavailable", true);
-        draw_desk_lamp("Signal Z2", !info->signal_blocked, info->signal_blocked,
-                       info->signal_blocked ? "Protective signal enabled" : "Protective signal not enabled");
+        draw_desk_lamp("Signal ZG", info->zg_enabled, !info->zg_enabled,
+                       info->zg_enabled ? "ZG enabled" : "ZG disabled");
         ImGui::TextDisabled("%s", tr("Lamp failure detection is not connected to simulator telemetry"));
 
         // Ukrainian road-crossing indication: two alternating red lamps while
@@ -392,37 +407,78 @@ void CrossingView::draw_panel(bool* open) {
         } else ImGui::TextDisabled("%s", tr("White moon light"));
         if (info->occupied) ImGui::TextDisabled("%s", tr("Train on crossing"));
         else if (info->protected_by_train) ImGui::TextDisabled("%s", tr("Train approaches"));
+        if (info->route_reserved) ImGui::TextDisabled("%s", tr("A dispatcher route is reserved through this crossing"));
+
+        std::string linked_signals;
+        for (const auto item : info->protecting_signal_items) {
+            if (!linked_signals.empty()) linked_signals += ", ";
+            linked_signals += "#" + std::to_string(item);
+        }
+        if (linked_signals.empty()) {
+            ImGui::TextDisabled("%s", tr("No protecting train signals linked"));
+        } else {
+            ImGui::TextWrapped("%s: %s", tr("Protecting train signals"), linked_signals.c_str());
+        }
+
+        const bool server_authoritative = net_ && net_->openrts_server();
+        const bool can_control = !net_ || (server_authoritative && net_->console());
+        const auto issue_command = [&](const char* action, const auto& local_action) {
+            if (server_authoritative) {
+                if (!net_->console()) return false;
+                net_->send_command("crossing " + std::to_string(uid) + " " + action);
+                return true;
+            }
+            return local_action();
+        };
+        if (!can_control)
+            ImGui::TextDisabled("%s", tr("Crossing controls require the dispatcher console on the server"));
+
         bool automatic = !info->manual;
+        ImGui::BeginDisabled(!can_control || info->emergency_open);
         if (ImGui::Checkbox(tr("Automatic control"), &automatic))
-            crossings_sim_->set_manual_mode(uid, !automatic);
+            issue_command(automatic ? "auto" : "manual", [&] { return crossings_sim_->set_manual_mode(uid, !automatic); });
+        ImGui::EndDisabled();
         ImGui::SameLine();
         ImGui::TextDisabled("%s", info->zg_enabled ? tr("ZG: ON") : tr("ZG: OFF"));
-        if (ImGui::Button(tr("Enable ZG"))) crossings_sim_->set_zg_enabled(uid, true);
+        ImGui::BeginDisabled(!can_control);
+        if (ImGui::Button(tr("Enable ZG")))
+            issue_command("zg-on", [&] { return crossings_sim_->set_zg_enabled(uid, true); });
         ImGui::SameLine();
-        if (ImGui::Button(tr("Disable ZG"))) crossings_sim_->set_zg_enabled(uid, false);
+        if (ImGui::Button(tr("Disable ZG")))
+            issue_command("zg-off", [&] { return crossings_sim_->set_zg_enabled(uid, false); });
+        ImGui::EndDisabled();
         ImGui::SameLine();
-        ImGui::BeginDisabled(info->closed || info->occupied || info->closing_pending);
-        if (ImGui::Button(tr("Close crossing"))) crossings_sim_->manual_close(uid);
+        ImGui::BeginDisabled(!can_control || info->closed || info->occupied || info->closing_pending);
+        if (ImGui::Button(tr("Close crossing")))
+            issue_command("close", [&] { return crossings_sim_->manual_close(uid); });
         ImGui::EndDisabled();
         if (info->occupied) ImGui::TextDisabled("%s", tr("Manual closing is blocked while a train is on the crossing"));
         ImGui::SameLine();
         const bool unsafe_to_open = info->protected_by_train || info->closing_pending;
-        ImGui::BeginDisabled((!info->closed && !info->signal_blocked) || unsafe_to_open);
-        if (ImGui::Button(tr("Open crossing"))) crossings_sim_->manual_open(uid);
+        ImGui::BeginDisabled(!can_control || ((!info->closed && !info->signal_blocked) || unsafe_to_open));
+        if (ImGui::Button(tr("Open crossing")))
+            issue_command("open", [&] { return crossings_sim_->manual_open(uid); });
         ImGui::EndDisabled();
         if (unsafe_to_open)
             ImGui::TextDisabled("%s", tr("Opening is blocked while a train has authority, approaches, or occupies the crossing"));
         if (info->emergency_open) {
             ImGui::TextColored(ImVec4(1.0f, 0.25f, 0.20f, 1.0f), "%s", tr("Emergency mode"));
-            if (ImGui::Button(tr("Reset emergency mode"))) crossings_sim_->reset_emergency_mode(uid);
+            ImGui::BeginDisabled(!can_control);
+            if (ImGui::Button(tr("Reset emergency mode")))
+                issue_command("reset", [&] { return crossings_sim_->reset_emergency_mode(uid); });
+            ImGui::EndDisabled();
         } else {
+            ImGui::BeginDisabled(!can_control);
             if (ImGui::Button(tr("АВО"))) ImGui::OpenPopup(tr("Confirm emergency opening"));
+            ImGui::EndDisabled();
             if (ImGui::BeginPopupModal(tr("Confirm emergency opening"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
                 ImGui::TextWrapped("%s", tr("Emergency opening requests road release. If a train physically occupies the crossing, the barriers stay closed until it clears. Detected protecting train signals remain at STOP until emergency mode is reset."));
+                ImGui::BeginDisabled(!can_control);
                 if (ImGui::Button(tr("Yes"))) {
-                    crossings_sim_->emergency_open(uid);
+                    issue_command("avo", [&] { return crossings_sim_->emergency_open(uid); });
                     ImGui::CloseCurrentPopup();
                 }
+                ImGui::EndDisabled();
                 ImGui::SameLine();
                 if (ImGui::Button(tr("Cancel"))) ImGui::CloseCurrentPopup();
                 ImGui::EndPopup();
@@ -450,19 +506,10 @@ void CrossingView::draw_panel(bool* open) {
 
 void CrossingView::apply_server_states(const std::span<const net::CrossingWireState> states) {
     if (!crossings_sim_) return;
-    for (const auto& state : states) {
+    // Keep only the simulation snapshot here. The regular visual update below
+    // compares old and new states once, animates lights and records transitions.
+    for (const auto& state : states)
         crossings_sim_->apply_server_state(state.uid, state.state, state.flags, state.barrier_position, state.close_remaining);
-        for (auto& [_, crossing] : crossings_) {
-            if (crossing.object.uid != state.uid) continue;
-            const bool was_active = crossing.warned || crossing.closed;
-            crossing.closed = state.state == 2;
-            crossing.warned = state.state == 1;
-            crossing.gates = std::clamp(state.barrier_position, 0.0f, 1.0f);
-            const bool active = crossing.warned || crossing.closed || crossing.gates > 0.001f;
-            if (active && !was_active) crossing.triggers.push_back(3);
-            else if (!active && was_active) crossing.triggers.push_back(4);
-        }
-    }
 }
 
 void CrossingView::stop_sound(audio::VoiceSink& sink) {

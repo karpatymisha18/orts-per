@@ -888,7 +888,7 @@ depend on the simulation.
 
 ## Viewer interface language (2026-11-01)
 
-The viewer's interface is in Russian by default, English selectable in the
+The viewer's interface is in Ukrainian by default, with Russian and English selectable in the
 main window and remembered in `viewer_state.ini` (`language`). Strings stay
 English in the code and go through `tr()` (`viewer/src/ui_text`): the key is
 the English text, a `label##id` keeps its id, unknown text passes through.

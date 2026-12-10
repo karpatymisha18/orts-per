@@ -391,7 +391,7 @@ public:
     [[nodiscard]] std::string signal_report(std::uint32_t item) const;
     // Server-authoritative level-crossing control. Commands are applied to the
     // server simulation, not to a client-side viewer copy.
-    enum class CrossingAction : std::uint8_t { status, automatic, close, open, emergency_open, reset_emergency, zg_on, zg_off, signals_stop };
+    enum class CrossingAction : std::uint8_t { status, automatic, manual, close, open, emergency_open, reset_emergency, zg_on, zg_off, signals_stop };
     bool control_crossing(std::uint32_t uid, CrossingAction action, std::string& result) const;
     [[nodiscard]] std::string crossing_report(std::uint32_t uid) const;
     [[nodiscard]] std::string crossing_list() const;

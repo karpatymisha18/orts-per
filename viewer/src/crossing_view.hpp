@@ -1,7 +1,8 @@
 #pragma once
 
-// Level crossings (world LevelCr objects): simulation::CrossingSystem owns
-// the approach/occupancy state; this view only animates gates, lights and bells.
+// Level crossings (world LevelCr objects): CrossingSystem owns the logic;
+// on an OpenRTS network client the server snapshot is authoritative. This view
+// renders gates, lights and bells and routes dispatcher commands to the server.
 
 #include <cstdint>
 #include <future>
@@ -31,6 +32,8 @@
 
 namespace openrts::viewer {
 
+class NetSession;
+
 class CrossingView {
 public:
     CrossingView(std::shared_ptr<const core::Vfs> vfs, core::VirtualPath route, const simulation::TrackNetwork* network);
@@ -43,7 +46,8 @@ public:
     void update(float elapsed, const std::vector<renderer::StreamedInstance>& visible,
                 const std::vector<const simulation::Train*>& trains, const glm::vec3& listener, audio::VoiceSink* sink,
                 float gain = 1.0f, const simulation::SpeedLimits* limits = nullptr,
-                simulation::SignalSystem* signals = nullptr, const simulation::Dispatcher* dispatcher = nullptr);
+                simulation::SignalSystem* signals = nullptr, const simulation::Dispatcher* dispatcher = nullptr,
+                NetSession* net = nullptr);
     void stop_sound(audio::VoiceSink& sink);
     // Overrides local prediction with the server-owned crossing snapshot.
     void apply_server_states(std::span<const net::CrossingWireState> states);
@@ -85,6 +89,7 @@ private:
     core::VirtualPath route_;
     const simulation::TrackNetwork* network_;
     std::unique_ptr<simulation::CrossingSystem> crossings_sim_;
+    NetSession* net_ = nullptr; // non-owning; commands go to the authoritative server console
     std::map<Key, Crossing> crossings_;
     std::map<TileKey, std::future<formats::WorldTile>> loading_;
     std::map<TileKey, formats::WorldTile> tiles_;
