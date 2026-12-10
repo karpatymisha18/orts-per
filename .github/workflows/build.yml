@@ -118,6 +118,24 @@ jobs:
 
       - name: Build
         run: cmake --build build --config Release --parallel
+      - name: Package standalone ARM Dispatcher
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem build -Filter ARM_Dispatcher.exe -Recurse -File | Select-Object -First 1
+          if (-not $exe) { throw "ARM_Dispatcher.exe was not built" }
+          New-Item -ItemType Directory -Force -Path artifacts/ARM-Dispatcher | Out-Null
+          Copy-Item $exe.FullName artifacts/ARM-Dispatcher/ARM_Dispatcher.exe -Force
+          @(
+            'АРМ диспетчера — автономна версія',
+            'Не підключається до OpenRTS і не надсилає мережевих команд.',
+            'Дані: %LOCALAPPDATA%\ARM-Dispatcher-Offline'
+          ) | Set-Content artifacts/ARM-Dispatcher/README.txt -Encoding UTF8
+      - name: Upload ARM Dispatcher artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ARM-Dispatcher-Windows
+          path: artifacts/ARM-Dispatcher/*
+          if-no-files-found: error
 
       - name: Compiler cache
         if: always()
