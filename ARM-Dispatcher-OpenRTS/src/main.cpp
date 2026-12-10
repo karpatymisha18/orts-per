@@ -72,7 +72,22 @@ static int timeMinutes(const std::wstring&s){
  catch(...){return -1;}
  return h>=0&&h<=23&&m>=0&&m<=59?h*60+m:-1;
 }
+static int graphScrollPos=0;
 static LRESULT CALLBACK graphproc(HWND h,UINT m,WPARAM w,LPARAM l){
+ if(m==WM_VSCROLL||m==WM_MOUSEWHEEL){
+  SCROLLINFO si{};si.cbSize=sizeof(si);si.fMask=SIF_ALL;GetScrollInfo(h,SB_VERT,&si);
+  int pos=si.nPos;
+  if(m==WM_MOUSEWHEEL){int delta=GET_WHEEL_DELTA_WPARAM(w);pos-=((delta/WHEEL_DELTA)*3*34);}
+  else switch(LOWORD(w)){
+   case SB_LINEUP:pos-=34;break;case SB_LINEDOWN:pos+=34;break;
+   case SB_PAGEUP:pos-=(int)si.nPage;break;case SB_PAGEDOWN:pos+=(int)si.nPage;break;
+   case SB_THUMBTRACK:case SB_THUMBPOSITION:pos=si.nTrackPos;break;
+   case SB_TOP:pos=0;break;case SB_BOTTOM:pos=si.nMax;break;
+  }
+  pos=std::clamp(pos,0,(std::max)(0,si.nMax-(int)si.nPage+1));
+  graphScrollPos=pos;si.fMask=SIF_POS;si.nPos=pos;SetScrollInfo(h,SB_VERT,&si,TRUE);InvalidateRect(h,nullptr,TRUE);return 0;
+ }
+ if(m==WM_SIZE){InvalidateRect(h,nullptr,TRUE);return 0;}
  if(m==WM_PAINT){
   PAINTSTRUCT p;HDC dc=BeginPaint(h,&p);RECT r;GetClientRect(h,&r);FillRect(dc,&r,(HBRUSH)(COLOR_WINDOW+1));
   const wchar_t*heading=L"ГРАФІК ВИКОНАНОГО РУХУ ПОЇЗДІВ";
@@ -84,16 +99,21 @@ static LRESULT CALLBACK graphproc(HWND h,UINT m,WPARAM w,LPARAM l){
   for(auto&row:tt.rows)if(row.size()>2&&!row[2].empty()&&std::find(stations.begin(),stations.end(),row[2])==stations.end())stations.push_back(row[2]);
   for(auto&row:st.rows)if(!row.empty()&&!row[0].empty()&&std::find(stations.begin(),stations.end(),row[0])==stations.end())stations.push_back(row[0]);
   if(stations.empty()){
-   const wchar_t*msg=L"Немає станцій. Додайте станції та рядки руху у вікні «Графік руху».";
+   const wchar_t*msg=L"Немає станцій. Додайте станції та рядки руху у журналі руху поїздів.";
    TextOutW(dc,20,75,msg,(int)wcslen(msg));
+   SCROLLINFO si{};si.cbSize=sizeof(si);si.fMask=SIF_RANGE|SIF_PAGE|SIF_POS;si.nMin=0;si.nMax=0;si.nPage=1;si.nPos=0;SetScrollInfo(h,SB_VERT,&si,TRUE);
   }else{
-   const int left=170,top=82,right=std::max(left+100,(int)r.right-35),bottom=std::max(top+100,(int)r.bottom-90);
-   const int width=right-left,height=bottom-top;
+   const int left=175,top=112,right=(std::max)(left+100,(int)r.right-35),bottom=(std::max)(top+60,(int)r.bottom-62);
+   const int width=right-left,visibleHeight=bottom-top,rowHeight=34;
+   const int contentHeight=(std::max)(visibleHeight,(int)stations.size()*rowHeight);
+   const int maxScroll=(std::max)(0,contentHeight-visibleHeight);
+   graphScrollPos=std::clamp(graphScrollPos,0,maxScroll);
+   SCROLLINFO si{};si.cbSize=sizeof(si);si.fMask=SIF_RANGE|SIF_PAGE|SIF_POS;si.nMin=0;si.nMax=contentHeight-1;si.nPage=(UINT)visibleHeight;si.nPos=graphScrollPos;SetScrollInfo(h,SB_VERT,&si,TRUE);
    auto xof=[&](int t){return left+(int)((long long)t*width/1440);};
-   auto yof=[&](const std::wstring&name){auto it=std::find(stations.begin(),stations.end(),name);if(it==stations.end())return top;return top+(int)((it-stations.begin())*height/std::max(1,(int)stations.size()-1));};
+   auto yof=[&](const std::wstring&name){auto it=std::find(stations.begin(),stations.end(),name);if(it==stations.end())return top;return top+(int)(it-stations.begin())*rowHeight-graphScrollPos+rowHeight/2;};
    HPEN grid=CreatePen(PS_SOLID,1,RGB(220,220,220));auto old=(HPEN)SelectObject(dc,grid);
-   for(int t=0;t<=1440;t+=120){int x=xof(t);MoveToEx(dc,x,top,0);LineTo(dc,x,bottom);wchar_t label[16];swprintf_s(label,L"%02d:00",t/60);TextOutW(dc,x-20,bottom+8,label,(int)wcslen(label));}
-   for(auto&name:stations){int y=yof(name);MoveToEx(dc,left,y,0);LineTo(dc,right,y);TextOutW(dc,8,y-8,name.c_str(),(int)name.size());}
+   for(int t=0;t<=1440;t+=60){int x=xof(t);MoveToEx(dc,x,top,0);LineTo(dc,x,bottom);wchar_t label[16];swprintf_s(label,L"%02d:00",t/60);TextOutW(dc,x-20,top-20,label,(int)wcslen(label));}
+   for(size_t i=0;i<stations.size();++i){int y=top+(int)i*rowHeight-graphScrollPos+rowHeight/2;if(y<top-rowHeight/2||y>bottom+rowHeight/2)continue;MoveToEx(dc,left,y,0);LineTo(dc,right,y);TextOutW(dc,8,y-8,stations[i].c_str(),(int)stations[i].size());}
    SelectObject(dc,old);DeleteObject(grid);
    std::map<std::wstring,std::vector<const std::vector<std::wstring>*>> trains;
    for(auto&row:tt.rows)if(row.size()>=9&&!row[0].empty()&&!row[2].empty())trains[row[0]].push_back(&row);
@@ -105,11 +125,13 @@ static LRESULT CALLBACK graphproc(HWND h,UINT m,WPARAM w,LPARAM l){
      bool labelled=false;
      for(size_t i=0;i<rows.size();++i){
       auto&row=*rows[i];int y=yof(row[2]);int a=timeMinutes(row[arrCol]),d=timeMinutes(row[depCol]);
-      if(a>=0&&d>=0&&d>=a){MoveToEx(dc,xof(a),y,0);LineTo(dc,xof(d),y);}
-      else if(a>=0){MoveToEx(dc,xof(a),y-3,0);LineTo(dc,xof(a),y+3);}
-      else if(d>=0){MoveToEx(dc,xof(d),y-3,0);LineTo(dc,xof(d),y+3);}
-      if(i+1<rows.size()&&d>=0){int na=timeMinutes((*rows[i+1])[arrCol]);if(na>=0){MoveToEx(dc,xof(d),y,0);LineTo(dc,xof(na),yof((*rows[i+1])[2]));}}
-      if(!labelled&&(a>=0||d>=0)){int tx=xof(a>=0?a:d)+4;TextOutW(dc,tx,y-16,train.first.c_str(),(int)train.first.size());labelled=true;}
+      if(y>=top-rowHeight&&y<=bottom+rowHeight){
+       if(a>=0&&d>=0&&d>=a){MoveToEx(dc,xof(a),y,0);LineTo(dc,xof(d),y);}
+       else if(a>=0){MoveToEx(dc,xof(a),y-3,0);LineTo(dc,xof(a),y+3);}
+       else if(d>=0){MoveToEx(dc,xof(d),y-3,0);LineTo(dc,xof(d),y+3);}
+       if(!labelled&&(a>=0||d>=0)){int tx=xof(a>=0?a:d)+4;TextOutW(dc,tx,y-16,train.first.c_str(),(int)train.first.size());labelled=true;}
+      }
+      if(i+1<rows.size()&&d>=0){int na=timeMinutes((*rows[i+1])[arrCol]);int ny=yof((*rows[i+1])[2]);if(na>=0&&((y>=top-rowHeight&&y<=bottom+rowHeight)||(ny>=top-rowHeight&&ny<=bottom+rowHeight))){MoveToEx(dc,xof(d),y,0);LineTo(dc,xof(na),ny);}}
      }
     }
     SelectObject(dc,prev);DeleteObject(pen);
@@ -118,15 +140,15 @@ static LRESULT CALLBACK graphproc(HWND h,UINT m,WPARAM w,LPARAM l){
    drawSeries(6,7,RGB(205,65,55),PS_SOLID);
    const wchar_t*plan=L"Плановий рух — синя пунктирна лінія";
    const wchar_t*actual=L"Фактичний рух — червона суцільна лінія";
-   TextOutW(dc,left,r.bottom-38,plan,(int)wcslen(plan));
-   TextOutW(dc,left+350,r.bottom-38,actual,(int)wcslen(actual));
-   const wchar_t*axis=L"Час доби";
-   TextOutW(dc,left,bottom+30,axis,(int)wcslen(axis));
+   TextOutW(dc,15,r.bottom-38,plan,(int)wcslen(plan));
+   TextOutW(dc,365,r.bottom-38,actual,(int)wcslen(actual));
+   const wchar_t*axis=L"Час доби →";
+   TextOutW(dc,left,r.bottom-18,axis,(int)wcslen(axis));
   }
   EndPaint(h,&p);return 0;
  }
  return DefWindowProcW(h,m,w,l);
 }
 static void chooseRoute(HWND h){BROWSEINFOW b{};b.hwndOwner=h;b.lpszTitle=L"Оберіть папку маршруту";b.ulFlags=BIF_RETURNONLYFSDIRS|BIF_NEWDIALOGSTYLE;auto pid=SHBrowseForFolderW(&b);if(!pid)return;wchar_t p[MAX_PATH]{};SHGetPathFromIDListW(pid,p);CoTaskMemFree(pid);loadRoute(p);SetWindowTextW(GetDlgItem(h,20),routeInfo.c_str());}
-static LRESULT CALLBACK mainproc(HWND h,UINT m,WPARAM w,LPARAM l){if(m==WM_CREATE){font=(HFONT)GetStockObject(DEFAULT_GUI_FONT);const wchar_t*bs[]={L"Відкрити маршрут",L"Графік виконання",L"Журнал руху поїздів і локомотивів",L"ДУ-61",L"ДУ-46 СЦБ",L"ДУ-58",L"Журнал телефонограм",L"Натурні листи",L"Станції / колії",L"Журнал диспетчера"};for(int i=0;i<10;++i){int x=10+(i%5)*238,y=10+(i/5)*42;HWND c=CreateWindowW(L"BUTTON",bs[i],WS_CHILD|WS_VISIBLE, x,y,228,32,h,(HMENU)(INT_PTR)(i+1),GetModuleHandleW(0),0);SendMessageW(c,WM_SETFONT,(WPARAM)font,1);}CreateWindowW(L"STATIC",routeInfo.c_str(),WS_CHILD|WS_VISIBLE,10,102,1150,45,h,(HMENU)20,0,0);return 0;}if(m==WM_COMMAND){int i=LOWORD(w);if(i==1)chooseRoute(h);if(i==2){HWND g=CreateWindowW(L"ArmGraph",L"Графік виконаного руху поїздів і локомотивів — 00:00–24:00",WS_OVERLAPPEDWINDOW,100,100,1200,800,h,0,GetModuleHandleW(0),0);ShowWindow(g,SW_SHOW);}if(i>=3&&i<=10){const int tableIndex[]={0,4,1,2,3,5,6,7};openTable(tableIndex[i-3],h);}return 0;}if(m==WM_CLOSE){for(auto&t:tables)save(t);DestroyWindow(h);return 0;}if(m==WM_DESTROY){PostQuitMessage(0);return 0;}return DefWindowProcW(h,m,w,l);}
+static LRESULT CALLBACK mainproc(HWND h,UINT m,WPARAM w,LPARAM l){if(m==WM_CREATE){font=(HFONT)GetStockObject(DEFAULT_GUI_FONT);const wchar_t*bs[]={L"Відкрити маршрут",L"Графік виконання",L"Журнал руху поїздів і локомотивів",L"ДУ-61",L"ДУ-46 СЦБ",L"ДУ-58",L"Журнал телефонограм",L"Натурні листи",L"Станції / колії",L"Журнал диспетчера"};for(int i=0;i<10;++i){int x=10+(i%5)*238,y=10+(i/5)*42;HWND c=CreateWindowW(L"BUTTON",bs[i],WS_CHILD|WS_VISIBLE, x,y,228,32,h,(HMENU)(INT_PTR)(i+1),GetModuleHandleW(0),0);SendMessageW(c,WM_SETFONT,(WPARAM)font,1);}CreateWindowW(L"STATIC",routeInfo.c_str(),WS_CHILD|WS_VISIBLE,10,102,1150,45,h,(HMENU)20,0,0);return 0;}if(m==WM_COMMAND){int i=LOWORD(w);if(i==1)chooseRoute(h);if(i==2){graphScrollPos=0;HWND g=CreateWindowW(L"ArmGraph",L"Графік виконаного руху поїздів і локомотивів — 00:00–24:00",WS_OVERLAPPEDWINDOW|WS_VSCROLL,100,100,1200,800,h,0,GetModuleHandleW(0),0);ShowWindow(g,SW_SHOW);}if(i>=3&&i<=10){const int tableIndex[]={0,4,1,2,3,5,6,7};openTable(tableIndex[i-3],h);}return 0;}if(m==WM_CLOSE){for(auto&t:tables)save(t);DestroyWindow(h);return 0;}if(m==WM_DESTROY){PostQuitMessage(0);return 0;}return DefWindowProcW(h,m,w,l);}
 int WINAPI wWinMain(HINSTANCE in,HINSTANCE,PWSTR,int show){INITCOMMONCONTROLSEX ic{sizeof(ic),ICC_LISTVIEW_CLASSES};InitCommonControlsEx(&ic);wchar_t p[MAX_PATH]{};GetEnvironmentVariableW(L"LOCALAPPDATA",p,MAX_PATH);dataDir=std::wstring(p)+L"\\ARM-Dispatcher-Offline";init();WNDCLASSW c{};c.hInstance=in;c.hCursor=LoadCursor(0,IDC_ARROW);c.hbrBackground=(HBRUSH)(COLOR_WINDOW+1);c.lpfnWndProc=mainproc;c.lpszClassName=L"ArmMain";RegisterClassW(&c);c.lpfnWndProc=dataproc;c.lpszClassName=L"ArmData";RegisterClassW(&c);c.lpfnWndProc=graphproc;c.lpszClassName=L"ArmGraph";RegisterClassW(&c);HWND h=CreateWindowW(L"ArmMain",L"АРМ диспетчера — автономний режим (без OpenRTS)",WS_OVERLAPPEDWINDOW,100,100,1240,210,0,0,in,0);if(!h)return 1;ShowWindow(h,show);MSG m;while(GetMessageW(&m,0,0,0)>0){TranslateMessage(&m);DispatchMessageW(&m);}return (int)m.wParam;}
