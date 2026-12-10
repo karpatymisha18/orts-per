@@ -10,6 +10,9 @@
 #include <string>
 #include <vector>
 #include <algorithm>
+#include <cmath>
+#include <map>
+#include <utility>
 #include <sstream>
 namespace fs=std::filesystem;
 static HFONT font; static std::wstring dataDir,routeDir,routeInfo=L"Маршрут не завантажено";
