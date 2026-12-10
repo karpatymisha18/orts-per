@@ -12,6 +12,7 @@
 #include <iostream>
 #include <map>
 #include <mutex>
+#include <numeric>
 #include <set>
 #include <thread>
 
@@ -2316,39 +2317,86 @@ private:
         ImGui::TextWrapped("%s", trf("Saved into %s (the installation is not touched).", utf8_path(s_.route().saved_database_path()).c_str()).c_str());
     }
 
-    // Initial server-side PONAB operator panel. Detector logic and signal
-    // integration are deliberately separate follow-up work; never show
-    // fabricated sensor readings or alarms here.
+    // PONAB operator panel. Until route assets expose the apk_v_* objects
+    // and their positions, show only real server train telemetry here:
+    // never invent infrared temperatures or axlebox alarms.
     void ponab_tab() {
+        auto& game = s_.game();
+        const auto trains = game.trains();
         ImGui::SeparatorText("ПОНАБ — контроль перегріву букс");
-        ImGui::TextDisabled("Серверна панель моніторингу ПОНАБ.");
+        ImGui::TextDisabled("Віртуальний контроль рухомого складу. Температура букс поки не вимірюється.");
         ImGui::Spacing();
+
+        const auto moving = static_cast<std::size_t>(std::count_if(trains.begin(), trains.end(), [](const auto& t) {
+            return t.placed && std::abs(t.speed) > 0.05f;
+        }));
+        const auto placed = static_cast<std::size_t>(std::count_if(trains.begin(), trains.end(), [](const auto& t) {
+            return t.placed;
+        }));
+        const auto cars = std::accumulate(trains.begin(), trains.end(), std::size_t{0}, [](const std::size_t n, const auto& t) {
+            return n + (t.placed ? t.cars : 0);
+        }));
 
         if (ImGui::BeginTable("ponab_status", 2,
                               ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_RowBg |
                                   ImGuiTableFlags_SizingStretchProp,
                               ImVec2(0.0f, 0.0f))) {
-            ImGui::TableSetupColumn("Параметр", ImGuiTableColumnFlags_WidthFixed, 190.0f);
+            ImGui::TableSetupColumn("Параметр", ImGuiTableColumnFlags_WidthFixed, 210.0f);
             ImGui::TableSetupColumn("Стан", ImGuiTableColumnFlags_WidthStretch);
             ImGui::TableHeadersRow();
-            const auto row = [](const char* name, const char* value) {
+            const auto row = [](const char* name, const std::string& value) {
                 ImGui::TableNextRow();
                 ImGui::TableNextColumn();
                 ImGui::TextUnformatted(name);
                 ImGui::TableNextColumn();
-                ImGui::TextDisabled("%s", value);
+                ImGui::TextUnformatted(value.c_str());
             };
-            row("Система", "Очікує підключення");
-            row("Пости ПОНАБ", "Не налаштовані");
-            row("Інфрачервоні датчики", "Не підключені");
-            row("Перегріті букси", "Немає даних");
-            row("Світлофор-покажчик", "Поки не прив’язаний");
+            row("Система", "Панель активна; датчики ще не прив’язані");
+            row("Поїзди на колії", std::to_string(placed));
+            row("Поїзди в русі", std::to_string(moving));
+            row("Вагони під спостереженням", std::to_string(cars));
+            row("Датчики apk_v_*", "Очікують пошуку в об’єктах маршруту");
+            row("Круглі індикатори", "Будуть включені до пошуку apk_v_*");
+            row("Температура букс", "Немає вимірювань");
+            row("Тривоги перегріву", "Немає підтверджених подій");
+            row("Світлофор-покажчик", "Не прив’язаний");
+            ImGui::EndTable();
+        }
+
+        ImGui::Spacing();
+        ImGui::SeparatorText("Рухомий склад");
+        if (trains.empty()) {
+            ImGui::TextDisabled("На сервері ще немає поїздів.");
+        } else if (ImGui::BeginTable("ponab_trains", 5,
+                                     ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
+                                         ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_ScrollY,
+                                     ImVec2(0.0f, 220.0f))) {
+            ImGui::TableSetupColumn("№ поїзда");
+            ImGui::TableSetupColumn("ID");
+            ImGui::TableSetupColumn("Вагони");
+            ImGui::TableSetupColumn("Швидкість");
+            ImGui::TableSetupColumn("Стан");
+            ImGui::TableHeadersRow();
+            for (const auto& train : trains) {
+                if (!train.placed) continue;
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::Text("%u", train.number);
+                ImGui::TableNextColumn();
+                ImGui::Text("%u", train.id);
+                ImGui::TableNextColumn();
+                ImGui::Text("%zu", train.cars);
+                ImGui::TableNextColumn();
+                ImGui::Text("%.1f км/год", std::abs(train.speed) * 3.6f);
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted(std::abs(train.speed) > 0.05f ? "Рухається" : "Стоїть");
+            }
             ImGui::EndTable();
         }
 
         ImGui::Spacing();
         ImGui::SeparatorText("Журнал тривог");
-        ImGui::TextWrapped("Події та попередження ПОНАБ з’являтимуться тут після підключення датчиків.");
+        ImGui::TextWrapped("Журнал заповнюватиметься лише після виявлення датчиків apk_v_* та реалізації моделі вимірювання. Статичні й круглі індикатори не відкидаються.");
     }
 
     void players_tab() {
