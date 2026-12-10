@@ -195,7 +195,7 @@ void NetSession::send_crossing_command(const std::uint32_t uid, const std::strin
     w.u32(uid);
     w.u8(code);
     connection_->send(net::id(net::Package::openrts_crossing_command), w.data());
-    console_log_.push_back(trf("> crossing %u %s", uid, std::string(action).c_str()));
+    console_log_.push_back("> crossing " + std::to_string(uid) + " " + std::string(action));
 }
 
 void NetSession::send_command(const std::string_view line) {
