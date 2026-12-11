@@ -759,6 +759,17 @@ const CrossingInfo* CrossingSystem::info(const std::uint32_t uid) const {
     return found == crossings_.end() ? nullptr : &found->second.info;
 }
 
+std::optional<TrackPoint> CrossingSystem::point(const std::uint32_t uid) const {
+    const auto found = crossings_.find(uid);
+    if (found == crossings_.end()) return std::nullopt;
+    for (const auto rail : found->second.rail_items) {
+        const auto place = item_place_.find(rail);
+        if (place == item_place_.end()) continue;
+        if (const auto point = network_.point(place->second.node, place->second.offset)) return point;
+    }
+    return std::nullopt;
+}
+
 bool CrossingSystem::set_manual_mode(const std::uint32_t uid, const bool manual) {
     const auto found = crossings_.find(uid);
     if (found == crossings_.end()) return false;
