@@ -463,6 +463,10 @@ void TrackControl::draw(TrainView& trains, simulation::SignalSystem* signals) {
     }
     focused_ = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
     ImGui::TextDisabled(tr("%zu level crossings on the map"), crossing_marks_.size());
+    if (open_crossing_control_) {
+        ImGui::SameLine();
+        if (ImGui::SmallButton(tr("Crossing control"))) open_crossing_control_();
+    }
     poll_routing();
     // Its text wraps at its shown edge; what cannot (a row of buttons, a
     // table) scrolls sideways (2026-12-06, the organizer: the console's text
