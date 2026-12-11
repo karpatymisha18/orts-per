@@ -127,7 +127,7 @@ jobs:
           Copy-Item $exe.FullName artifacts/ARM-Dispatcher/ARM_Dispatcher.exe -Force
           @(
             'АРМ диспетчера — автономна версія',
-            'Не підключається до OpenRTS і не надсилає мережевих команд.',
+            'Мережеве вікно: TCP login OpenRTS через штатну бібліотеку openrts_net.',
             'Дані: %LOCALAPPDATA%\ARM-Dispatcher-Offline'
           ) | Set-Content artifacts/ARM-Dispatcher/README.txt -Encoding UTF8
       - name: Upload ARM Dispatcher artifact
