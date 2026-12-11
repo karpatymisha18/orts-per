@@ -696,31 +696,27 @@ private:
         map_.lines.clear();
         map_.marks.clear();
         map_.selected_train = selected_train_;
-        // Permanent X marks for every level crossing in the server's route
-        // map. World-object state is not owned by ServerSession yet, so these
-        // are location markers only (the client Track Control map adds state colours).
-        {
-            const auto& network = route.network();
-            const auto& database = network.database();
-            std::set<std::pair<long long, long long>> marked;
-            for (std::uint32_t node_id = 1; node_id < network.node_count(); ++node_id) {
-                const auto* node = network.node(node_id);
-                if (!node || node->kind != formats::TrackNodeKind::vector) continue;
-                for (const auto& placed : node->items) {
-                    if (placed.item >= database.items.size() ||
-                        database.items[placed.item].kind != formats::TrackItemKind::level_crossing) continue;
-                    const auto point = network.point(node_id, placed.offset);
-                    if (!point) continue;
-                    const auto x = static_cast<long long>(std::llround(
-                        (static_cast<double>(point->tile_x) * formats::route_tile_size + point->x) * 2.0));
-                    const auto z = static_cast<long long>(std::llround(
-                        (static_cast<double>(point->tile_z) * formats::route_tile_size + point->z) * 2.0));
-                    if (!marked.emplace(x, z).second) continue;
-                    map_.marks.push_back({.at = *point, .colour = IM_COL32(245, 245, 245, 255),
-                                          .letter = "X", .letter_colour = IM_COL32(25, 25, 25, 255),
-                                          .radius = 8.0f, .ring = false});
-                }
+        // The server map shows the live, server-authoritative crossing
+        // indications just as Track Control does: green open, amber warning,
+        // red closed. Selecting a crossing in the tab rings its map marker.
+        for (const auto uid : game.crossing_ids()) {
+            const auto point = game.crossing_point(uid);
+            const auto info = game.crossing_info(uid);
+            if (!point || !info) continue;
+            ImU32 colour = IM_COL32(45, 190, 80, 255);
+            const char* state = tr("open");
+            if (info->state == simulation::CrossingState::warned) {
+                colour = IM_COL32(245, 180, 35, 255);
+                state = tr("warning");
+            } else if (info->state == simulation::CrossingState::closed) {
+                colour = IM_COL32(220, 55, 50, 255);
+                state = tr("closed");
             }
+            const bool selected = selected_crossing_ == uid;
+            map_.marks.push_back({.at = *point, .colour = colour,
+                                  .letter = "П", .letter_colour = IM_COL32(15, 15, 15, 255),
+                                  .radius = selected ? 11.0f : 8.0f, .ring = selected,
+                                  .label = trf("UID %u: %s", uid, state)});
         }
         // The line (the Power supply tab's "on the map"): each stretch in
         // its supply type's colour (the .electrotype's), dead wire grey;
@@ -2299,6 +2295,23 @@ private:
         if (!selected_crossing_) return;
         ImGui::SeparatorText(trf("Control crossing UID %u", selected_crossing_).c_str());
         ImGui::TextWrapped("%s", game.crossing_report(selected_crossing_).c_str());
+        if (const auto info = game.crossing_info(selected_crossing_)) {
+            ImGui::SeparatorText(tr("Protecting train signals"));
+            if (info->protecting_signal_items.empty()) {
+                ImGui::TextDisabled("%s", tr("No protecting train signal is linked; moving-approach fallback is used."));
+            } else {
+                for (const auto item : info->protecting_signal_items) {
+                    std::string name;
+                    for (const auto& [candidate, signal_item] : s_.route().signal_names()) {
+                        if (signal_item == item) { name = candidate; break; }
+                    }
+                    ImGui::BulletText("%s — %s", name.empty() ? trf("signal item #%u", item).c_str() : name.c_str(),
+                                      game.signal_report(item).c_str());
+                }
+            }
+            ImGui::Text(tr("Barrier position: %.0f%%"), info->barrier_position * 100.0);
+            if (info->closing_pending) ImGui::Text(tr("Closing countdown: %.1f s"), info->close_remaining);
+        }
         const auto command = [&](const char* label, const GameServer::CrossingAction action) {
             if (!ImGui::Button(label)) return;
             std::string result;
