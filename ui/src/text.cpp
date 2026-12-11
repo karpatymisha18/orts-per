@@ -20,6 +20,14 @@ std::atomic<UiLanguage> current{UiLanguage::ukrainian};
 const std::unordered_map<std::string_view, const char*>& russian() {
     static std::unordered_map<std::string_view, const char*> table{
         {"Station dispatcher", "Диспетчерская станций"},
+        {"Select a station to inspect its track layout.", "Выберите станцию для просмотра схемы путей."},
+        {"Large-station schematic", "Схема крупной станции"},
+        {"Small-station schematic", "Схема малой станции"},
+        {"Turnouts: %zu", "Стрелок: %zu"},
+        {"Green +: straight", "Зелёный +: прямо"},
+        {"Yellow: diverging", "Жёлтый: боковое направление"},
+        {"Red ring: occupied turnout", "Красное кольцо: стрелка занята"},
+        {"Track occupancy and signal repeaters will appear when their live states are connected.", "Индикация занятости путей и повторители сигналов появятся после подключения их текущих состояний."},
         {"%zu stations", "Станций: %zu"},
         {"Station dispatcher###station_dispatcher", "Диспетчерская станций###station_dispatcher"},
         {"Route data: platform items from the loaded Track Database", "Данные маршрута: платформенные объекты загруженной базы путей"},
