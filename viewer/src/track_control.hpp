@@ -35,6 +35,7 @@ public:
     // Signal names (route database, Ctrl+F7) by signal object.
     void set_signal_names(std::function<std::string(std::uint32_t)> names) { map_.signal_name = std::move(names); }
     void set_crossing_marks(std::vector<trackmap::MapMark> marks) { crossing_marks_ = std::move(marks); }
+    void set_crossing_control(std::function<void()> open) { open_crossing_control_ = std::move(open); }
     // The route's .rtsdb: station route points, station routes and their paths.
     void set_route_database(formats::RouteDatabase database);
     [[nodiscard]] bool is_open() const noexcept { return open_; }
@@ -207,6 +208,7 @@ private:
     formats::RouteDatabase route_database_;
     simulation::StationRoutes station_routes_;
     std::vector<trackmap::MapMark> crossing_marks_;
+    std::function<void()> open_crossing_control_;
     bool open_ = false;
     bool centred_ = false;
     bool dispatcher_open_ = false;
