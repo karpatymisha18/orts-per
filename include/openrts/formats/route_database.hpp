@@ -26,7 +26,7 @@ struct RouteSignalUnit {
 // The RTS route database (`<route>/<RouteID>.rtsdb`, UTF-16 text,
 // SIMISA@@@@@@@@@@JINX1R0t; docs/reverse/dispatcher.md): the game reads the
 // signal names from it (Ctrl+F7), the dispatcher console also its station
-// routes. Only the signal units are read so far.
+// routes, route points and paths.
 // A place of the track in the route database: a position and the number
 // after it (a route point's end: its direction flag; a junction: the
 // branch its route takes).
