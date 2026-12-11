@@ -43,10 +43,12 @@ RouteDatabase parse_route_database(const std::string_view bytes) {
     for (auto& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     const std::string_view t = lower;
     const std::string_view o = *original;
-    const auto units = rts_find(t, "signalunits");
-    if (!units) return database;
-    auto within = *units;
-    while (const auto block = rts_find(t, "signalunit", within)) {
+    // SignalUnits is optional: some route databases contain station route
+    // points and paths without any signal units. Parse each top-level section
+    // independently so the absence of one does not hide the others.
+    if (const auto units = rts_find(t, "signalunits")) {
+        auto within = *units;
+        while (const auto block = rts_find(t, "signalunit", within)) {
         RouteSignalUnit unit;
         if (const auto position = rts_find(t, "position", *block)) {
             const auto v = tokens(t, *position);
@@ -63,8 +65,9 @@ RouteDatabase parse_route_database(const std::string_view bytes) {
         if (const auto flags = rts_find(t, "unitflags", *block)) unit.flags = static_cast<std::uint32_t>(std::strtoul(rts_token(t, flags->begin, flags->end).c_str(), nullptr, 16));
         if (const auto aspect = rts_find(t, "defaultaspect", *block)) unit.default_aspect = rts_token(o, aspect->begin, aspect->end);
         database.signal_units.push_back(std::move(unit));
-        within.begin = block->end + 1;
-        if (within.begin >= within.end) break;
+            within.begin = block->end + 1;
+            if (within.begin >= within.end) break;
+        }
     }
     // A position and the number after it: tile_x tile_z x y z value.
     const auto place = [&](const TextRange range) {
