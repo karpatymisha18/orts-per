@@ -4902,6 +4902,16 @@ std::vector<std::uint32_t> GameServer::crossing_ids() const {
     return impl_->crossings ? impl_->crossings->ids() : std::vector<std::uint32_t>{};
 }
 
+std::optional<simulation::CrossingInfo> GameServer::crossing_info(const std::uint32_t uid) const {
+    if (!impl_->crossings) return std::nullopt;
+    const auto* info = impl_->crossings->info(uid);
+    return info ? std::optional<simulation::CrossingInfo>(*info) : std::nullopt;
+}
+
+std::optional<simulation::TrackPoint> GameServer::crossing_point(const std::uint32_t uid) const {
+    return impl_->crossings ? impl_->crossings->point(uid) : std::nullopt;
+}
+
 std::string GameServer::crossing_report(const std::uint32_t uid) const {
     if (!impl_->crossings) return tr("level crossings are not loaded");
     const auto* info = impl_->crossings->info(uid);
