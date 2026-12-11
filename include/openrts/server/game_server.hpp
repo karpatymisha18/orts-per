@@ -19,6 +19,8 @@
 #include <openrts/server/server_route.hpp>
 #include <openrts/server/transport.hpp>
 #include <openrts/simulation/car_registry.hpp>
+#include <openrts/simulation/crossings.hpp>
+# include <openrts/simulation/track_network.hpp>
 
 namespace openrts::simulation {
 class Electrification;
@@ -397,6 +399,8 @@ public:
     [[nodiscard]] std::string crossing_list() const;
     [[nodiscard]] std::size_t crossing_count() const noexcept;
     [[nodiscard]] std::vector<std::uint32_t> crossing_ids() const;
+    [[nodiscard]] std::optional<simulation::CrossingInfo> crossing_info(std::uint32_t uid) const;
+    [[nodiscard]] std::optional<simulation::TrackPoint> crossing_point(std::uint32_t uid) const;
     bool kick(std::string_view nick, std::string& error);
     // The dispatcher makes a player another's helper (помощник машиниста) on
     // `train`, as RTS's dispatcher assigns helpers; nothing: he helps no
