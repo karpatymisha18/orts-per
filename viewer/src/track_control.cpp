@@ -50,6 +50,11 @@ constexpr double tile = 2048.0;
 TrackControl::TrackControl(simulation::TrackNetwork& network, const formats::RoutePosition origin)
     : network_(&network), origin_(origin), map_(network, origin) {}
 
+void TrackControl::set_route_database(formats::RouteDatabase database) {
+    route_database_ = std::move(database);
+    station_routes_ = simulation::StationRoutes::build(*network_, route_database_);
+}
+
 void TrackControl::show_train(TrainView& trains, const std::uint64_t train) {
     const auto* t = trains.train_by_id(train);
     const auto front = t && t->placed() ? t->front_end() : std::nullopt;
@@ -513,6 +518,38 @@ void TrackControl::draw_dispatcher_window(TrainView& trains) {
         ImGui::EndChild();
         ImGui::SameLine();
         if (ImGui::BeginChild("dispatcher_trains", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders)) {
+            ImGui::TextUnformatted(tr("Station route data (.rtsdb)"));
+            ImGui::Separator();
+            if (selected_station_ >= 0 && static_cast<std::size_t>(selected_station_) < map_.stations().size()) {
+                const auto& station_name = map_.stations()[static_cast<std::size_t>(selected_station_)].name;
+                std::size_t point_count = 0, route_count = 0;
+                for (const auto& point : route_database_.points) if (point.station == station_name) ++point_count;
+                for (const auto& route : station_routes_.routes()) if (route.data && route.data->station == station_name) ++route_count;
+                ImGui::Text("%s: %zu", tr("Route points"), point_count);
+                ImGui::Text("%s: %zu", tr("Station routes"), route_count);
+                if (point_count == 0 && route_count == 0)
+                    ImGui::TextDisabled("%s", tr("No station routes are defined in this route database."));
+                for (const auto& point : route_database_.points) {
+                    if (point.station != station_name) continue;
+                    ImGui::BulletText("%s", point.name.c_str());
+                }
+                for (const auto& route : station_routes_.routes()) {
+                    if (!route.data || route.data->station != station_name) continue;
+                    ImGui::Separator();
+                    ImGui::TextWrapped("%s  (%s -> %s)", route.data->name.c_str(), route.data->start.c_str(), route.data->end.c_str());
+                    ImGui::TextDisabled("%s: %zu", tr("Paths"), route.paths.size());
+                    for (const auto path_index : route.paths) {
+                        if (path_index >= station_routes_.paths().size()) continue;
+                        const auto& path = station_routes_.paths()[path_index];
+                        ImGui::BulletText("%s - %s", path.data ? path.data->name.c_str() : tr("Unnamed"),
+                                          (path.forward || path.backward) ? tr("laid on track") : tr("not laid on track"));
+                        if (!path.problem.empty()) ImGui::TextDisabled("%s", path.problem.c_str());
+                    }
+                }
+            } else {
+                ImGui::TextDisabled("%s", tr("Select a station to inspect its route data."));
+            }
+            ImGui::Separator();
             ImGui::TextUnformatted(tr("Trains in the current simulation"));
             ImGui::Separator();
             const auto summaries = trains.summaries();
