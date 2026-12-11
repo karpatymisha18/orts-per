@@ -199,7 +199,7 @@ public class MainActivity extends Activity {
     private int importUri(Uri uri) throws Exception {
         String name=displayName(uri).toLowerCase(Locale.ROOT);int total=0;
         if(name.endsWith(".zip")){
-            try(ZipInputStream zin=new ZipInputStream(getContentResolver().openInputStream(uri),StandardCharsets.UTF_8)){
+            try(ZipInputStream zin=new ZipInputStream(getContentResolver().openInputStream(uri))){
                 ZipEntry entry;
                 while((entry=zin.getNextEntry())!=null){
                     if(!entry.isDirectory()&&entry.getName().toLowerCase(Locale.ROOT).endsWith(".csv")){
@@ -258,7 +258,7 @@ public class MainActivity extends Activity {
     }
     private String csvCell(String value){String v=value==null?"":value;return "\""+v.replace("\"","\\"")+"\"";}
     private void exportUri(Uri uri)throws Exception{
-        try(OutputStream raw=getContentResolver().openOutputStream(uri);ZipOutputStream zip=new ZipOutputStream(raw,StandardCharsets.UTF_8)){
+        try(OutputStream raw=getContentResolver().openOutputStream(uri);ZipOutputStream zip=new ZipOutputStream(raw)){
             for(Journal j:journals){
                 zip.putNextEntry(new ZipEntry(j.key+".csv"));
                 StringBuilder csv=new StringBuilder();
