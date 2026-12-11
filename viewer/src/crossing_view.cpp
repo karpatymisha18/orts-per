@@ -423,20 +423,18 @@ void CrossingView::draw_panel(bool* open) {
             ImGui::TextWrapped("%s: %s", tr("Protecting train signals"), linked_signals.c_str());
         }
 
-        const bool server_authoritative = net_ && net_->openrts_server();
-        // Crossing control is a dedicated server command, available to an
-        // in-game OpenRTS client as well as the dispatcher console. The server
-        // remains authoritative and enforces every train/signal interlock.
-        const bool can_control = !net_ || server_authoritative;
+        // In a network game every control request goes to the server. The
+        // server validates the command and owns the authoritative crossing
+        // state; do not gate player controls on the optional OpenRTS hello.
+        const bool networked = net_ != nullptr;
+        const bool can_control = true;
         const auto issue_command = [&](const char* action, const auto& local_action) {
-            if (server_authoritative) {
+            if (networked) {
                 net_->send_crossing_command(uid, action);
                 return true;
             }
             return local_action();
         };
-        if (!can_control)
-            ImGui::TextDisabled("%s", tr("Crossing controls require the dispatcher console on the server"));
 
         bool automatic = !info->manual;
         ImGui::BeginDisabled(!can_control || info->emergency_open);
