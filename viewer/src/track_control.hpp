@@ -9,8 +9,10 @@
 #include <vector>
 
 #include <openrts/formats/route_world.hpp>
+#include <openrts/formats/route_database.hpp>
 #include <openrts/net/play.hpp>
 #include <openrts/simulation/signals.hpp>
+#include <openrts/simulation/station_routes.hpp>
 #include <openrts/simulation/track_network.hpp>
 #include <openrts/simulation/train_route.hpp>
 #include <openrts/trackmap/track_map.hpp>
@@ -33,6 +35,8 @@ public:
     // Signal names (route database, Ctrl+F7) by signal object.
     void set_signal_names(std::function<std::string(std::uint32_t)> names) { map_.signal_name = std::move(names); }
     void set_crossing_marks(std::vector<trackmap::MapMark> marks) { crossing_marks_ = std::move(marks); }
+    // The route's .rtsdb: station route points, station routes and their paths.
+    void set_route_database(formats::RouteDatabase database);
     [[nodiscard]] bool is_open() const noexcept { return open_; }
     // A consist is being placed (Esc drops it).
     [[nodiscard]] bool placing() const noexcept { return placement_.active; }
@@ -200,6 +204,8 @@ private:
     // A teleport to map point (x, z); `track` gives the height and heading.
     void request_teleport(double x, double z, const simulation::TrackPoint* track);
     trackmap::TrackMap map_;
+    formats::RouteDatabase route_database_;
+    simulation::StationRoutes station_routes_;
     std::vector<trackmap::MapMark> crossing_marks_;
     bool open_ = false;
     bool centred_ = false;
