@@ -138,9 +138,15 @@ static LRESULT CALLBACK graphproc(HWND h,UINT m,WPARAM w,LPARAM l){
  if(m==WM_SIZE){InvalidateRect(h,nullptr,TRUE);return 0;}if(m==WM_NCDESTROY){if(graphWindow==h)graphWindow=nullptr;return DefWindowProcW(h,m,w,l);}
  if(m==WM_PAINT){PAINTSTRUCT p;HDC dc=BeginPaint(h,&p);RECT r;GetClientRect(h,&r);FillRect(dc,&r,(HBRUSH)(COLOR_WINDOW+1));const wchar_t*heading=L"ГРАФІК ВИКОНАНОГО РУХУ ПОЇЗДІВ";TextOutW(dc,16,10,heading,(int)wcslen(heading));TextOutW(dc,16,34,routeInfo.c_str(),(int)routeInfo.size());
   auto ttIt=std::find_if(tables.begin(),tables.end(),[](const Table&t){return t.key==L"timetable";});if(ttIt==tables.end()){EndPaint(h,&p);return 0;}auto&tt=*ttIt;
-  // Станції в порядку журналу, не за абеткою; порожні станції не потрапляють у графік.
-  std::vector<std::wstring>stations;for(const auto&row:tt.rows)if(row.size()>2&&!row[2].empty()&&std::find(stations.begin(),stations.end(),row[2])==stations.end())stations.push_back(row[2]);
-  if(stations.empty()){const wchar_t*msg=L"Немає зупинок для побудови графіка. Внесіть поїзд, станції та час у журналі руху.";TextOutW(dc,20,90,msg,(int)wcslen(msg));SCROLLINFO si{};si.cbSize=sizeof(si);si.fMask=SIF_RANGE|SIF_PAGE|SIF_POS;si.nMin=0;si.nMax=0;si.nPage=1;si.nPos=0;SetScrollInfo(h,SB_VERT,&si,TRUE);EndPaint(h,&p);return 0;}
+  // Спочатку показуємо всі станції завантаженого маршруту, навіть якщо журнал руху ще порожній.
+  // Потім додаємо станції з розкладу, яких немає у файлах маршруту.
+  std::vector<std::wstring>stations=stationNames;
+  auto addStation=[&](const std::wstring&name){if(!name.empty()&&std::find(stations.begin(),stations.end(),name)==stations.end())stations.push_back(name);};
+  if(stations.empty())for(const auto&entry:routeStationTracks)addStation(entry.first);
+  auto stationTable=std::find_if(tables.begin(),tables.end(),[](const Table&t){return t.key==L"stations";});
+  if(stations.empty()&&stationTable!=tables.end())for(const auto&row:stationTable->rows)if(!row.empty())addStation(row[0]);
+  for(const auto&row:tt.rows)if(row.size()>2)addStation(row[2]);
+  if(stations.empty()){const wchar_t*msg=L"Станції не знайдені. Перевірте папку маршруту та файли TDB/RDB.";TextOutW(dc,20,90,msg,(int)wcslen(msg));SCROLLINFO si{};si.cbSize=sizeof(si);si.fMask=SIF_RANGE|SIF_PAGE|SIF_POS;si.nMin=0;si.nMax=0;si.nPage=1;si.nPos=0;SetScrollInfo(h,SB_VERT,&si,TRUE);EndPaint(h,&p);return 0;}
   const int left=230,top=118,right=(std::max)(left+160,(int)r.right-35),bottom=(std::max)(top+80,(int)r.bottom-76),width=right-left,visibleHeight=bottom-top,rowHeight=40;
   const int contentHeight=(std::max)(visibleHeight,(int)stations.size()*rowHeight),maxScroll=(std::max)(0,contentHeight-visibleHeight);graphScrollPos=std::clamp(graphScrollPos,0,maxScroll);
   SCROLLINFO si{};si.cbSize=sizeof(si);si.fMask=SIF_RANGE|SIF_PAGE|SIF_POS;si.nMin=0;si.nMax=contentHeight-1;si.nPage=(UINT)visibleHeight;si.nPos=graphScrollPos;SetScrollInfo(h,SB_VERT,&si,TRUE);
