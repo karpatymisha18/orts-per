@@ -3147,6 +3147,14 @@ const std::unordered_map<std::string_view, const char*>& russian() {
         {"ZG on", "Включить ЗГ"},
         {"ZG off", "Выключить ЗГ"},
         {"Protecting signals: STOP", "Защитные светофоры: СТОП"},
+        // Server dispatcher crossing window (Russian translations).
+        {"warning", "предупреждение"},
+        {"closed", "закрыто"},
+        {"UID %u: %s", "UID %u: %s"},
+        {"No protecting train signal is linked; moving-approach fallback is used.", "Защитный поездной светофор не привязан; используется резервный контроль по приближению поезда."},
+        {"signal item #%u", "элемент светофора №%u"},
+        {"Barrier position: %.0f%%", "Положение шлагбаумов: %.0f%%"},
+        {"Closing countdown: %.1f s", "До закрытия: %.1f с"},
     };
     // The server's messages and log (text_server.cpp, text_console.cpp), the
     // game's log (text_log_*.cpp) and the described types' labels
