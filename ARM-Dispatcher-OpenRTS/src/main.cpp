@@ -151,7 +151,8 @@ static LRESULT CALLBACK graphproc(HWND h,UINT m,WPARAM w,LPARAM l){
   const int contentHeight=(std::max)(visibleHeight,(int)stations.size()*rowHeight),maxScroll=(std::max)(0,contentHeight-visibleHeight);graphScrollPos=std::clamp(graphScrollPos,0,maxScroll);
   SCROLLINFO si{};si.cbSize=sizeof(si);si.fMask=SIF_RANGE|SIF_PAGE|SIF_POS;si.nMin=0;si.nMax=contentHeight-1;si.nPage=(UINT)visibleHeight;si.nPos=graphScrollPos;SetScrollInfo(h,SB_VERT,&si,TRUE);
   auto xof=[&](int t){return left+(int)((long long)t*width/1440);};auto yof=[&](const std::wstring&name){auto it=std::find(stations.begin(),stations.end(),name);return it==stations.end()?top:top+(int)(it-stations.begin())*rowHeight-graphScrollPos+rowHeight/2;};
-  IntersectClipRect(dc,left,top,right,bottom);HPEN grid=CreatePen(PS_SOLID,1,RGB(222,226,230));auto old=(HPEN)SelectObject(dc,grid);
+  // Не обрізати ліву колонку: назви станцій малюються ліворуч від часової сітки.
+  HPEN grid=CreatePen(PS_SOLID,1,RGB(222,226,230));auto old=(HPEN)SelectObject(dc,grid);
   for(int t=0;t<=1440;t+=60){int x=xof(t);MoveToEx(dc,x,top,nullptr);LineTo(dc,x,bottom);if(t%120==0){wchar_t label[16];swprintf_s(label,L"%02d:00",t/60);TextOutW(dc,x-20,top-22,label,(int)wcslen(label));}}
   for(size_t i=0;i<stations.size();++i){int y=top+(int)i*rowHeight-graphScrollPos+rowHeight/2;if(y<top-rowHeight/2||y>bottom+rowHeight/2)continue;MoveToEx(dc,left,y,nullptr);LineTo(dc,right,y);TextOutW(dc,12,y-9,stations[i].c_str(),(int)stations[i].size());}
   SelectObject(dc,old);DeleteObject(grid);std::map<std::wstring,std::vector<const std::vector<std::wstring>*>>trains;for(const auto&row:tt.rows)if(row.size()>=9&&!row[0].empty()&&!row[2].empty())trains[row[0]].push_back(&row);
