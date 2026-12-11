@@ -512,7 +512,7 @@ public:
             // is the map; a player's is a view only (the trains, junctions
             // and signals, their info, "Teleport here"; 2026-11-30).
             track_control_ = std::make_unique<TrackControl>(track_->network(), origin_);
-            track_control_->set_route_database(formats::load_route_database(content_.vfs(), route_));
+            track_control_->set_route_database(formats::load_route_database(*content_.vfs(), route_));
             if (content_.connection() && !content_.console()) track_control_->set_read_only(true);
             if (content_.track_control() || content_.console()) track_control_->open();
             if (signals_ && track_control_) {
