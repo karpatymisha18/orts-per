@@ -495,16 +495,12 @@ void TrackControl::draw_dispatcher_window(TrainView& trains) {
 #ifdef OPENRTS_HAS_IMGUI
     if (!dispatcher_open_) return;
     if (ImGui::Begin(tr("Station dispatcher###station_dispatcher"), &dispatcher_open_)) {
-        ImGui::TextDisabled(tr("Route data: platform items from the loaded Track Database"));
-        ImGui::Separator();
-        const float left_width = 270.0f;
+        const auto& stations = map_.stations();
+        const float left_width = 245.0f;
         if (ImGui::BeginChild("dispatcher_stations", ImVec2(left_width, 0.0f), ImGuiChildFlags_Borders)) {
             ImGui::TextUnformatted(tr("Stations"));
             ImGui::Separator();
-            const auto& stations = map_.stations();
-            if (stations.empty()) {
-                ImGui::TextWrapped("%s", tr("No named platform items were found in this route."));
-            }
+            if (stations.empty()) ImGui::TextWrapped("%s", tr("No named platform items were found in this route."));
             for (std::size_t i = 0; i < stations.size(); ++i) {
                 const bool selected = selected_station_ == static_cast<int>(i);
                 if (ImGui::Selectable(stations[i].name.c_str(), selected)) {
@@ -517,41 +513,108 @@ void TrackControl::draw_dispatcher_window(TrainView& trains) {
         }
         ImGui::EndChild();
         ImGui::SameLine();
-        if (ImGui::BeginChild("dispatcher_trains", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders)) {
-            ImGui::TextUnformatted(tr("Station route data (.rtsdb)"));
-            ImGui::Separator();
-            if (selected_station_ >= 0 && static_cast<std::size_t>(selected_station_) < map_.stations().size()) {
-                const auto& station_name = map_.stations()[static_cast<std::size_t>(selected_station_)].name;
-                std::size_t point_count = 0, route_count = 0;
-                for (const auto& point : route_database_.points) if (point.station == station_name) ++point_count;
-                for (const auto& route : station_routes_.routes()) if (route.data && route.data->station == station_name) ++route_count;
-                ImGui::Text("%s: %zu", tr("Route points"), point_count);
-                ImGui::Text("%s: %zu", tr("Station routes"), route_count);
-                if (point_count == 0 && route_count == 0)
-                    ImGui::TextDisabled("%s", tr("No station routes are defined in this route database."));
-                for (const auto& point : route_database_.points) {
-                    if (point.station != station_name) continue;
-                    ImGui::BulletText("%s", point.name.c_str());
-                }
-                for (const auto& route : station_routes_.routes()) {
-                    if (!route.data || route.data->station != station_name) continue;
-                    ImGui::Separator();
-                    ImGui::TextWrapped("%s  (%s -> %s)", route.data->name.c_str(), route.data->start.c_str(), route.data->end.c_str());
-                    ImGui::TextDisabled("%s: %zu", tr("Paths"), route.paths.size());
-                    for (const auto path_index : route.paths) {
-                        if (path_index >= station_routes_.paths().size()) continue;
-                        const auto& path = station_routes_.paths()[path_index];
-                        ImGui::BulletText("%s - %s", path.data ? path.data->name.c_str() : tr("Unnamed"),
-                                          (path.forward || path.backward) ? tr("laid on track") : tr("not laid on track"));
-                        if (!path.problem.empty()) ImGui::TextDisabled("%s", path.problem.c_str());
+
+        if (ImGui::BeginChild("dispatcher_station_panel", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders)) {
+            if (selected_station_ < 0 || static_cast<std::size_t>(selected_station_) >= stations.size()) {
+                ImGui::TextDisabled("%s", tr("Select a station to inspect its track layout."));
+            } else {
+                const auto& station = stations[static_cast<std::size_t>(selected_station_)];
+                ImGui::Text("%s", station.name.c_str());
+                ImGui::SameLine();
+                ImGui::TextDisabled(tr("%u platform items"), station.items);
+                ImGui::Separator();
+
+                // Draw a real, local schematic from the loaded TrackNetwork.
+                // No synthetic tracks or guessed train occupancy are shown.
+                struct Segment { ImVec2 a, b; };
+                struct SwitchMark { ImVec2 p; bool normal; bool occupied; std::uint32_t node; };
+                std::vector<std::pair<double, double>> world;
+                std::vector<std::vector<simulation::TrackPoint>> lines;
+                std::vector<SwitchMark> switches;
+                constexpr double radius = 1200.0;
+                std::size_t junction_count = 0;
+                for (std::uint32_t n = 1; n < network_->node_count(); ++n) {
+                    const auto* node = network_->node(n);
+                    if (!node) continue;
+                    if (node->kind == formats::TrackNodeKind::vector && node->length > 0.0) {
+                        std::vector<simulation::TrackPoint> line;
+                        const auto samples = map_.along(n, 0.0, node->length);
+                        bool near = false;
+                        for (const auto& p : samples) {
+                            const double x = map_.world_x(p), z = map_.world_z(p);
+                            if (std::hypot(x - station.x, z - station.z) <= radius) near = true;
+                        }
+                        if (near && samples.size() > 1) lines.push_back(samples);
+                    } else if (node->kind == formats::TrackNodeKind::junction) {
+                        const auto p = network_->node_position(n);
+                        if (!p) continue;
+                        const double x = map_.world_x(*p), z = map_.world_z(*p);
+                        if (std::hypot(x - station.x, z - station.z) > radius) continue;
+                        const auto* state = network_->junction(n);
+                        if (!state) continue;
+                        ++junction_count;
+                        switches.push_back({{}, state->selected == state->main_route, state->occupied, n});
                     }
                 }
-            } else {
-                ImGui::TextDisabled("%s", tr("Select a station to inspect its route data."));
+
+                const bool large_station = junction_count >= 5;
+                const ImVec2 canvas_origin = ImGui::GetCursorScreenPos();
+                const ImVec2 available = ImGui::GetContentRegionAvail();
+                const float canvas_w = (std::max)(available.x, 320.0f);
+                const float canvas_h = (std::max)(available.y - 105.0f, large_station ? 420.0f : 300.0f);
+                ImGui::InvisibleButton("station_mimic_canvas", ImVec2(canvas_w, canvas_h));
+                ImDrawList* draw = ImGui::GetWindowDrawList();
+                const ImVec2 lo(canvas_origin.x + 18.0f, canvas_origin.y + 18.0f);
+                const ImVec2 hi(canvas_origin.x + canvas_w - 18.0f, canvas_origin.y + canvas_h - 18.0f);
+                draw->AddRectFilled(lo, hi, IM_COL32(28, 34, 32, 255), 5.0f);
+                const float sx = (hi.x - lo.x) / static_cast<float>(radius * 2.0);
+                const float sy = (hi.y - lo.y) / static_cast<float>(radius * 2.0);
+                const float scale = (std::min)(sx, sy);
+                const auto screen = [&](double x, double z) {
+                    return ImVec2(lo.x + (static_cast<float>(x - station.x) + static_cast<float>(radius)) * scale,
+                                  lo.y + (static_cast<float>(z - station.z) + static_cast<float>(radius)) * scale);
+                };
+                for (const auto& line : lines) {
+                    for (std::size_t i = 1; i < line.size(); ++i) {
+                        const double ax = map_.world_x(line[i - 1]), az = map_.world_z(line[i - 1]);
+                        const double bx = map_.world_x(line[i]), bz = map_.world_z(line[i]);
+                        if (std::hypot(ax - station.x, az - station.z) > radius * 1.15 &&
+                            std::hypot(bx - station.x, bz - station.z) > radius * 1.15) continue;
+                        draw->AddLine(screen(ax, az), screen(bx, bz), IM_COL32(150, 158, 154, 255), large_station ? 7.0f : 6.0f);
+                        draw->AddLine(screen(ax, az), screen(bx, bz), IM_COL32(54, 63, 59, 255), 2.0f);
+                    }
+                }
+                for (auto& mark : switches) {
+                    const auto* node = network_->node(mark.node);
+                    const auto p = network_->node_position(mark.node);
+                    if (!node || !p) continue;
+                    mark.p = screen(map_.world_x(*p), map_.world_z(*p));
+                    const ImU32 colour = mark.normal ? IM_COL32(55, 205, 105, 255) : IM_COL32(240, 190, 45, 255);
+                    draw->AddCircleFilled(mark.p, large_station ? 9.0f : 7.0f, IM_COL32(15, 18, 17, 255));
+                    draw->AddCircle(mark.p, large_station ? 8.0f : 6.0f, colour, 0, 2.5f);
+                    if (mark.normal) {
+                        draw->AddLine(ImVec2(mark.p.x - 4, mark.p.y), ImVec2(mark.p.x + 4, mark.p.y), colour, 2.0f);
+                        draw->AddLine(ImVec2(mark.p.x, mark.p.y - 4), ImVec2(mark.p.x, mark.p.y + 4), colour, 2.0f);
+                    } else {
+                        draw->AddLine(ImVec2(mark.p.x - 3, mark.p.y - 3), ImVec2(mark.p.x + 3, mark.p.y + 3), colour, 2.5f);
+                        draw->AddLine(ImVec2(mark.p.x - 3, mark.p.y + 3), ImVec2(mark.p.x + 3, mark.p.y - 3), colour, 2.5f);
+                    }
+                    if (mark.occupied) draw->AddCircle(mark.p, 12.0f, IM_COL32(235, 65, 55, 255), 0, 2.0f);
+                }
+
+                ImGui::TextDisabled("%s", large_station ? tr("Large-station schematic") : tr("Small-station schematic"));
+                ImGui::SameLine();
+                ImGui::TextDisabled(tr("Turnouts: %zu"), junction_count);
+                ImGui::TextColored(ImVec4(0.25f, 0.85f, 0.45f, 1.0f), "%s", tr("Green +: straight"));
+                ImGui::SameLine();
+                ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.2f, 1.0f), "%s", tr("Yellow: diverging"));
+                ImGui::SameLine();
+                ImGui::TextDisabled("%s", tr("Red ring: occupied turnout"));
+                ImGui::TextDisabled("%s", tr("Track occupancy and signal repeaters will appear when their live states are connected."));
             }
+
             ImGui::Separator();
             ImGui::TextUnformatted(tr("Trains in the current simulation"));
-            ImGui::Separator();
             const auto summaries = trains.summaries();
             if (summaries.empty()) ImGui::TextDisabled("%s", tr("No trains are currently registered."));
             for (const auto& summary : summaries) {
