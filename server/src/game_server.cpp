@@ -1926,11 +1926,10 @@ void GameServer::received(const ConnectionId connection, const std::uint16_t id,
     }
     if (!user->playing) return;
 
-    // The in-game crossing panel is available to OpenRTS players and
-    // dispatcher consoles. Only the server changes crossing state; all
-    // commands pass through the same safety-interlocked control function.
+    // Any active player or dispatcher may use the in-game crossing panel.
+    // The server remains the sole authority: every request passes through
+    // control_crossing() and its train/route/signal safety interlocks.
     if (id == P(Package::openrts_crossing_command)) {
-        if (!user->openrts && !user->console) return;
         net::WireReader r(body);
         const auto uid = r.u32();
         const auto code = r.u8();
