@@ -256,7 +256,7 @@ public class MainActivity extends Activity {
         if(cell.length()>0||!row.isEmpty()){row.add(cell.toString().replace("\r",""));rows.add(row);}
         return rows;
     }
-    private String csvCell(String value){String v=value==null?"":value;return "\""+v.replace("\"","\\"")+"\"";}
+    private String csvCell(String value){String v=value==null?"":value;return "\""+v.replace("\"","\"\"")+"\"";}
     private void exportUri(Uri uri)throws Exception{
         try(OutputStream raw=getContentResolver().openOutputStream(uri);ZipOutputStream zip=new ZipOutputStream(raw)){
             for(Journal j:journals){
