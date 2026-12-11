@@ -3,6 +3,7 @@
 #include "network_panel.hpp"
 #include <openrts/net/connection.hpp>
 #include <openrts/net/packages.hpp>
+#include <openrts/net/play.hpp>
 #include <memory>
 #include <string>
 #include <sstream>
@@ -59,6 +60,55 @@ void poll_server() {
    <<(name.empty()?L"невідомий пакет":std::wstring(name.begin(),name.end()))
    <<L"  ("<<std::dec<<p.body.size()<<L" байт)";
   log_line(s.str());
+  using openrts::net::Package;
+  if(p.id==openrts::net::id(Package::console_state)) {
+   if(const auto state=openrts::net::decode_console_state(p.body)) {
+    std::wostringstream summary;
+    summary<<L"  ДИСПЕТЧЕРСЬКИЙ СТАН: поїздів "<<state->trains.size()<<L", користувачів "<<state->users.size()
+           <<L", сегментів маршрутів "<<state->segments.size()<<L", час "<<std::fixed<<std::setprecision(0)<<state->time<<L" с"
+           <<(state->paused?L", пауза":L"")<<(state->admits?L", вхід дозволено":L", вхід заборонено");
+    log_line(summary.str());
+    for(const auto& t:state->trains) {
+     std::wostringstream row;
+     row<<L"    Поїзд №"<<t.number<<L" [ID "<<t.id<<L"]  "<<(t.stands?L"стоїть":L"рухається")
+        <<L", "<<std::fixed<<std::setprecision(1)<<t.speed*3.6f<<L" км/год, вагонів "<<t.cars
+        <<L", стрілок маршруту "<<t.route_junctions<<L", власник "<<t.owner;
+     log_line(row.str());
+    }
+   } else log_line(L"  Помилка декодування console_state (0x45F2).");
+  } else if(p.id==openrts::net::id(Package::openrts_console_heads)) {
+   if(const auto heads=openrts::net::decode_console_heads(p.body)) {
+    log_line(L"  ГОЛОВИ ПОЇЗДІВ: "+std::to_wstring(heads->size()));
+    for(const auto& h:*heads) {
+     std::wostringstream row; row<<L"    Поїзд "<<h.train<<L": голова "<<static_cast<unsigned>(h.head)
+       <<L", напрям "<<static_cast<unsigned>(h.motion)<<(h.head_by_dispatcher?L", задано ДСП":L"");
+     log_line(row.str());
+    }
+   } else log_line(L"  Помилка декодування 0x45E7.");
+  } else if(p.id==openrts::net::id(Package::openrts_console_waiting)) {
+   if(const auto routes=openrts::net::decode_console_waiting(p.body)) {
+    log_line(L"  МАРШРУТИ В ОЧІКУВАННІ: "+std::to_wstring(routes->size()));
+    for(const auto& route:*routes) log_line(L"    Поїзд "+std::to_wstring(route.train)+L": "+
+      std::wstring(route.why.begin(),route.why.end())+L", очікує "+std::to_wstring(route.waited)+L" с");
+   } else log_line(L"  Помилка декодування 0x45E6.");
+  } else if(p.id==openrts::net::id(Package::openrts_console_free_routes)) {
+   if(const auto routes=openrts::net::decode_console_free_routes(p.body)) {
+    log_line(L"  ВІЛЬНІ МАРШРУТИ: "+std::to_wstring(routes->size()));
+    for(const auto& route:*routes) log_line(L"    №"+std::to_wstring(route.number)+L" "+
+      std::wstring(route.label.begin(),route.label.end())+L", поїзд "+std::to_wstring(route.train));
+   } else log_line(L"  Помилка декодування 0x45E1.");
+  } else if(p.id==openrts::net::id(Package::openrts_crossings)) {
+   if(const auto crossings=openrts::net::decode_crossings(p.body)) {
+    log_line(L"  ПЕРЕЇЗДИ OpenRTS: "+std::to_wstring(crossings->size()));
+    for(const auto& crossing:*crossings) {
+     const wchar_t* state=crossing.state==0?L"відкритий":crossing.state==1?L"попередження / рух":L"закритий";
+     std::wostringstream row; row<<L"    UID "<<crossing.uid<<L": "<<state<<L", шлагбаум "
+       <<std::fixed<<std::setprecision(0)<<crossing.barrier_position*100.0f<<L"%, до закриття "
+       <<crossing.close_remaining<<L" с, прапорці 0x"<<std::hex<<static_cast<unsigned>(crossing.flags);
+     log_line(row.str());
+    }
+   } else log_line(L"  Помилка декодування 0x45DC.");
+  }
   if(p.id==openrts::net::id(openrts::net::Package::server_down)) {
    log_line(L"Сервер завершив з'єднання."); KillTimer(panel,1); connection.reset(); update_buttons(); return;
   }
