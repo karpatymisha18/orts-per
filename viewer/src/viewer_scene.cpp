@@ -514,6 +514,7 @@ public:
             track_control_ = std::make_unique<TrackControl>(track_->network(), origin_);
             track_control_->set_route_database(formats::load_route_database(*content_.vfs(), route_));
             if (content_.connection() && !content_.console()) track_control_->set_read_only(true);
+            track_control_->set_crossing_control([this] { crossing_panel_open_ = true; });
             if (content_.track_control() || content_.console()) track_control_->open();
             if (signals_ && track_control_) {
                 track_control_->set_signal_names([signals = signals_.get()](const std::uint32_t object) {
