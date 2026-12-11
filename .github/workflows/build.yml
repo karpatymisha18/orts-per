@@ -126,8 +126,8 @@ jobs:
           New-Item -ItemType Directory -Force -Path artifacts/ARM-Dispatcher | Out-Null
           Copy-Item $exe.FullName artifacts/ARM-Dispatcher/ARM_Dispatcher.exe -Force
           @(
-            'АРМ диспетчера — автономна версія',
-            'Мережеве вікно: TCP login OpenRTS через штатну бібліотеку openrts_net.',
+            'АРМ диспетчера — OpenRTS network panel',
+            'OpenRTS TCP login and dispatcher telemetry use the native openrts_net library.',
             'Дані: %LOCALAPPDATA%\ARM-Dispatcher-Offline'
           ) | Set-Content artifacts/ARM-Dispatcher/README.txt -Encoding UTF8
       - name: Upload ARM Dispatcher artifact
