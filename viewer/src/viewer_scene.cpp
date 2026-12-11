@@ -513,7 +513,7 @@ public:
             // and signals, their info, "Teleport here"; 2026-11-30).
             track_control_ = std::make_unique<TrackControl>(track_->network(), origin_);
             track_control_->set_route_database(formats::load_route_database(*content_.vfs(), route_));
-            if (content_.connection() && !content_.console()) track_control_->set_read_only(true);
+            // Network players get an interactive map; all mutations below are routed through server callbacks.
             track_control_->set_crossing_control([this] { crossing_panel_open_ = true; });
             if (content_.track_control() || content_.console()) track_control_->open();
             if (signals_ && track_control_) {
@@ -548,10 +548,14 @@ public:
                     train_->set_network(true);
                     train_->set_console(content_.console());
                     track_->network().set_switches_stay(true);
-                    if (track_control_ && track_control_->read_only()) {
+                    if (track_control_ && !content_.console()) {
                         // A player's map: the trains' numbers and names as
                         // the server keeps them, nothing sent.
                         track_control_->set_network_actions({
+                            .throw_junction = [net = net_.get()](const std::uint32_t node, const std::uint32_t branch) {
+                                // A player asks the server to throw an unlocked, unoccupied junction.
+                                net->ask_junction(node, branch);
+                            },
                             .train_names = [net = net_.get()](const std::uint64_t train) -> std::pair<std::string, std::string> {
                                 const auto id = net->server_train(train);
                                 if (!id) return {};
