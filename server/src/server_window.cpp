@@ -846,6 +846,23 @@ private:
             if (!io.WantTextInput && !menu_open && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) routing_.active = false;
         } else if (frame.left_click && frame.left_click->kind == trackmap::PickKind::train) {
             selected_train_ = static_cast<std::uint32_t>(frame.left_click->train);
+        } else if (frame.left_click && frame.left_click->kind == trackmap::PickKind::track) {
+            // A left click near a crossing marker selects that crossing in
+            // the server's control tab, so the map and panel stay in sync.
+            double nearest = 18.0;
+            std::uint32_t picked = 0;
+            for (const auto uid : s_.game().crossing_ids()) {
+                const auto point = s_.game().crossing_point(uid);
+                if (!point) continue;
+                const double x = static_cast<double>(point->tile_x) * formats::route_tile_size + point->x;
+                const double z = static_cast<double>(point->tile_z) * formats::route_tile_size + point->z;
+                const double distance = std::hypot(frame.left_click->x - x, frame.left_click->z - z);
+                if (distance < nearest) {
+                    nearest = distance;
+                    picked = uid;
+                }
+            }
+            if (picked) selected_crossing_ = picked;
         }
         if (frame.right_click) {
             menu_ = *frame.right_click;
