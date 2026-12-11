@@ -159,7 +159,12 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
                           const float gain, const simulation::SpeedLimits* limits, simulation::SignalSystem* signals,
                           const simulation::Dispatcher* dispatcher, NetSession* net) {
     net_ = net;
-    const bool server_authoritative = net_ && net_->openrts_server();
+    // A dispatcher logs in as a console and deliberately does not send the
+    // player-only openrts_hello (the server rejects it for console users).
+    // Any live NetSession is therefore enough to identify an authoritative
+    // server session; otherwise the dispatcher ran a second local crossing
+    // controller and ignored the server's 0x45DC snapshots.
+    const bool server_authoritative = net_ != nullptr;
     // Complete the background load of all world tiles containing track
     // crossing items. Their automation is independent of camera visibility.
     for (auto it = loading_.begin(); it != loading_.end();) {
