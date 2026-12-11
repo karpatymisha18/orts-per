@@ -20,7 +20,7 @@
 #include <openrts/server/transport.hpp>
 #include <openrts/simulation/car_registry.hpp>
 #include <openrts/simulation/crossings.hpp>
-# include <openrts/simulation/track_network.hpp>
+#include <openrts/simulation/track_network.hpp>
 
 namespace openrts::simulation {
 class Electrification;
