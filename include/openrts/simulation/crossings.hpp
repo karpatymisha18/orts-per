@@ -75,6 +75,7 @@ public:
     [[nodiscard]] bool closed(std::uint32_t road_item) const;
     [[nodiscard]] double half_width(std::uint32_t road_item) const;
     [[nodiscard]] const CrossingInfo* info(std::uint32_t uid) const;
+    [[nodiscard]] std::optional<TrackPoint> point(std::uint32_t uid) const;
     // Manual commands are safety-interlocked: opening is refused while a train
     // occupies, approaches, or has a reserved route through the crossing.
     bool set_manual_mode(std::uint32_t uid, bool manual);
