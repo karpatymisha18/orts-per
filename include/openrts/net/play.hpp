@@ -465,6 +465,7 @@ struct CrossingWireState {
     std::uint8_t flags{}; // bit 0 occupied, 1 approaching, 2 signal zone, 3 ZG, 4 signal STOP locked, 5 emergency, 6 manual, 7 route reserved
     float barrier_position{};
     float close_remaining{};
+    std::uint8_t approach_directions{};
 };
 [[nodiscard]] Bytes encode_crossings(const std::vector<CrossingWireState>& crossings);
 [[nodiscard]] std::optional<std::vector<CrossingWireState>> decode_crossings(ByteView body);
