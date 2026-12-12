@@ -710,6 +710,53 @@ void ConsolePanel::draw(NetSession& net, TrainView& trains, TrackControl* map, c
             if (ImGui::CollapsingHeader(tr("Placements"))) placements(net, trains);
             ImGui::EndTabItem();
         }
+        if (ImGui::BeginTabItem(tr("Crossings"))) {
+            const auto& crossings = net.crossing_states();
+            ImGui::Text("%s: %zu", tr("Route crossings"), crossings.size());
+            ImGui::TextDisabled("%s", tr("The server is authoritative; commands are checked by its interlocking."));
+            if (crossings.empty()) {
+                ImGui::TextDisabled("%s", tr("Waiting for the server's crossing snapshot (0x45DC)..."));
+            }
+            for (const auto& crossing : crossings) {
+                ImGui::PushID(static_cast<int>(crossing.uid));
+                const char* state = crossing.state == 2 ? tr("CLOSED") : crossing.state == 1 ? tr("WARNING / MOVING") : tr("OPEN");
+                const ImVec4 colour = crossing.state == 2 ? ImVec4(0.90f, 0.20f, 0.16f, 1.0f)
+                                      : crossing.state == 1 ? ImVec4(1.0f, 0.68f, 0.12f, 1.0f)
+                                                            : ImVec4(0.25f, 0.78f, 0.38f, 1.0f);
+                ImGui::Separator();
+                ImGui::Text("%s #%u", tr("Crossing"), crossing.uid);
+                ImGui::SameLine();
+                ImGui::TextColored(colour, "%s", state);
+                ImGui::ProgressBar(std::clamp(crossing.barrier_position, 0.0f, 1.0f), ImVec2(-FLT_MIN, 0.0f),
+                                   tr("Barrier position"));
+                if (crossing.flags & 0x01u) { ImGui::SameLine(); ImGui::TextColored(ImVec4(1,0.25f,0.2f,1), "%s", tr("OCCUPIED")); }
+                if (crossing.flags & 0x02u) { ImGui::SameLine(); ImGui::TextColored(ImVec4(1,0.68f,0.12f,1), "%s", tr("APPROACHING")); }
+                if (crossing.flags & 0x04u) { ImGui::SameLine(); ImGui::TextColored(ImVec4(1,0.25f,0.2f,1), "%s", tr("SIGNAL ZONE")); }
+                if (crossing.flags & 0x10u) ImGui::TextColored(ImVec4(1,0.25f,0.2f,1), "%s", tr("Protecting signal locked at STOP"));
+                if (crossing.flags & 0x20u) ImGui::TextColored(ImVec4(1,0.25f,0.2f,1), "%s", tr("EMERGENCY"));
+                if (crossing.flags & 0x40u) ImGui::TextDisabled("%s", tr("Manual mode"));
+                if (crossing.flags & 0x80u) ImGui::Text("%s", tr("Route reserved"));
+                ImGui::Text("%s: %.1f s", tr("Time to close"), crossing.close_remaining);
+                ImGui::BeginDisabled(!net.console());
+                if (ImGui::Button(tr("Automatic"))) net.send_crossing_command(crossing.uid, "auto");
+                ImGui::SameLine();
+                if (ImGui::Button(tr("Manual"))) net.send_crossing_command(crossing.uid, "manual");
+                ImGui::SameLine();
+                if (ImGui::Button(tr("Close"))) net.send_crossing_command(crossing.uid, "close");
+                ImGui::SameLine();
+                if (ImGui::Button(tr("Open"))) net.send_crossing_command(crossing.uid, "open");
+                if (ImGui::Button(tr("Emergency open"))) net.send_crossing_command(crossing.uid, "avo");
+                ImGui::SameLine();
+                if (ImGui::Button(tr("Reset emergency"))) net.send_crossing_command(crossing.uid, "reset");
+                ImGui::SameLine();
+                if (ImGui::Button((crossing.flags & 0x08u) ? tr("Disable ZG") : tr("Enable ZG")))
+                    net.send_crossing_command(crossing.uid, (crossing.flags & 0x08u) ? "zg-off" : "zg-on");
+                ImGui::EndDisabled();
+                if (!net.console()) ImGui::TextDisabled("%s", tr("Dispatcher console login required for control."));
+                ImGui::PopID();
+            }
+            ImGui::EndTabItem();
+        }
         if (ImGui::BeginTabItem(tr("Server"))) {
             // The players.
             if (ImGui::CollapsingHeader(tr("Players"), ImGuiTreeNodeFlags_DefaultOpen) && state) {
