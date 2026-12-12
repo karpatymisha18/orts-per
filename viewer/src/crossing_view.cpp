@@ -410,6 +410,20 @@ void CrossingView::draw_panel(bool* open) {
         } else ImGui::TextDisabled("%s", tr("White moon light"));
         if (info->occupied) ImGui::TextDisabled("%s", tr("Train on crossing"));
         else if (info->protected_by_train) ImGui::TextDisabled("%s", tr("Train approaches"));
+        const ImVec2 approach_pos = ImGui::GetCursorScreenPos();
+        ImDrawList* approach_draw = ImGui::GetWindowDrawList();
+        approach_draw->AddCircleFilled(ImVec2(approach_pos.x + 6.0f, approach_pos.y + 7.0f), 5.0f,
+                                       info->approach_even ? IM_COL32(255, 190, 35, 255) : IM_COL32(65, 55, 35, 255));
+        ImGui::Dummy(ImVec2(14.0f, 14.0f));
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", tr("Even approach (Ч / ПЧ / 2 / З2)"));
+        ImGui::SameLine();
+        const ImVec2 odd_pos = ImGui::GetCursorScreenPos();
+        approach_draw->AddCircleFilled(ImVec2(odd_pos.x + 6.0f, odd_pos.y + 7.0f), 5.0f,
+                                       info->approach_odd ? IM_COL32(255, 190, 35, 255) : IM_COL32(65, 55, 35, 255));
+        ImGui::Dummy(ImVec2(14.0f, 14.0f));
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", tr("Odd approach (Н / ПН / 1 / З1)"));
         if (info->route_reserved) ImGui::TextDisabled("%s", tr("A dispatcher route is reserved through this crossing"));
 
         std::string linked_signals;
@@ -516,7 +530,8 @@ void CrossingView::apply_server_states(const std::span<const net::CrossingWireSt
     // Keep only the simulation snapshot here. The regular visual update below
     // compares old and new states once, animates lights and records transitions.
     for (const auto& state : states)
-        crossings_sim_->apply_server_state(state.uid, state.state, state.flags, state.barrier_position, state.close_remaining);
+        crossings_sim_->apply_server_state(state.uid, state.state, state.flags, state.barrier_position, state.close_remaining,
+                                           state.approach_directions);
 }
 
 void CrossingView::stop_sound(audio::VoiceSink& sink) {
