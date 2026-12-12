@@ -177,8 +177,37 @@ void CrossingSystem::refresh_signal_links(SignalSystem* signals) {
     for (auto& [_, crossing] : crossings_) crossing.info.protecting_signal_items.clear();
     if (!signals || max_approach_ <= 0.0) return;
 
+    // A crossing is protected by the railway signals in its physical
+    // neighbourhood, not only by heads that happen to face it along the same
+    // vector-node path. Real stations often have parallel tracks and signals
+    // on both sides of the road crossing.
+    std::unordered_map<std::uint32_t, glm::dvec2> crossing_centres;
+    for (const auto& [uid, crossing] : crossings_) {
+        glm::dvec2 sum{0.0, 0.0};
+        std::size_t count = 0;
+        for (const auto rail : crossing.rail_items) {
+            const auto place = item_place_.find(rail);
+            if (place == item_place_.end()) continue;
+            const auto point = network_.point(place->second.node, place->second.offset);
+            if (!point) continue;
+            const auto xz = world_xz(*point);
+            if (!xz) continue;
+            sum += *xz;
+            ++count;
+        }
+        if (count != 0) crossing_centres.emplace(uid, sum / static_cast<double>(count));
+    }
+
+    const auto add_link = [&](Crossing& crossing, const std::uint32_t signal_item) {
+        auto& items = crossing.info.protecting_signal_items;
+        if (std::find(items.begin(), items.end(), signal_item) == items.end())
+            items.push_back(signal_item);
+    };
+
     for (const auto& head : signals->heads()) {
         if (!head.placed || !is_crossing_protecting_head(head)) continue;
+
+        // Keep topology-based association for exact same-track protection.
         const auto path = look_ahead(
             network_, head.node, head.offset, head.forward, max_approach_,
             [](const formats::TrackItem& item) {
@@ -194,12 +223,25 @@ void CrossingSystem::refresh_signal_links(SignalSystem* signals) {
             for (const auto uid : linked->second) {
                 const auto crossing = crossings_.find(uid);
                 if (crossing == crossings_.end() || item.distance > crossing->second.info.approach_length) continue;
-                auto& items = crossing->second.info.protecting_signal_items;
-                if (std::find(items.begin(), items.end(), head.track_item) == items.end())
-                    items.push_back(head.track_item);
+                add_link(crossing->second, head.track_item);
             }
         }
+
+        // Add every nearby normal/dedicated railway signal, regardless of
+        // facing direction or which parallel track it belongs to. The
+        // crossing's calculated approach length is the spatial search radius.
+        const auto signal_point = network_.point(head.node, head.offset);
+        if (!signal_point) continue;
+        const auto signal_xz = world_xz(*signal_point);
+        if (!signal_xz) continue;
+        for (auto& [uid, crossing] : crossings_) {
+            const auto centre = crossing_centres.find(uid);
+            if (centre == crossing_centres.end()) continue;
+            if (glm::distance(*signal_xz, centre->second) <= crossing.info.approach_length)
+                add_link(crossing, head.track_item);
+        }
     }
+
     for (auto& [_, crossing] : crossings_)
         std::sort(crossing.info.protecting_signal_items.begin(), crossing.info.protecting_signal_items.end());
 }
