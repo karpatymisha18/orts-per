@@ -737,7 +737,10 @@ void ConsolePanel::draw(NetSession& net, TrainView& trains, TrackControl* map, c
                 if (crossing.flags & 0x40u) ImGui::TextDisabled("%s", tr("Manual mode"));
                 if (crossing.flags & 0x80u) ImGui::Text("%s", tr("Route reserved"));
                 ImGui::Text("%s: %.1f s", tr("Time to close"), crossing.close_remaining);
-                ImGui::BeginDisabled(!net.console());
+                // The server accepts this dedicated command from both
+                // authenticated OpenRTS players and dispatcher consoles.
+                // Do not gate a player's controls on the dispatcher-console
+                // privilege: the server performs the safety checks.
                 if (ImGui::Button(tr("Automatic"))) net.send_crossing_command(crossing.uid, "auto");
                 ImGui::SameLine();
                 if (ImGui::Button(tr("Manual"))) net.send_crossing_command(crossing.uid, "manual");
@@ -751,8 +754,7 @@ void ConsolePanel::draw(NetSession& net, TrainView& trains, TrackControl* map, c
                 ImGui::SameLine();
                 if (ImGui::Button((crossing.flags & 0x08u) ? tr("Disable ZG") : tr("Enable ZG")))
                     net.send_crossing_command(crossing.uid, (crossing.flags & 0x08u) ? "zg-off" : "zg-on");
-                ImGui::EndDisabled();
-                if (!net.console()) ImGui::TextDisabled("%s", tr("Dispatcher console login required for control."));
+                
                 ImGui::PopID();
             }
             ImGui::EndTabItem();
