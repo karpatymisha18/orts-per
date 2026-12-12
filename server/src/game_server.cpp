@@ -1924,7 +1924,9 @@ void GameServer::received(const ConnectionId connection, const std::uint16_t id,
         impl.note(trf("user %s got the world: %zu trains", utf8(user->nick).c_str(), s.trains.size()));
         return;
     }
-    if (!user->playing) return;
+    // Crossing commands are also used by dispatcher consoles, which may be
+    // authenticated without having entered the player world snapshot.
+    // Authorize this dedicated command before the general in-world packet gate.
 
     // The in-game crossing panel is available to OpenRTS players and
     // dispatcher consoles. Only the server changes crossing state; all
@@ -1955,6 +1957,8 @@ void GameServer::received(const ConnectionId connection, const std::uint16_t id,
         }));
         return;
     }
+
+    if (!user->playing) return;
 
     if (id == P(Package::console_command)) {
         if (!user->console) return;
