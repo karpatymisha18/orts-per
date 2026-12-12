@@ -432,8 +432,14 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
         // A train merely placed/stopped in the detection radius leaves it open.
         const bool approach_without_signal = crossing.approach_now && crossing.moving_approach_now &&
                                              crossing.info.protecting_signal_items.empty();
-        const bool close_demand = crossing.route_reserved_now || approach_without_signal ||
-                                  crossing.signal_demand_now || crossing.signal_zone_now;
+        // Manual mode disables signal/approach-driven automation, but never
+        // overrides a train's physical occupancy or an established route authority.
+        // This also lets the operator actually switch automatic control off while
+        // a train is merely approaching on an unreserved section.
+        const bool close_demand = crossing.occupied_now || crossing.route_reserved_now ||
+                                  crossing.signal_zone_now ||
+                                  (!crossing.info.manual &&
+                                   (approach_without_signal || crossing.signal_demand_now));
         if (close_demand && !crossing.info.barriers_fully_closed)
             crossing.signal_interlock_pending = true;
         if (crossing.info.barriers_fully_closed ||
