@@ -3119,6 +3119,21 @@ const std::unordered_map<std::string_view, const char*>& russian() {
         {"ZG on", "Включить ЗГ"},
         {"ZG off", "Выключить ЗГ"},
         {"Protecting signals: STOP", "Защитные светофоры: СТОП"},
+        {"Route crossings", "Переезды маршрута"},
+        {"The server is authoritative; commands are checked by its interlocking.", "Сервер является главным; команды проверяются системой централизации."},
+        {"Waiting for the server's crossing snapshot (0x45DC)...", "Ожидание состояния переездов от сервера (0x45DC)..."},
+        {"CLOSED", "ЗАКРЫТ"},
+        {"WARNING / MOVING", "ПРЕДУПРЕЖДЕНИЕ / ДВИЖЕНИЕ"},
+        {"OPEN", "ОТКРЫТ"},
+        {"OCCUPIED", "ЗАНЯТ"},
+        {"APPROACHING", "ПРИБЛИЖЕНИЕ"},
+        {"SIGNAL ZONE", "СИГНАЛЬНАЯ ЗОНА"},
+        {"Protecting signal locked at STOP", "Защитный сигнал закрыт"},
+        {"EMERGENCY", "АВАРИЯ"},
+        {"Route reserved", "Маршрут зарезервирован"},
+        {"Time to close", "Время до закрытия"},
+        {"Emergency open", "Аварийное открытие"},
+        {"Dispatcher console login required for control.", "Для управления требуется вход диспетчера."},
     };
     // The server's messages and log (text_server.cpp, text_console.cpp), the
     // game's log (text_log_*.cpp) and the described types' labels
