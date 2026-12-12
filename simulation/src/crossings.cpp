@@ -427,7 +427,15 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
             for (const auto& item : ahead.items) {
                 if (item.item < network_.database().items.size() &&
                     network_.database().items[item.item].kind == formats::TrackItemKind::signal) {
-                    if (signal_namer_) approach_direction = crossing_approach_direction(signal_namer_(item.item));
+                    if (signal_namer_ && signals) {
+                        const auto& heads = signals->heads();
+                        const auto protecting = std::find_if(heads.begin(), heads.end(), [&](const SignalHead& head) {
+                            return head.placed && head.track_item == item.item &&
+                                   head.forward != item.facing_forward && is_crossing_protecting_head(head);
+                        });
+                        if (protecting != heads.end())
+                            approach_direction = crossing_approach_direction(signal_namer_(item.item));
+                    }
                     continue;
                 }
                 mark_approach(item.item, item.distance, moving_toward, approach_direction);
