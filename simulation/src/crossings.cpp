@@ -478,7 +478,11 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
         // overrides a train's physical occupancy or an established route authority.
         // This also lets the operator actually switch automatic control off while
         // a train is merely approaching on an unreserved section.
-        const bool close_demand = crossing.occupied_now || crossing.route_reserved_now ||
+        // ZG (the dispatcher barrier-protection command) is an explicit
+        // server-side closure demand. It must work even when ordinary
+        // automatic approach control is disabled in manual mode.
+        const bool close_demand = crossing.info.zg_enabled ||
+                                  crossing.occupied_now || crossing.route_reserved_now ||
                                   crossing.signal_zone_now ||
                                   (!crossing.info.manual &&
                                    (approach_without_signal || crossing.signal_demand_now));
@@ -572,7 +576,9 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
         // Manual mode really disables automatic road closure. The operator's
         // last explicit state is held: CLOSE follows the warning delay; OPEN
         // stays open. Physical occupancy above still has absolute priority.
-        if (crossing.info.manual) {
+        // Manual mode suppresses ordinary automatic demands, but it must
+        // never cancel an active ZG closure command.
+        if (crossing.info.manual && !crossing.info.zg_enabled) {
             if (crossing.manual_closed) {
                 crossing.release = 0.0;
                 if (crossing.info.closing_pending) {
