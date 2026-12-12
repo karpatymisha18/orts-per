@@ -2876,7 +2876,9 @@ void GameServer::tick(const double now) {
             if (info->route_reserved) flags |= 1u << 7;
             states.push_back({.uid = uid, .state = static_cast<std::uint8_t>(info->state), .flags = flags,
                               .barrier_position = static_cast<float>(info->barrier_position),
-                              .close_remaining = static_cast<float>(info->close_remaining)});
+                              .close_remaining = static_cast<float>(info->close_remaining),
+                              .approach_directions = static_cast<std::uint8_t>((info->approach_even ? 1u : 0u) |
+                                                                                (info->approach_odd ? 2u : 0u))});
         }
         to_playing(framed(P(Package::openrts_crossings), net::encode_crossings(states)));
     }
@@ -4081,7 +4083,10 @@ bool GameServer::unassign(const std::uint32_t train, std::string& error) {
     return true;
 }
 
-void GameServer::set_signal_namer(std::function<std::string(std::uint32_t)> namer) { impl_->signal_namer = std::move(namer); }
+void GameServer::set_signal_namer(std::function<std::string(std::uint32_t)> namer) {
+    impl_->signal_namer = std::move(namer);
+    if (impl_->crossings) impl_->crossings->set_signal_namer(impl_->signal_namer);
+}
 
 bool GameServer::set_head(const std::uint32_t train, const std::optional<bool> head_at_rear, std::string& error) {
     auto* t = impl_->train(train);
