@@ -26,10 +26,12 @@ namespace {
 }
 
 [[nodiscard]] std::uint8_t crossing_approach_direction(std::string_view name) {
-    while (!name.empty() && (name.front() == ' ' || name.front() == ' ')) name.remove_prefix(1);
-    while (!name.empty() && (name.back() == ' ' || name.back() == ' ')) name.remove_suffix(1);
-    if (name == "1" || name.starts_with("ПН") || name.starts_with("Н") || name.starts_with("З1")) return 2u;
-    if (name == "2" || name.starts_with("ПЧ") || name.starts_with("Ч") || name.starts_with("З2")) return 1u;
+    while (!name.empty() && name.front() == ' ') name.remove_prefix(1);
+    while (!name.empty() && name.back() == ' ') name.remove_suffix(1);
+    if (name == "1" || name.starts_with("ПН") || name.starts_with("Н") || name.starts_with("З1") ||
+        name.starts_with("пн") || name.starts_with("н") || name.starts_with("з1")) return 2u;
+    if (name == "2" || name.starts_with("ПЧ") || name.starts_with("Ч") || name.starts_with("З2") ||
+        name.starts_with("пч") || name.starts_with("ч") || name.starts_with("з2")) return 1u;
     return 0u;
 }
 
