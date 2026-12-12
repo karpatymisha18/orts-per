@@ -5,7 +5,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
+#include <string>
 #include <span>
 #include <unordered_map>
 #include <unordered_set>
@@ -40,6 +42,8 @@ struct CrossingInfo {
     bool closed = false;
     bool occupied = false;
     bool train_approaching = false;
+    bool approach_even = false;
+    bool approach_odd = false;
     bool train_in_signal_zone = false;
     bool route_reserved = false;
     bool protected_by_train = false;
@@ -64,6 +68,7 @@ public:
     void remove(std::uint32_t uid);
     void clear();
     void set_speed_limits(const SpeedLimits* limits);
+    void set_signal_namer(std::function<std::string(std::uint32_t)> namer);
     // Rebuild spatial links from normal train signals to the next crossing ahead.
     // Safe to call on clients that only render server-authoritative state.
     void refresh_signal_links(SignalSystem* signals);
@@ -98,7 +103,8 @@ public:
     [[nodiscard]] std::size_t size() const noexcept { return crossings_.size(); }
     [[nodiscard]] std::vector<std::uint32_t> ids() const;
     // Apply the server's authoritative state to a client-side view.
-    void apply_server_state(std::uint32_t uid, std::uint8_t state, std::uint8_t flags, double barrier_position, double close_remaining);
+    void apply_server_state(std::uint32_t uid, std::uint8_t state, std::uint8_t flags, double barrier_position, double close_remaining,
+                            std::uint8_t approach_directions = 0);
 
 private:
     struct Place {
@@ -118,6 +124,8 @@ private:
         bool emergency_open = false;
         bool approach_now = false;
         bool moving_approach_now = false;
+        bool approach_even_now = false;
+        bool approach_odd_now = false;
         bool signal_zone_now = false;
         bool route_reserved_now = false;
         bool occupied_now = false;
@@ -136,6 +144,7 @@ private:
     const TrackNetwork& network_;
     CrossingSettings settings_;
     const SpeedLimits* limits_ = nullptr;
+    std::function<std::string(std::uint32_t)> signal_namer_;
     std::unordered_map<std::uint32_t, Place> item_place_;
     std::unordered_map<std::uint32_t, Crossing> crossings_;
     std::unordered_map<std::uint32_t, std::uint32_t> by_road_item_;
