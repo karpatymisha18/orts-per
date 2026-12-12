@@ -1021,7 +1021,7 @@ Bytes encode_crossings(const std::vector<CrossingWireState>& crossings) {
     w.u32(static_cast<std::uint32_t>(crossings.size()));
     for (const auto& c : crossings) {
         w.u32(c.uid); w.u8(c.state); w.u8(c.flags);
-        w.f32(c.barrier_position); w.f32(c.close_remaining);
+        w.f32(c.barrier_position); w.f32(c.close_remaining); w.u8(c.approach_directions);
     }
     return w.take();
 }
@@ -1031,9 +1031,12 @@ std::optional<std::vector<CrossingWireState>> decode_crossings(const ByteView bo
     const auto count = r.u32();
     if (!r.ok() || count > 65536) return std::nullopt;
     std::vector<CrossingWireState> out; out.reserve(count);
+    const std::size_t legacy_size = 4u + static_cast<std::size_t>(count) * 14u;
+    const bool has_directions = body.size() != legacy_size;
     for (std::uint32_t i = 0; i < count && r.ok(); ++i) {
         CrossingWireState c; c.uid = r.u32(); c.state = r.u8(); c.flags = r.u8();
         c.barrier_position = r.f32(); c.close_remaining = r.f32();
+        if (has_directions) c.approach_directions = r.u8();
         if (c.state > 2 || !std::isfinite(c.barrier_position) || c.barrier_position < 0.0f || c.barrier_position > 1.0f ||
             !std::isfinite(c.close_remaining) || c.close_remaining < 0.0f) return std::nullopt;
         out.push_back(c);
