@@ -65,6 +65,22 @@ formats::WorldObjectPlacement crossing_object() {
     return object;
 }
 
+void test_manual_open_and_close(simulation::TrackNetwork& network) {
+    simulation::CrossingSystem system(network);
+    system.add(crossing_object());
+    check(system.manual_close(42), "manual close command accepted");
+    for (int i = 0; i < 10; ++i) system.update({}, 1.0);
+    check(system.info(42) && system.info(42)->closed, "manual close completes after warning");
+    for (int i = 0; i < 5; ++i) system.update({}, 1.0);
+    check(system.info(42) && system.info(42)->barriers_fully_closed, "manual close lowers barriers fully");
+    check(system.manual_open(42), "manual open command accepted when no train or route occupies the crossing");
+    system.update({}, 1.0);
+    check(system.info(42) && system.info(42)->state == simulation::CrossingState::open,
+          "manual open changes the road crossing to open");
+    check(system.info(42) && system.info(42)->barrier_position < 1.0,
+          "manual open starts raising the barriers");
+}
+
 void test_approach(const formats::WagonDefinition& engine, simulation::TrackNetwork& network) {
     simulation::CrossingSystem system(network);
     system.add(crossing_object());
@@ -129,6 +145,7 @@ int main() {
     if (!engine.ok()) return 1;
 
     test_approach(engine, *network);
+    test_manual_open_and_close(*network);
 
     if (failures == 0) std::cout << "crossings: all checks passed\n";
     return failures == 0 ? 0 : 1;
