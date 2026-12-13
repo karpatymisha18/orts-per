@@ -79,6 +79,7 @@ public:
     [[nodiscard]] bool console() const noexcept { return console_; }
     // A command line for the server, as typed at its console.
     void send_command(std::string_view line);
+    void send_crossing_command(std::uint32_t uid, std::string_view action);
     // A consist put on the track by its cars (console_place).
     void send_place(const net::ConsolePlace& place);
     // The station routes server train `train` can take next (console_next),
@@ -117,6 +118,7 @@ public:
     void note(std::string line) { console_log_.push_back(std::move(line)); }
     // The game as the server last told the console (every second).
     [[nodiscard]] const std::optional<net::ConsoleState>& console_state() const noexcept { return console_state_; }
+    [[nodiscard]] const std::vector<net::CrossingWireState>& crossing_states() const noexcept { return crossing_states_; }
     // Each train's head and way, apart (openrts_console_heads, 2026-11-29);
     // none from a server before 0.53.
     // The routes by signals waiting for their junctions (openrts_console_waiting).
@@ -562,6 +564,7 @@ private:
     std::vector<net::PlacementTrain> lifted_;
     bool lifted_asked_ = false;
     std::optional<net::ConsoleState> console_state_;
+    std::vector<net::CrossingWireState> crossing_states_;
     std::map<std::uint32_t, net::ConsoleHead> console_heads_;
     std::map<std::uint32_t, net::ConsoleTraffic> console_traffic_;
     std::vector<net::ConsoleWaitingRoute> console_waiting_;
