@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <iostream>
+#include <set>
 
 #include <glm/geometric.hpp>
 
@@ -69,7 +70,30 @@ namespace {
 
 CrossingView::CrossingView(std::shared_ptr<const core::Vfs> vfs, core::VirtualPath route, const simulation::TrackNetwork* network)
     : vfs_(std::move(vfs)), route_(std::move(route)), network_(network), bank_(vfs_) {
-    if (network_) crossings_sim_ = std::make_unique<simulation::CrossingSystem>(*network_);
+    if (!network_) return;
+    crossings_sim_ = std::make_unique<simulation::CrossingSystem>(*network_);
+
+    // Discover every crossing from the track database and load its world tile
+    // now, not only when the camera happens to stream it.
+    std::set<TileKey> crossing_tiles;
+    const auto& database = network_->database();
+    for (std::uint32_t node_index = 1; node_index < network_->node_count(); ++node_index) {
+        const auto* node = network_->node(node_index);
+        if (!node) continue;
+        for (const auto& placed : node->items) {
+            if (placed.item >= database.items.size() ||
+                database.items[placed.item].kind != formats::TrackItemKind::level_crossing) continue;
+            if (const auto point = network_->point(node_index, placed.offset))
+                crossing_tiles.emplace(point->tile_x, point->tile_z);
+        }
+    }
+    for (const auto& tile : crossing_tiles) {
+        const auto file = route_.resolve(std::string_view("WORLD")).value_or(route_).resolve(world_file_name(tile.first, tile.second));
+        if (!file) continue;
+        loading_.emplace(tile, std::async(std::launch::async, [vfs = vfs_, path = *file] {
+            return *assets::RouteContent::for_world_file(*vfs, path)->world_tile(path);
+        }));
+    }
 }
 
 CrossingView::~CrossingView() {
@@ -132,6 +156,26 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
                           const std::vector<const simulation::Train*>& trains, const glm::vec3& listener, audio::VoiceSink* sink,
                           const float gain, const simulation::SpeedLimits* limits, simulation::SignalSystem* signals,
                           const simulation::Dispatcher* dispatcher) {
+    // Finish the route-wide crossing scan independently of camera visibility.
+    for (auto it = loading_.begin(); it != loading_.end();) {
+        if (it->second.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+            ++it;
+            continue;
+        }
+        auto tile = it->second.get();
+        const auto tile_key = it->first;
+        tiles_.insert_or_assign(tile_key, std::move(tile));
+        const auto& loaded = tiles_.at(tile_key);
+        for (const auto& object : loaded.objects) {
+            if (object.kind != formats::WorldObjectKind::level_crossing) continue;
+            const Key key{tile_key.first, tile_key.second, object.uid};
+            const auto [entry, inserted] = crossings_.try_emplace(key, Crossing{.object = object});
+            if (inserted && crossings_sim_) crossings_sim_->add(object);
+            (void)entry;
+        }
+        it = loading_.erase(it);
+    }
+
     for (auto& [_, crossing] : crossings_) crossing.seen = false;
     for (const auto& instance : visible) {
         if (instance.kind != formats::WorldObjectKind::level_crossing) continue;
