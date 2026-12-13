@@ -130,6 +130,12 @@ target_link_libraries(openrts_train_test PRIVATE openrts_simulation openrts_form
 target_compile_definitions(openrts_train_test PRIVATE OPENRTS_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 add_test(NAME openrts.train COMMAND openrts_train_test)
 
+# RTS route signal units: NumSigItems may bind several TDB signal items.
+add_executable(openrts_route_database_test route_database_test.cpp)
+openrts_configure_target(openrts_route_database_test)
+target_link_libraries(openrts_route_database_test PRIVATE openrts_formats)
+add_test(NAME openrts.route_database COMMAND openrts_route_database_test)
+
 add_executable(openrts_signal_test signal_test.cpp)
 openrts_configure_target(openrts_signal_test)
 target_link_libraries(openrts_signal_test PRIVATE openrts_simulation openrts_formats)
