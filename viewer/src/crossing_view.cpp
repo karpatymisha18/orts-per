@@ -80,8 +80,8 @@ CrossingView::CrossingView(std::shared_ptr<const core::Vfs> vfs, core::VirtualPa
         for (const auto& [item, unit] : formats::match_signal_units(network_->database(), route_database)) {
             if (unit >= route_database.signal_units.size()) continue;
             const auto& name = route_database.signal_units[unit].name;
-            if (name.rfind("Ч", 0) == 0) parities[item] = true;
-            else if (name.rfind("Н", 0) == 0) parities[item] = false;
+            if (name.rfind("Ч", 0) == 0 || name.rfind("ч", 0) == 0) parities[item] = true;
+            else if (name.rfind("Н", 0) == 0 || name.rfind("н", 0) == 0) parities[item] = false;
         }
         crossings_sim_->set_signal_parities(std::move(parities));
     }
