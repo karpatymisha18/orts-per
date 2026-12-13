@@ -1941,6 +1941,41 @@ Bytes encode_state_request(const std::uint32_t mode, const std::uint32_t train) 
     return w.take();
 }
 
+Bytes encode_crossings(const std::vector<CrossingWireState>& crossings) {
+    WireWriter w;
+    w.u32(static_cast<std::uint32_t>(crossings.size()));
+    for (const auto& crossing : crossings) {
+        w.u32(crossing.uid);
+        w.u8(crossing.state);
+        w.u8(crossing.flags);
+        w.f32(crossing.barrier_position);
+        w.f32(crossing.close_remaining);
+    }
+    return w.take();
+}
+
+std::optional<std::vector<CrossingWireState>> decode_crossings(const ByteView body) {
+    WireReader r(body);
+    const auto count = r.u32();
+    if (!r.ok() || count > 65536) return std::nullopt;
+    std::vector<CrossingWireState> out;
+    out.reserve(count);
+    for (std::uint32_t i = 0; i < count && r.ok(); ++i) {
+        CrossingWireState crossing;
+        crossing.uid = r.u32();
+        crossing.state = r.u8();
+        crossing.flags = r.u8();
+        crossing.barrier_position = r.f32();
+        crossing.close_remaining = r.f32();
+        if (crossing.uid == 0 || crossing.state > 2 || !std::isfinite(crossing.barrier_position) ||
+            crossing.barrier_position < 0.0f || crossing.barrier_position > 1.0f ||
+            !std::isfinite(crossing.close_remaining) || crossing.close_remaining < 0.0f) return std::nullopt;
+        out.push_back(crossing);
+    }
+    if (!r.ok() || !r.at_end()) return std::nullopt;
+    return out;
+}
+
 Bytes encode_console_state(const ConsoleState& s) {
     WireWriter w;
     w.f32(s.time);
