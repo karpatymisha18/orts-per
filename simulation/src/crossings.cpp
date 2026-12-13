@@ -179,7 +179,11 @@ void CrossingSystem::rebuild_max_approach() {
 }
 
 void CrossingSystem::refresh_signal_links(SignalSystem* signals) {
-    for (auto& [_, crossing] : crossings_) crossing.info.protecting_signal_items.clear();
+    for (auto& [_, crossing] : crossings_) {
+        crossing.info.protecting_signal_items.clear();
+        crossing.info.approach_even_known = false;
+        crossing.info.approach_odd_known = false;
+    }
     if (!signals || max_approach_ <= 0.0) return;
 
     for (const auto& head : signals->heads()) {
@@ -202,8 +206,11 @@ void CrossingSystem::refresh_signal_links(SignalSystem* signals) {
                 auto& items = crossing->second.info.protecting_signal_items;
                 if (std::find(items.begin(), items.end(), head.track_item) == items.end())
                     items.push_back(head.track_item);
-                if (const auto parity = signal_parities_.find(head.track_item); parity != signal_parities_.end())
+                if (const auto parity = signal_parities_.find(head.track_item); parity != signal_parities_.end()) {
                     crossing->second.approach_parity[head.forward ? 1 : 0] = parity->second ? 1 : 0;
+                    if (parity->second) crossing->second.info.approach_even_known = true;
+                    else crossing->second.info.approach_odd_known = true;
+                }
             }
         }
     }
@@ -744,6 +751,8 @@ void CrossingSystem::apply_server_state(const std::uint32_t uid, const std::uint
     info.occupied = (flags & (1u << 0)) != 0;
     info.approach_even_occupied = (approach_flags & (1u << 0)) != 0;
     info.approach_odd_occupied = (approach_flags & (1u << 1)) != 0;
+    info.approach_even_known = (approach_flags & (1u << 2)) != 0;
+    info.approach_odd_known = (approach_flags & (1u << 3)) != 0;
     info.train_approaching = (flags & (1u << 1)) != 0;
     info.train_in_signal_zone = (flags & (1u << 2)) != 0;
     info.route_reserved = (flags & (1u << 7)) != 0;
