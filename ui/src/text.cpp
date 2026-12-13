@@ -3348,6 +3348,10 @@ const std::unordered_map<std::string_view, const char*>& russian() {
         {"Open crossing", "Открыть переезд"},
         {"Crossing open", "Переезд открыт"},
         {"Train approaching; parity not identified", "Поезд приближается; направление не определено"},
+        {"Barrier position: %.0f%%", "Положение шлагбаума: %.0f%%"},
+        {"Unknown", "Неизвестно"},
+        {"Protective signal: STOP", "Защитный светофор: ЗАПРЕЩАЮЩИЙ"},
+        {"Protective signal: released", "Защитный светофор: открыт"},
         {"Crossing control", "Управление переездом"},
 
     };
