@@ -1710,6 +1710,23 @@ public:
                                                     : std::vector<renderer::NodeAdjustment>{};
                        !hidden.empty()) {
                 renderer.submit(*model, instance.transform, hidden);
+            } else if (const auto lighter = crossings_ ? crossings_->crossing_lighter_active(instance) : std::nullopt; lighter) {
+                // R-rrcros_lighters is a separate static world object. Keep
+                // the model visible at its rest frame while the crossing is
+                // open; animate only its native signal nodes while active.
+                const auto animation = model->animation();
+                if (animation.frame_count > 0) {
+                    const double rate = static_cast<double>((std::max)(animation.frame_rate, 1u));
+                    const auto frame = *lighter
+                        ? static_cast<float>(std::fmod(last_clock_.time_of_day_exact * rate,
+                                                     static_cast<double>(animation.frame_count)))
+                        : 0.0f;
+                    renderer.set_moving(true);
+                    renderer.submit(*model, instance.transform, frame);
+                    renderer.set_moving(false);
+                } else {
+                    renderer.submit(*model, instance.transform);
+                }
             } else if (const auto looped = (instance.static_flags & renderer::rts::static_flag_animate) != 0 ? model->animation()
                                                                                                          : renderer::ModelAnimationInfo{};
                        looped.frame_count > 0) {
