@@ -55,6 +55,7 @@ public:
     [[nodiscard]] std::uint8_t road_state(std::uint32_t road_item) const;
     // The crossing's half width over the road (m), for the cars' stop line.
     [[nodiscard]] float crossing_half_width(std::uint32_t road_item) const;
+    [[nodiscard]] std::optional<bool> crossing_lighter_active(const renderer::StreamedInstance& instance) const;
     [[nodiscard]] std::size_t crossings() const noexcept { return crossings_.size(); }
     [[nodiscard]] std::size_t closed() const noexcept;
     void draw_panel(bool* open = nullptr);
