@@ -50,6 +50,21 @@ namespace {
     return name;
 }
 
+[[nodiscard]] double route_x(const formats::RoutePosition& p) {
+    return static_cast<double>(p.tile_x) * 2048.0 + p.x;
+}
+
+[[nodiscard]] double route_z(const formats::RoutePosition& p) {
+    return static_cast<double>(p.tile_z) * 2048.0 + p.z;
+}
+
+[[nodiscard]] bool is_crossing_lighter(const core::VirtualPath& path) {
+    std::string name(path.filename());
+    std::transform(name.begin(), name.end(), name.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return name == "r-rrcros_lighters.s";
+}
+
 } // namespace
 
 CrossingView::CrossingView(std::shared_ptr<const core::Vfs> vfs, core::VirtualPath route, const simulation::TrackNetwork* network)
@@ -318,6 +333,27 @@ std::uint8_t CrossingView::road_state(const std::uint32_t road_item) const {
 
 float CrossingView::crossing_half_width(const std::uint32_t road_item) const {
     return crossings_sim_ ? static_cast<float>(crossings_sim_->half_width(road_item)) : 7.5f;
+}
+
+std::optional<bool> CrossingView::crossing_lighter_active(const renderer::StreamedInstance& instance) const {
+    if (instance.kind != formats::WorldObjectKind::static_object || !is_crossing_lighter(instance.source_path))
+        return std::nullopt;
+    constexpr double max_distance_squared = 150.0 * 150.0;
+    const double x = route_x(instance.position);
+    const double z = route_z(instance.position);
+    const Crossing* nearest = nullptr;
+    double nearest_distance_squared = max_distance_squared;
+    for (const auto& [_, crossing] : crossings_) {
+        const double dx = x - route_x(crossing.object.position);
+        const double dz = z - route_z(crossing.object.position);
+        const double distance_squared = dx * dx + dz * dz;
+        if (distance_squared < nearest_distance_squared) {
+            nearest_distance_squared = distance_squared;
+            nearest = &crossing;
+        }
+    }
+    if (!nearest) return false;
+    return nearest->warned || nearest->closed || nearest->gates > 0.001f;
 }
 
 std::size_t CrossingView::closed() const noexcept {
