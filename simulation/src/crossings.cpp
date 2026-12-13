@@ -455,7 +455,12 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
                     // signals may remain permissive while no train is approaching.
                     // Require an actual train/route demand to prevent autonomous cycling.
                     const auto& target = crossing->second;
-                    const bool train_or_route_demand = target.approach_now || target.signal_zone_now ||
+                    // A permissive signal must not close a crossing just because
+                    // a train is standing somewhere in its broad approach radius
+                    // (station exit / train placed for departure). For signalled
+                    // approaches require actual movement, an occupied signal
+                    // section, a reserved route, or the train already on rails.
+                    const bool train_or_route_demand = target.moving_approach_now || target.signal_zone_now ||
                                                         target.route_reserved_now || target.occupied_now;
                     const bool signal_requests_crossing = train_or_route_demand &&
                         ((is_dedicated_crossing_head(head) && open_mode) ||
