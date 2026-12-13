@@ -88,14 +88,14 @@ void test_approach(const formats::WagonDefinition& engine, simulation::TrackNetw
     system.update(trains, 1.0);
     check(system.warned(7) && !system.closed(7), "the approach section warns at once, the barriers wait");
 
-    for (int i = 0; i < 9; ++i) system.update(trains, 1.0);
+    for (int i = 0; i < 8; ++i) system.update(trains, 1.0);
     check(!system.closed(7), "the 10-second close delay has not elapsed");
     system.update(trains, 1.0);
     check(system.closed(7), "10 s after warning: closed");
 
     train.add_velocity(-10.0f);
     system.update(trains, 10.0);
-    check(system.closed(7), "a stopped train in the section holds it closed");
+    check(!system.closed(7), "a train reversing away from an unsignalled crossing releases it");
 
     check(train.place(network, 1, 1500.0, true, &error), "train moved past the crossing: " + error);
     train.add_velocity(10.0f);
@@ -109,7 +109,7 @@ void test_approach(const formats::WagonDefinition& engine, simulation::TrackNetw
     train.add_velocity(-10.0f);
     system.update(trains, 1.0);
     check(system.warned(7) && !system.closed(7), "backing in: the rear's approach section warns");
-    for (int i = 0; i < 9; ++i) system.update(trains, 1.0);
+    for (int i = 0; i < 8; ++i) system.update(trains, 1.0);
     check(!system.closed(7), "backing in: close delay is still running");
     system.update(trains, 1.0);
     check(system.closed(7), "backing in: closed after the 10-second delay");
