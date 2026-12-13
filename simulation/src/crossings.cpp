@@ -149,7 +149,7 @@ void CrossingSystem::recompute(Crossing& crossing) {
     }
     if (length < 1.0) length = 2.5 * static_cast<double>(crossing.tracks) + 5.0;
     crossing.crossing_length = length;
-    crossing.info.half_width = (std::max)(5.0, length * 0.5 + 2.5);
+    crossing.info.half_width = (std::max)(5.0, length * 0.5);
     const double notice = (std::max)(settings_.min_notice, 0.72 * length + settings_.notice_base);
 
     double speed = 0.0;
