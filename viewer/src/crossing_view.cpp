@@ -213,7 +213,7 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
     }
 
     net_ = net;
-    const bool server_authoritative = net_ && net_->openrts_server();
+    const bool server_authoritative = net_ && (net_->openrts_server() || net_->console());
     if (crossings_sim_) {
         crossings_sim_->set_speed_limits(limits);
         if (server_authoritative) {
@@ -307,7 +307,7 @@ void CrossingView::draw_panel(bool* open) {
 
     ImGui::Text("%s: %zu    %s: %zu", ui::tr("Crossings"), crossings_sim_->size(),
                 ui::tr("Closed"), crossings_sim_->closed_count());
-    const bool server_authoritative = net_ && net_->openrts_server();
+    const bool server_authoritative = net_ && (net_->openrts_server() || net_->console());
     if (server_authoritative) {
         const auto received = net_->crossing_states().size();
         ImGui::TextDisabled("%s: %s (%zu)", ui::tr("Server telemetry"),
@@ -372,6 +372,9 @@ void CrossingView::draw_panel(bool* open) {
                        !info->approach_odd_known ? "Parity unknown from route signal names"
                        : info->approach_odd_occupied ? "Approach occupied" : "Approach free",
                        !info->approach_odd_known);
+
+        if (info->train_approaching && !info->approach_even_occupied && !info->approach_odd_occupied)
+            ImGui::TextDisabled("%s", ui::tr("Train approaching; parity not identified"));
 
         const bool road_warning = info->warned || info->closed || crossing.gates > 0.001f;
         draw_desk_lamp("Crossing lights", !road_warning, road_warning,
@@ -469,12 +472,6 @@ void CrossingView::draw_panel(bool* open) {
             if (ImGui::Button(ui::tr("Reset emergency mode")))
                 issue_command("reset", [&] { return crossings_sim_->reset_emergency_mode(uid); });
         }
-        ImGui::SameLine();
-        if (ImGui::Button(ui::tr("ZG on")))
-            issue_command("zg-on", [&] { return crossings_sim_->set_zg_enabled(uid, true); });
-        ImGui::SameLine();
-        if (ImGui::Button(ui::tr("ZG off")))
-            issue_command("zg-off", [&] { return crossings_sim_->set_zg_enabled(uid, false); });
         ImGui::EndDisabled();
 
         ImGui::Separator();
