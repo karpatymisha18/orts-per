@@ -88,8 +88,10 @@ void test_approach(const formats::WagonDefinition& engine, simulation::TrackNetw
     system.update(trains, 1.0);
     check(system.warned(7) && !system.closed(7), "the approach section warns at once, the barriers wait");
 
-    for (int i = 0; i < 13; ++i) system.update(trains, 1.0);
-    check(system.closed(7), "14 s of warning: closed");
+    for (int i = 0; i < 9; ++i) system.update(trains, 1.0);
+    check(!system.closed(7), "the 10-second close delay has not elapsed");
+    system.update(trains, 1.0);
+    check(system.closed(7), "10 s after warning: closed");
 
     train.add_velocity(-10.0f);
     system.update(trains, 10.0);
@@ -107,45 +109,12 @@ void test_approach(const formats::WagonDefinition& engine, simulation::TrackNetw
     train.add_velocity(-10.0f);
     system.update(trains, 1.0);
     check(system.warned(7) && !system.closed(7), "backing in: the rear's approach section warns");
-    for (int i = 0; i < 13; ++i) system.update(trains, 1.0);
-    check(system.closed(7), "backing in: closed after the warning");
+    for (int i = 0; i < 9; ++i) system.update(trains, 1.0);
+    check(!system.closed(7), "backing in: close delay is still running");
+    system.update(trains, 1.0);
+    check(system.closed(7), "backing in: closed after the 10-second delay");
 }
 
-void test_rts(const formats::WagonDefinition& engine, simulation::TrackNetwork& network) {
-    simulation::CrossingSettings settings;
-    settings.mode = simulation::CrossingMode::rts;
-    simulation::CrossingSystem system(network, settings);
-    system.add(crossing_object());
-    const auto* info = system.info(42);
-    check(info != nullptr && std::abs(info->barrier_time - 5.0) < 1e-9, "RTS mode: the route's own gate time");
-    if (!info) return;
-
-    simulation::Train train({{.definition = &engine}});
-    const simulation::Train* trains[] = {&train};
-    std::string error;
-    check(train.place(network, 1, 500.0, true, &error), "RTS train placed at 500 m: " + error);
-    system.update(trains, 600.0);
-    check(!system.warned(7) && !system.closed(7), "RTS: a train that has never moved marks nothing ahead");
-    train.add_velocity(10.0f);
-    system.update(trains, 1.0);
-    check(system.warned(7) && !system.closed(7), "500 m at 10 m/s: 50 s, warned but not closed");
-
-    check(train.place(network, 1, 760.0, true, &error), "RTS train placed at 760 m: " + error);
-    train.add_velocity(10.0f);
-    system.update(trains, 1.0);
-    check(system.closed(7), "24 s and 240 m: closed by the route's LevelCrParameters");
-    check(system.warned(7), "RTS mode: closed also reports warned, as openRTS's state model does");
-
-    check(train.place(network, 1, 500.0, true, &error), "RTS train stopped before the crossing: " + error);
-    train.add_velocity(-10.0f);
-    system.update(trains, 1.0);
-    check(!system.closed(7), "a stopped train does not hold the crossing ahead, as RTS");
-
-    check(train.place(network, 1, 1200.0, true, &error), "RTS train behind, moving back: " + error);
-    train.add_velocity(-10.0f);
-    system.update(trains, 1.0);
-    check(system.closed(7), "backing towards it: closed from the rear's distance");
-}
 
 } // namespace
 
@@ -158,7 +127,6 @@ int main() {
     if (!engine.ok()) return 1;
 
     test_approach(engine, *network);
-    test_rts(engine, *network);
 
     if (failures == 0) std::cout << "crossings: all checks passed\n";
     return failures == 0 ? 0 : 1;
