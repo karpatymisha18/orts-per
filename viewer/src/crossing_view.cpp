@@ -20,6 +20,7 @@
 #include <openrts/simulation/track_traveller.hpp>
 
 #include "key_layout.hpp"
+#include "net_session.hpp"
 
 namespace openrts::viewer {
 namespace {
@@ -155,7 +156,7 @@ void CrossingView::start_sound(Crossing& crossing) {
 void CrossingView::update(const float elapsed, const std::vector<renderer::StreamedInstance>& visible,
                           const std::vector<const simulation::Train*>& trains, const glm::vec3& listener, audio::VoiceSink* sink,
                           const float gain, const simulation::SpeedLimits* limits, simulation::SignalSystem* signals,
-                          const simulation::Dispatcher* dispatcher) {
+                          const simulation::Dispatcher* dispatcher, NetSession* net) {
     // Finish the route-wide crossing scan independently of camera visibility.
     for (auto it = loading_.begin(); it != loading_.end();) {
         if (it->second.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
@@ -199,11 +200,16 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
         crossing.triggers.clear();
     }
 
+    net_ = net;
+    const bool server_authoritative = net_ && net_->openrts_server();
     if (crossings_sim_) {
-        crossings_sim_->set_mode(crossing_mode());
         crossings_sim_->set_speed_limits(limits);
-        crossings_sim_->refresh_signal_links(signals);
-        crossings_sim_->update(trains, elapsed, signals, dispatcher);
+        if (server_authoritative) {
+            apply_server_states(net_->crossing_states());
+        } else {
+            crossings_sim_->refresh_signal_links(signals);
+            crossings_sim_->update(trains, elapsed, signals, dispatcher);
+        }
     }
     for (auto& [_, crossing] : crossings_) {
         const auto& object = crossing.object;
@@ -222,9 +228,13 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
         // barriers have reached the fully closed position.
         const float gate_time = std::clamp(object.crossing_timing[2], 7.0f, 9.0f);
         const float target = closed ? 1.0f : 0.0f;
-        const float step = elapsed / gate_time;
-        crossing.gates = crossing.gates < target ? (std::min)(target, crossing.gates + step) : (std::max)(target, crossing.gates - step);
-        if (crossings_sim_) crossings_sim_->set_barrier_position(object.uid, crossing.gates);
+        if (server_authoritative && info) {
+            crossing.gates = static_cast<float>(std::clamp(info->barrier_position, 0.0, 1.0));
+        } else {
+            const float step = elapsed / gate_time;
+            crossing.gates = crossing.gates < target ? (std::min)(target, crossing.gates + step) : (std::max)(target, crossing.gates - step);
+            if (crossings_sim_) crossings_sim_->set_barrier_position(object.uid, crossing.gates);
+        }
         const float light_step = elapsed / 2.0f;
         // Keep the warning lights flashing while the gates are still
         // moving back to the fully open position. The model remains visible;
@@ -329,6 +339,12 @@ void CrossingView::draw_panel(bool* open) {
     }
     ImGui::End();
 #endif
+}
+
+void CrossingView::apply_server_states(const std::span<const net::CrossingWireState> states) {
+    if (!crossings_sim_) return;
+    for (const auto& state : states)
+        crossings_sim_->apply_server_state(state.uid, state.state, state.flags, state.barrier_position, state.close_remaining);
 }
 
 void CrossingView::stop_sound(audio::VoiceSink& sink) {
