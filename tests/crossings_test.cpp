@@ -93,12 +93,14 @@ void test_approach(const formats::WagonDefinition& engine, simulation::TrackNetw
     system.update(trains, 1.0);
     check(system.closed(7), "10 s after warning: closed");
 
-    train.add_velocity(-10.0f);
-    system.update(trains, 10.0);
-    check(!system.closed(7), "a train reversing away from an unsignalled crossing releases it");
+    // Occupancy keeps the crossing closed; the release timer starts only
+    // after the whole train has cleared the crossing.
+    check(train.place(network, 1, 1000.0, true, &error), "train stopped on the crossing: " + error);
+    system.update(trains, 0.0);
+    check(system.closed(7), "a stopped train on the crossing holds it closed");
 
     check(train.place(network, 1, 1500.0, true, &error), "train moved past the crossing: " + error);
-    train.add_velocity(10.0f);
+    system.update(trains, 0.0);
     for (int i = 0; i < 7; ++i) system.update(trains, 1.0);
     check(system.closed(7), "the release delay runs before it opens");
     system.update(trains, 1.0);
