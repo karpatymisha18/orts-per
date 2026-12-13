@@ -63,6 +63,7 @@ public:
     [[nodiscard]] std::optional<bool> crossing_lighter_active(const renderer::StreamedInstance& instance) const;
     [[nodiscard]] std::size_t crossings() const noexcept { return crossings_.size(); }
     [[nodiscard]] std::size_t closed() const noexcept;
+    [[nodiscard]] const simulation::CrossingSystem* system() const noexcept { return crossings_sim_.get(); }
     void draw_panel(bool* open = nullptr);
 
 private:
@@ -74,7 +75,8 @@ private:
         bool closed = false;
         bool warned = false;
         float gates = 0.0f;  // 0 open .. 1 closed
-        float target_gates = 0.0f; // latest server position; rendered smoothly between snapshots
+        float target_gates = 0.0f; // target derived from the authoritative open/closed state
+        bool gate_position_initialized = false;
         float lights = 0.0f; // 0 .. 1, swinging while warned
         bool lights_rising = true;
         std::unique_ptr<audio::SoundInstance> sound;
