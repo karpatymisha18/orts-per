@@ -296,6 +296,11 @@ void CrossingView::draw_panel(bool* open) {
         const auto* info = crossings_sim_->info(uid);
         if (!info) continue;
         ImGui::PushID(static_cast<int>(uid));
+        const bool server_authoritative = net_ && net_->openrts_server();
+        const auto issue_command = [&](const char* action, const auto& local_action) {
+            if (server_authoritative) { net_->send_crossing_command(uid, action); return; }
+            local_action();
+        };
         ImGui::Text("%s #%u", tr("Crossing"), uid);
         if (info->closing_pending) {
             ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "%s: %.1f %s",
@@ -320,20 +325,20 @@ void CrossingView::draw_panel(bool* open) {
         }
         bool automatic = !info->manual;
         if (ImGui::Checkbox(tr("Automatic control"), &automatic))
-            crossings_sim_->set_manual_mode(uid, !automatic);
+            issue_command(automatic ? "auto" : "manual", [&] { crossings_sim_->set_manual_mode(uid, !automatic); });
         ImGui::SameLine();
         ImGui::TextDisabled("%s", info->signal_blocked ? tr("Signals held at STOP") : "");
         ImGui::BeginDisabled(info->occupied || info->closing_pending);
-        if (ImGui::Button(tr("Close"))) crossings_sim_->manual_close(uid);
+        if (ImGui::Button(tr("Close"))) issue_command("close", [&] { crossings_sim_->manual_close(uid); });
         ImGui::EndDisabled();
         ImGui::SameLine();
         ImGui::BeginDisabled(info->protected_by_train || info->closing_pending);
-        if (ImGui::Button(tr("Open"))) crossings_sim_->manual_open(uid);
+        if (ImGui::Button(tr("Open"))) issue_command("open", [&] { crossings_sim_->manual_open(uid); });
         ImGui::EndDisabled();
         ImGui::SameLine();
-        if (ImGui::Button(tr("Emergency road release"))) crossings_sim_->emergency_open(uid);
+        if (ImGui::Button(tr("Emergency road release"))) issue_command("avo", [&] { crossings_sim_->emergency_open(uid); });
         if (info->emergency_open && ImGui::Button(tr("Reset emergency mode")))
-            crossings_sim_->reset_emergency_mode(uid);
+            issue_command("reset", [&] { crossings_sim_->reset_emergency_mode(uid); });
         ImGui::Separator();
         ImGui::PopID();
     }
