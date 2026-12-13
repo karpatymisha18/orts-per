@@ -70,9 +70,15 @@ void test_manual_open_and_close(simulation::TrackNetwork& network) {
     system.add(crossing_object());
     check(system.manual_close(42), "manual close command accepted");
     for (int i = 0; i < 10; ++i) system.update({}, 1.0);
-    check(system.info(42) && system.info(42)->closed, "manual close completes after warning");
-    for (int i = 0; i < 5; ++i) system.update({}, 1.0);
-    check(system.info(42) && system.info(42)->barriers_fully_closed, "manual close lowers barriers fully");
+    check(system.info(42) && !system.info(42)->closed &&
+          system.info(42)->state == simulation::CrossingState::warned,
+          "10-second warning ends but the crossing is not CLOSED while barriers are still moving");
+    for (int i = 0; i < 4; ++i) system.update({}, 1.0);
+    check(system.info(42) && !system.info(42)->closed,
+          "the field state remains WARNED until the barrier reaches its lower stop");
+    system.update({}, 1.0);
+    check(system.info(42) && system.info(42)->barriers_fully_closed && system.info(42)->closed,
+          "CLOSED is reported only after the barriers are fully lowered");
     check(system.manual_open(42), "manual open command accepted when no train or route occupies the crossing");
     system.update({}, 1.0);
     check(system.info(42) && system.info(42)->state == simulation::CrossingState::open,
