@@ -28,6 +28,7 @@
 #include <openrts/simulation/train.hpp>
 #include <openrts/simulation/train_route.hpp>
 #include <openrts/simulation/dispatcher.hpp>
+#include <openrts/simulation/crossings.hpp>
 #include <openrts/simulation/speed_limits.hpp>
 #include <openrts/simulation/train_run.hpp>
 #include <openrts/simulation/train_lights.hpp>
@@ -450,6 +451,7 @@ struct GameServer::Impl {
     std::optional<net::RouteHash> route_hash;
     std::unique_ptr<simulation::SpeedLimits> limits;
     std::unique_ptr<simulation::Dispatcher> dispatcher;
+    std::unique_ptr<simulation::CrossingSystem> crossings;
     // The line for them on a route without sections (as a client's openRTS
     // has it: Electrification::load), else the dispatcher's (electro).
     std::unique_ptr<simulation::Electrification> own_line;
