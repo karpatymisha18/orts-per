@@ -8,6 +8,11 @@
 
 #include <glm/geometric.hpp>
 
+#ifdef OPENRTS_HAS_IMGUI
+#include <imgui.h>
+#include <openrts/ui/text.hpp>
+#endif
+
 #include <openrts/assets/route_content.hpp>
 #include <openrts/assets/model_loader.hpp>
 #include <openrts/formats/sound.hpp>
@@ -200,6 +205,70 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
         crossing.sound->update(elapsed, inputs, *sink);
         crossing.triggers.clear();
     }
+}
+
+void CrossingView::draw_panel(bool* open) {
+#ifdef OPENRTS_HAS_IMGUI
+    if (!ImGui::Begin(tr("Crossing control###crossing_control"), open)) {
+        ImGui::End();
+        return;
+    }
+    if (!crossings_sim_) {
+        ImGui::TextDisabled("%s", tr("Crossing system is not available"));
+        ImGui::End();
+        return;
+    }
+    ImGui::Text("%s: %zu    %s: %zu", tr("Crossings"), crossings_sim_->size(), tr("Closed"), crossings_sim_->closed_count());
+    ImGui::Separator();
+    for (const auto& [key, crossing] : crossings_) {
+        (void)key;
+        const auto uid = crossing.object.uid;
+        const auto* info = crossings_sim_->info(uid);
+        if (!info) continue;
+        ImGui::PushID(static_cast<int>(uid));
+        ImGui::Text("%s #%u", tr("Crossing"), uid);
+        if (info->closing_pending) {
+            ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "%s: %.1f %s",
+                               tr("Closing in"), info->close_remaining, tr("seconds"));
+        } else if (info->closed) {
+            ImGui::TextColored(ImVec4(1.0f, 0.25f, 0.20f, 1.0f), "%s", tr("Closed"));
+        } else if (info->warned || crossing.gates > 0.001f) {
+            ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "%s", tr("Opening / warning"));
+        } else {
+            ImGui::TextColored(ImVec4(0.35f, 0.85f, 0.45f, 1.0f), "%s", tr("Open"));
+        }
+        ImGui::TextDisabled("%s: %s", tr("Train on crossing"), info->occupied ? tr("Yes") : tr("No"));
+        ImGui::TextDisabled("%s: %s", tr("Train in signal section"), info->train_in_signal_zone ? tr("Yes") : tr("No"));
+        ImGui::TextDisabled("%s: %s", tr("Route reserved"), info->route_reserved ? tr("Yes") : tr("No"));
+        if (!info->protecting_signal_items.empty()) {
+            std::string linked;
+            for (const auto item : info->protecting_signal_items) {
+                if (!linked.empty()) linked += ", ";
+                linked += std::to_string(item);
+            }
+            ImGui::TextWrapped("%s: %s", tr("Protecting signal items"), linked.c_str());
+        }
+        bool automatic = !info->manual;
+        if (ImGui::Checkbox(tr("Automatic control"), &automatic))
+            crossings_sim_->set_manual_mode(uid, !automatic);
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", info->signal_blocked ? tr("Signals held at STOP") : "");
+        ImGui::BeginDisabled(info->occupied || info->closing_pending);
+        if (ImGui::Button(tr("Close"))) crossings_sim_->manual_close(uid);
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        ImGui::BeginDisabled(info->protected_by_train || info->closing_pending);
+        if (ImGui::Button(tr("Open"))) crossings_sim_->manual_open(uid);
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ImGui::Button(tr("Emergency road release"))) crossings_sim_->emergency_open(uid);
+        if (info->emergency_open && ImGui::Button(tr("Reset emergency mode")))
+            crossings_sim_->reset_emergency_mode(uid);
+        ImGui::Separator();
+        ImGui::PopID();
+    }
+    ImGui::End();
+#endif
 }
 
 void CrossingView::stop_sound(audio::VoiceSink& sink) {
