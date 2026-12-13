@@ -51,10 +51,10 @@ int main() {
     // A moved signal still uses the remaining capacity, but not more than
     // NumSigItems across exact and nearest matches.
     TrackDatabase moved_tdb;
-    moved_tdb.items = {signal(-646.7348f), signal(-646.7348f), signal(-636.7348f)};
+    moved_tdb.items = {signal(-646.7348f), signal(-636.7348f), signal(-626.7348f)};
     const auto moved = match_signal_units(moved_tdb, route);
     check(moved.size() == 2, "nearest fallback fills only the remaining NumSigItems capacity");
-    check(moved.contains(0) && moved.contains(1), "exact matches have priority over a shifted signal");
+    check(moved.contains(0) && moved.contains(1), "one exact and one shifted signal use the two available slots");
 
     return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }
