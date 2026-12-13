@@ -3801,6 +3801,16 @@ void GameServer::set_content(const core::Vfs* vfs, core::VirtualPath route, cons
     // The server owns crossing state. It must not depend on what a player's
     // camera currently has streamed.
     impl_->crossings = std::make_unique<simulation::CrossingSystem>(impl_->network);
+    if (database) {
+        std::unordered_map<std::uint32_t, bool> parities;
+        for (const auto& [item, unit] : formats::match_signal_units(impl_->network.database(), *database)) {
+            if (unit >= database->signal_units.size()) continue;
+            const auto& name = database->signal_units[unit].name;
+            if (name.rfind("Ч", 0) == 0) parities[item] = true;
+            else if (name.rfind("Н", 0) == 0) parities[item] = false;
+        }
+        impl_->crossings->set_signal_parities(std::move(parities));
+    }
     if (vfs) {
         if (const auto world = impl_->route.resolve(std::string_view("WORLD"))) {
             for (const auto& entry : vfs->list(*world)) {
