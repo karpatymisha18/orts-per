@@ -80,6 +80,12 @@ CrossingView::CrossingView(std::shared_ptr<const core::Vfs> vfs, core::VirtualPa
         for (const auto& [item, unit] : formats::match_signal_units(network_->database(), route_database)) {
             if (unit >= route_database.signal_units.size()) continue;
             const auto& name = route_database.signal_units[unit].name;
+            if (name.empty()) continue;
+
+            // Keep every route designation verbatim. The dispatcher uses
+            // names beyond Ч/Н too (for example 1, 2, М1, М2, З1); do not
+            // infer them from a track number or merge equal-looking heads.
+            signal_designations_[item] = name;
             if (name.rfind("Ч", 0) == 0 || name.rfind("ч", 0) == 0) parities[item] = true;
             else if (name.rfind("Н", 0) == 0 || name.rfind("н", 0) == 0) parities[item] = false;
         }
@@ -430,15 +436,20 @@ void CrossingView::draw_panel(bool* open) {
         if (info->route_reserved)
             ImGui::TextDisabled("%s", ui::tr("A dispatcher route is reserved through this crossing"));
 
-        std::string linked_signals;
-        for (const auto item : info->protecting_signal_items) {
-            if (!linked_signals.empty()) linked_signals += ", ";
-            linked_signals += "#" + std::to_string(item);
-        }
-        if (linked_signals.empty()) {
+        if (info->protecting_signal_items.empty()) {
             ImGui::TextDisabled("%s", ui::tr("No protecting train signals linked"));
         } else {
-            ImGui::TextWrapped("%s: %s", ui::tr("Protecting train signals"), linked_signals.c_str());
+            ImGui::Text("%s (%zu):", ui::tr("Nearby protecting signals"), info->protecting_signal_items.size());
+            // One row per linked TDB signal item: repeated designations are
+            // intentionally retained because they may be separate heads.
+            for (const auto item : info->protecting_signal_items) {
+                const auto designation = signal_designations_.find(item);
+                if (designation == signal_designations_.end() || designation->second.empty()) {
+                    ImGui::BulletText("#%u — %s", item, ui::tr("designation unknown"));
+                } else {
+                    ImGui::BulletText("%s  (#%u)", designation->second.c_str(), item);
+                }
+            }
         }
 
         const auto issue_command = [&](const char* action, const auto& local_action) {
