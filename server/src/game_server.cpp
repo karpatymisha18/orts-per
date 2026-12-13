@@ -6072,6 +6072,74 @@ bool GameServer::restore_signal_defaults(std::string& error) {
     return true;
 }
 
+std::size_t GameServer::crossing_count() const noexcept {
+    return impl_->crossings ? impl_->crossings->size() : 0;
+}
+
+std::vector<std::uint32_t> GameServer::crossing_ids() const {
+    return impl_->crossings ? impl_->crossings->ids() : std::vector<std::uint32_t>{};
+}
+
+std::string GameServer::crossing_report(const std::uint32_t uid) const {
+    if (!impl_->crossings) return tr("level crossings are not loaded");
+    const auto* info = impl_->crossings->info(uid);
+    if (!info) return trf("no level crossing with UID %u", uid);
+    const char* state = info->state == simulation::CrossingState::closed ? "closed" :
+                        info->state == simulation::CrossingState::warned ? "warning / closing" : "open";
+    std::string linked_signals;
+    for (const auto item : info->protecting_signal_items) {
+        if (!linked_signals.empty()) linked_signals += ", ";
+        linked_signals += "#" + std::to_string(item);
+    }
+    if (linked_signals.empty()) linked_signals = "-";
+    std::ostringstream out;
+    out << trf("crossing UID %u: %s", uid, tr(state))
+        << "; " << trf("occupied: %s", info->occupied ? tr("yes") : tr("no"))
+        << "; " << trf("train approaching: %s", info->train_approaching ? tr("yes") : tr("no"))
+        << "; " << trf("signal zone: %s", info->train_in_signal_zone ? tr("occupied") : tr("clear"))
+        << "; " << trf("route authority: %s", info->route_reserved ? tr("yes") : tr("no"))
+        << "; " << trf("linked train signals: %s", linked_signals.c_str())
+        << "; " << trf("manual mode: %s", info->manual ? tr("yes") : tr("no"))
+        << "; " << trf("emergency mode: %s", info->emergency_open ? tr("yes") : tr("no"))
+        << "; " << trf("ZG: %s", info->zg_enabled ? tr("on") : tr("off"))
+        << "; " << trf("protecting signals: %s", info->signal_blocked ? tr("STOP locked") : tr("not locked"));
+    if (info->closing_pending) out << "; " << trf("closing in %.1f s", info->close_remaining);
+    return out.str();
+}
+
+std::string GameServer::crossing_list() const {
+    if (!impl_->crossings) return tr("level crossings are not loaded");
+    const auto ids = impl_->crossings->ids();
+    if (ids.empty()) return tr("no level crossings on this route");
+    std::string result = trf("server level crossings: %zu", ids.size());
+    for (const auto uid : ids) result += "\n" + crossing_report(uid);
+    return result;
+}
+
+bool GameServer::control_crossing(const std::uint32_t uid, const CrossingAction action, std::string& result) const {
+    if (!impl_->crossings) { result = tr("level crossings are not loaded"); return false; }
+    if (!impl_->crossings->info(uid)) { result = trf("no level crossing with UID %u", uid); return false; }
+    bool ok = true;
+    switch (action) {
+    case CrossingAction::status: result = crossing_report(uid); return true;
+    case CrossingAction::automatic: ok = impl_->crossings->set_manual_mode(uid, false); break;
+    case CrossingAction::manual: ok = impl_->crossings->set_manual_mode(uid, true); break;
+    case CrossingAction::close: ok = impl_->crossings->manual_close(uid); break;
+    case CrossingAction::open: ok = impl_->crossings->manual_open(uid); break;
+    case CrossingAction::emergency_open: ok = impl_->crossings->emergency_open(uid); break;
+    case CrossingAction::reset_emergency: ok = impl_->crossings->reset_emergency_mode(uid); break;
+    case CrossingAction::zg_on: ok = impl_->crossings->set_zg_enabled(uid, true); break;
+    case CrossingAction::zg_off: ok = impl_->crossings->set_zg_enabled(uid, false); break;
+    case CrossingAction::signals_stop: ok = impl_->crossings->block_protecting_signals(uid); break;
+    }
+    if (!ok) {
+        result = tr("command refused by crossing safety interlock (train, route or signal zone may be occupied)");
+        return false;
+    }
+    result = crossing_report(uid);
+    return true;
+}
+
 std::string GameServer::signal_report(const std::uint32_t item) const {
     const auto* signals = impl_->signals;
     if (!signals) return tr("the route's signals did not load");
