@@ -1,0 +1,62 @@
+name: Prepare OpenRTS 0.70.0 migration audit
+
+on:
+  push:
+    branches:
+      - backup/dtre-crossings-before-v070-migration
+    paths:
+      - ".github/workflows/prepare-v070-migration.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout saved custom source
+        uses: actions/checkout@v4
+        with:
+          ref: backup/dtre-crossings-before-v070-migration
+          fetch-depth: 0
+
+      - name: Fetch clean upstream v0.70.0
+        run: |
+          git remote add upstream https://github.com/SmileDoge/openRTS.git
+          git fetch --no-tags upstream refs/tags/v0.70.0:refs/tags/upstream-v0.70.0
+          git fetch origin sync-openrts-v0.70.0
+
+      - name: Build migration inventory and non-deletion patch
+        env:
+          SOURCE_SHA: 1137310bcebd733857bcd4b1829f646ab7159a69
+        run: |
+          mkdir -p migration-audit
+          git rev-parse upstream-v0.70.0 > migration-audit/upstream-commit.txt
+          git rev-parse "$SOURCE_SHA" > migration-audit/source-commit.txt
+          git diff --stat upstream-v0.70.0 "$SOURCE_SHA" > migration-audit/diff-stat.txt
+          git diff --name-status upstream-v0.70.0 "$SOURCE_SHA" > migration-audit/file-status.txt
+          git diff --binary --diff-filter=AMR upstream-v0.70.0 "$SOURCE_SHA" > migration-audit/port-candidate.patch
+          {
+            echo "# OpenRTS v0.70.0 migration audit"
+            echo
+            echo "- Upstream: $(cat migration-audit/upstream-commit.txt)"
+            echo "- Saved custom source: $(cat migration-audit/source-commit.txt)"
+            echo
+            echo "## Change statistics"
+            cat migration-audit/diff-stat.txt
+            echo
+            echo "## File status"
+            cat migration-audit/file-status.txt
+            echo
+            echo "The candidate patch intentionally excludes deletions so upstream-only v0.70.0 files are not removed."
+            echo "This is an audit artifact, not yet a merged or runtime-tested migration."
+          } > migration-audit/README.md
+
+      - name: Upload migration audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: openrts-v070-migration-audit
+          path: migration-audit/
+          if-no-files-found: error
+          retention-days: 30
