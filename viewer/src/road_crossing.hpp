@@ -57,6 +57,16 @@ struct RoadCrossingHold {
 // The obstacle a car brakes for this frame, as 0x49396C weighs them: the one
 // asking the hardest braking (speed / distance) wins. Starts as RTS's 100 m
 // look-ahead at the car's own target speed.
+// Keeps a following car behind the car ahead. Also repairs an overlap left
+// by a previous frame instead of allowing both cars to travel on top of
+// one another at a closed crossing.
+struct RoadCarSpacing {
+    double along{};
+    float speed{};
+};
+[[nodiscard]] RoadCarSpacing road_car_spacing(double along, float speed, double ahead_along, float ahead_speed,
+                                               float ahead_length, float minimum_gap = 2.0f);
+
 struct RoadCarObstacle {
     float target{};          // m/s to have there
     float free = 100.0f;     // m to it; zero or less: there now
