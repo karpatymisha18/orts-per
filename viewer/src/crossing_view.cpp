@@ -159,7 +159,10 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
         const float step = elapsed / gate_time;
         crossing.gates = crossing.gates < target ? (std::min)(target, crossing.gates + step) : (std::max)(target, crossing.gates - step);
         const float light_step = elapsed / 2.0f;
-        if (warned) {
+        // Keep the warning lights flashing while the gates are still
+        // moving back to the fully open position. The model remains visible;
+        // only its animated signal* nodes change frame.
+        if (warned || crossing.gates > 0.001f) {
             if (crossing.lights_rising) {
                 crossing.lights = (std::min)(1.0f, crossing.lights + light_step);
                 if (crossing.lights >= 1.0f) crossing.lights_rising = false;
