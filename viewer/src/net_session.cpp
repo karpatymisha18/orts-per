@@ -202,6 +202,25 @@ void NetSession::send_command(const std::string_view line) {
     console_log_.push_back("> " + std::string(line.size() > 120 ? line.substr(0, 120) : line) + (line.size() > 120 ? "..." : ""));
 }
 
+void NetSession::send_crossing_command(const std::uint32_t uid, const std::string_view action) {
+    if (!connection_ || uid == 0) return;
+    std::uint8_t code = 0;
+    if (action == "auto") code = 1;
+    else if (action == "manual") code = 2;
+    else if (action == "close") code = 3;
+    else if (action == "open") code = 4;
+    else if (action == "avo") code = 5;
+    else if (action == "reset") code = 6;
+    else if (action == "zg-on") code = 7;
+    else if (action == "zg-off") code = 8;
+    else return;
+    net::WireWriter w;
+    w.u32(uid);
+    w.u8(code);
+    connection_->send(net::id(net::Package::openrts_crossing_command), w.data());
+    console_log_.push_back("> crossing " + std::to_string(uid) + " " + std::string(action));
+}
+
 void NetSession::send_place(const net::ConsolePlace& place) {
     if (!connection_ || place.cars.empty()) return;
     connection_->send(net::id(net::Package::console_place), net::encode_console_place(place));
@@ -1144,6 +1163,9 @@ void NetSession::apply(const net::ReceivedPackage& package, simulation::TrackNet
         }
         return;
     }
+    case P(net::Package::openrts_crossings):
+        if (auto crossings = net::decode_crossings(body)) crossing_states_ = std::move(*crossings);
+        return;
     case P(net::Package::console_state):
         if (auto state = net::decode_console_state(body)) console_state_ = std::move(*state);
         return;
