@@ -38,6 +38,7 @@ enum class CrossingState : std::uint8_t { open = 0, warned = 1, closed = 2 };
 
 struct CrossingInfo {
     std::uint32_t uid{};
+    std::optional<TrackPoint> position; // route-local map position, derived from the crossing's rail item
     CrossingState state = CrossingState::open;
     bool warned = false;
     bool closed = false;
