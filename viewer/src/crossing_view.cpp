@@ -17,6 +17,7 @@
 #include <openrts/assets/route_content.hpp>
 #include <openrts/assets/model_loader.hpp>
 #include <openrts/formats/sound.hpp>
+#include <openrts/formats/route_database.hpp>
 #include <openrts/simulation/track_traveller.hpp>
 
 #include "key_layout.hpp"
@@ -73,6 +74,17 @@ CrossingView::CrossingView(std::shared_ptr<const core::Vfs> vfs, core::VirtualPa
     : vfs_(std::move(vfs)), route_(std::move(route)), network_(network), bank_(vfs_) {
     if (!network_) return;
     crossings_sim_ = std::make_unique<simulation::CrossingSystem>(*network_);
+    const auto route_database = formats::load_route_database(*vfs_, route_);
+    if (route_database.ok()) {
+        std::unordered_map<std::uint32_t, bool> parities;
+        for (const auto& [item, unit] : formats::match_signal_units(network_->database(), route_database)) {
+            if (unit >= route_database.signal_units.size()) continue;
+            const auto& name = route_database.signal_units[unit].name;
+            if (name.rfind("Ч", 0) == 0) parities[item] = true;
+            else if (name.rfind("Н", 0) == 0) parities[item] = false;
+        }
+        crossings_sim_->set_signal_parities(std::move(parities));
+    }
 
     // Discover every crossing from the track database and load its world tile
     // now, not only when the camera happens to stream it.
