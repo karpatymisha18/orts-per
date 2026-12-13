@@ -152,6 +152,28 @@ void test_closed_state_revokes_pass_decision() {
     check(!clear.hold, "closed crossing: a car already on the rails clears them");
 }
 
+void test_queue_spacing_at_closed_crossing() {
+    // Several cars have reached the same stop line. Correct any overlap and
+    // retain at least 2 m between each pair instead of leaving them stacked.
+    auto second = road_car_spacing(99.0, 8.0f, 100.0, 0.0f, 5.0f);
+    check(std::abs(second.along - 93.0) < 1.0e-9, "second car is placed 2 m behind the stopped first car");
+    check(second.speed == 0.0f, "second car cannot pass the stopped first car");
+    auto third = road_car_spacing(92.0, 8.0f, second.along, second.speed, 5.0f);
+    check(std::abs(third.along - 86.0) < 1.0e-9, "third car is placed behind the second car, not on top of it");
+    check(third.speed == 0.0f, "third car follows the stopped queue");
+    auto distant = road_car_spacing(60.0, 8.0f, second.along, second.speed, 5.0f);
+    check(std::abs(distant.along - 60.0) < 1.0e-9 && distant.speed == 8.0f,
+          "a distant car keeps its position and speed");
+
+    // An immediate stop for the crossing must not erase the nearer-car
+    // obstacle that protects the queue.
+    RoadCarObstacle obstacle{.target = 0.0f, .free = 3.0f, .strongest = 4.0f};
+    weigh_crossing_hold(obstacle, {.hold = true, .now = true}, 8.0f, false);
+    check(obstacle.now && obstacle.target == 0.0f, "crossing still requests immediate braking");
+    check(obstacle.free == 3.0f && obstacle.strongest == 4.0f,
+          "crossing stop preserves the closer car-following constraint");
+}
+
 void test_rts_mode() {
     for (const float fps : {30.0f, 60.0f, 144.0f}) {
         // RTS's cars look 100 m ahead and brake at 1 m/s²: from 72 km/h they
@@ -178,6 +200,7 @@ void test_rts_mode() {
 int main() {
     test_approach_mode();
     test_closed_state_revokes_pass_decision();
+    test_queue_spacing_at_closed_crossing();
     test_rts_mode();
     if (failures != 0) {
         std::cerr << failures << " failure(s)\n";
