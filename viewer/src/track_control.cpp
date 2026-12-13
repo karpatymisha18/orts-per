@@ -750,6 +750,37 @@ void TrackControl::draw_map(TrainView& trains, const simulation::SignalSystem* s
     }
     map_.overlay = [&](ImDrawList* draw) {
         const auto at = [&](const simulation::TrackPoint& p) { return map_.screen(p); };
+        // Level crossings are marked at their actual rail location, above the route layers.
+        if (crossings_) {
+            for (const auto uid : crossings_->ids()) {
+                const auto* crossing = crossings_->info(uid);
+                if (!crossing || !crossing->position) continue;
+                const ImVec2 p = at(*crossing->position);
+                const bool moving = crossing->barrier_position > 0.001 && crossing->barrier_position < 0.999;
+                const ImU32 colour = crossing->closed ? IM_COL32(205, 35, 35, 255)
+                    : (crossing->closing_pending || moving) ? IM_COL32(235, 145, 20, 255)
+                    : IM_COL32(35, 165, 75, 255);
+                draw->AddCircleFilled(p, 9.0f, colour, 20);
+                draw->AddCircle(p, 9.0f, IM_COL32(255, 255, 255, 255), 20, 2.0f);
+                draw->AddText(ImVec2(p.x - 4.0f, p.y - 7.0f), IM_COL32(255, 255, 255, 255), "П");
+                char label[96];
+                const char* state = crossing->closed ? tr("Closed")
+                    : crossing->closing_pending ? tr("Warning before closing")
+                    : moving ? tr("Barriers moving") : tr("Crossing open");
+                std::snprintf(label, sizeof label, "#%u %s", uid, state);
+                draw->AddText(ImVec2(p.x + 12.0f, p.y - 8.0f), IM_COL32(20, 20, 20, 255), label);
+                const ImU32 even = !crossing->approach_even_known ? IM_COL32(115, 115, 115, 255)
+                    : crossing->approach_even_occupied ? IM_COL32(220, 35, 35, 255) : IM_COL32(245, 245, 245, 255);
+                const ImU32 odd = !crossing->approach_odd_known ? IM_COL32(115, 115, 115, 255)
+                    : crossing->approach_odd_occupied ? IM_COL32(220, 35, 35, 255) : IM_COL32(245, 245, 245, 255);
+                draw->AddCircleFilled(ImVec2(p.x - 7.0f, p.y + 12.0f), 3.5f, even, 12);
+                draw->AddCircleFilled(ImVec2(p.x + 7.0f, p.y + 12.0f), 3.5f, odd, 12);
+                draw->AddText(ImVec2(p.x - 16.0f, p.y + 17.0f), IM_COL32(20, 20, 20, 255), "Ч");
+                draw->AddText(ImVec2(p.x + 2.0f, p.y + 17.0f), IM_COL32(20, 20, 20, 255), "Н");
+                if (crossing->zg_enabled || crossing->signal_blocked)
+                    draw->AddText(ImVec2(p.x - 7.0f, p.y - 23.0f), IM_COL32(180, 25, 25, 255), "ЗГ");
+            }
+        }
         // The dispatchers' radio zones (net/voice.hpp): his own green, the
         // others' grey with their nicks; under everything else.
         if (network_actions_.radio_zones) {
@@ -1823,10 +1854,10 @@ void TrackControl::draw_panel(TrainView& trains, simulation::SignalSystem* signa
                 const auto* crossing = crossings_->info(uid);
                 if (!crossing) continue;
                 ImGui::PushID(static_cast<int>(uid));
+                const bool barriers_moving = crossing->barrier_position > 0.001 && crossing->barrier_position < 0.999;
                 const char* state = crossing->closing_pending ? tr("Warning before closing")
-                    : crossing->closed && crossing->barrier_position < 0.999 ? tr("Barriers lowering")
                     : crossing->closed ? tr("Closed")
-                    : crossing->barrier_position > 0.001 ? tr("Barriers raising")
+                    : barriers_moving ? tr("Barriers moving")
                     : tr("Crossing open");
                 ImGui::Text("%s #%u: %s", tr("Crossing"), uid, state);
                 ImGui::Text(tr("Barrier position: %.0f%%"), crossing->barrier_position * 100.0);
