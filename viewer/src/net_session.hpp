@@ -119,6 +119,7 @@ public:
     // The game as the server last told the console (every second).
     [[nodiscard]] const std::optional<net::ConsoleState>& console_state() const noexcept { return console_state_; }
     [[nodiscard]] const std::vector<net::CrossingWireState>& crossing_states() const noexcept { return crossing_states_; }
+    [[nodiscard]] bool crossing_snapshot_received() const noexcept { return crossing_snapshot_received_; }
     // Each train's head and way, apart (openrts_console_heads, 2026-11-29);
     // none from a server before 0.53.
     // The routes by signals waiting for their junctions (openrts_console_waiting).
@@ -565,6 +566,7 @@ private:
     bool lifted_asked_ = false;
     std::optional<net::ConsoleState> console_state_;
     std::vector<net::CrossingWireState> crossing_states_;
+    bool crossing_snapshot_received_ = false;
     std::map<std::uint32_t, net::ConsoleHead> console_heads_;
     std::map<std::uint32_t, net::ConsoleTraffic> console_traffic_;
     std::vector<net::ConsoleWaitingRoute> console_waiting_;
