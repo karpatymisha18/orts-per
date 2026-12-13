@@ -40,8 +40,9 @@ jobs:
         run: |
           set -euo pipefail
           cd source
-          git cat-file -e 64a48f2^{commit}
-          git diff --binary --full-index 64a48f2 1137310bcebd733857bcd4b1829f646ab7159a69 -- \
+          git fetch --no-tags https://github.com/SmileDoge/openRTS.git refs/tags/v0.65.0:refs/tags/upstream-v0.65.0
+          git cat-file -e upstream-v0.65.0^{commit}
+          git diff --binary --full-index upstream-v0.65.0 1137310bcebd733857bcd4b1829f646ab7159a69 -- \
             include/openrts/simulation/crossings.hpp \
             simulation/src/crossings.cpp \
             viewer/src/crossing_view.cpp \
