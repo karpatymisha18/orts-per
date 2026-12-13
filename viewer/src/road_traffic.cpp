@@ -272,6 +272,14 @@ void RoadTraffic::move(Spawner& spawner, const float elapsed, const CrossingView
     for (std::size_t k = 0; k < spawner.cars.size(); ++k) {
         auto& car = spawner.cars[k];
         const auto& type = types[car.type];
+        // Cars are processed front to back. Repair any pre-existing overlap
+        // against the already-updated car ahead before weighing obstacles.
+        if (k > 0) {
+            const auto& ahead = spawner.cars[k - 1];
+            const auto spacing = road_car_spacing(car.along, car.speed, ahead.along, ahead.speed, ahead.length);
+            car.along = spacing.along;
+            car.speed = spacing.speed;
+        }
         RoadCarObstacle obstacle{.target = car.target};
         if (k > 0) {
             const auto& ahead = spawner.cars[k - 1];
@@ -313,6 +321,14 @@ void RoadTraffic::move(Spawner& spawner, const float elapsed, const CrossingView
         }
         car.speed = road_car_speed(car.speed, obstacle, type.acceleration, type.deceleration, elapsed);
         car.along += static_cast<double>(car.speed) * elapsed;
+        // Enforce the physical following gap after movement as well. This
+        // prevents stopped traffic from stacking when the crossing closes.
+        if (k > 0) {
+            const auto& ahead = spawner.cars[k - 1];
+            const auto spacing = road_car_spacing(car.along, car.speed, ahead.along, ahead.speed, ahead.length);
+            car.along = spacing.along;
+            car.speed = spacing.speed;
+        }
         car.wheels = std::fmod(car.wheels + car.speed * elapsed * 10.0f, 20.0f);
     }
     // Past the end item: gone.
