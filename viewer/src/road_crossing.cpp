@@ -17,7 +17,6 @@ RoadCrossingHold road_crossing_hold(const RoadCrossingCar& car, RoadCrossingChoi
         return {.hold = true, .gap = gap};
     }
 
-    if (choice.passes == crossing.item) return {};
     const float half = (std::max)(crossing.half_width, 5.0f);
     const double entry = crossing.at - half;
     const double exit = crossing.at + half;
@@ -28,6 +27,24 @@ RoadCrossingHold road_crossing_hold(const RoadCrossingCar& car, RoadCrossingChoi
     if (rear < exit && car.along > entry) return {};
     // Fully past the crossing: nothing to stop for.
     if (rear >= exit) return {};
+
+    // A car may have committed to passing while the warning was on, but it
+    // must not keep that decision once the barriers are fully closed. Revoke
+    // the pass decision and brake for the closed crossing. Cars already on
+    // the rails above are allowed to clear them.
+    if (crossing.state == 2) {
+        choice.passes = 0;
+        choice.stops = crossing.item;
+        const double stop = entry - 10.0;
+        const float gap = static_cast<float>(stop - car.along);
+        const float stopping = car.speed * car.speed / (2.0f * (std::max)(car.deceleration, 0.1f));
+        if (car.along > stop || gap <= 0.0f || stopping > (std::max)(gap, 0.0f))
+            return {.hold = true, .now = true};
+        return {.hold = true, .gap = gap};
+    }
+
+    if (choice.passes == crossing.item) return {};
+
     // The stop line is 10 m before the crossing edge. A car that has already
     // passed it stops before the rails, not on them.
     const double stop = entry - 10.0;
@@ -37,8 +54,9 @@ RoadCrossingHold road_crossing_hold(const RoadCrossingCar& car, RoadCrossingChoi
     if (choice.stops != crossing.item) {
         const float stopping = car.speed * car.speed / (2.0f * (std::max)(car.deceleration, 0.1f));
         if (stopping > (std::max)(gap, 0.0f)) {
-            // Cannot stop where it should: it passes, as a driver already on
-            // the way would, and does not change its mind.
+            // During warning, a car that cannot stop safely may still clear
+            // the crossing. This exception ends as soon as state becomes
+            // fully closed (handled above).
             choice.passes = crossing.item;
             return {};
         }
