@@ -21,7 +21,10 @@ class SpeedLimits;
 class Dispatcher;
 class Train;
 
+enum class CrossingMode : std::uint8_t { approach = 0, rts = 1 }; // retained for route compatibility
+
 struct CrossingSettings {
+    CrossingMode mode = CrossingMode::approach;
     double min_notice = 40.0;
     double notice_base = 45.0;
     double close_delay = 10.0;   // user-configured delay before barriers start closing
@@ -49,6 +52,7 @@ struct CrossingInfo {
     double close_remaining{};
     double approach_length{};
     double half_width{};
+    double barrier_time = 8.0; // legacy diagnostic; actual motion is driven by the route timing
     double barrier_position{}; // 0 fully raised .. 1 fully lowered
     bool barriers_fully_closed = false;
     bool signal_blocked = false; // protecting train signals are held at STOP until the crossing is opened
