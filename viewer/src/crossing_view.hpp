@@ -57,6 +57,7 @@ public:
     [[nodiscard]] float crossing_half_width(std::uint32_t road_item) const;
     [[nodiscard]] std::size_t crossings() const noexcept { return crossings_.size(); }
     [[nodiscard]] std::size_t closed() const noexcept;
+    void draw_panel(bool* open = nullptr);
 
 private:
     using Key = std::tuple<std::int32_t, std::int32_t, std::uint32_t>; // world tile, UiD
