@@ -25,6 +25,7 @@
 #include <openrts/renderer/model_library.hpp>
 #include <openrts/renderer/model_renderer.hpp>
 #include <openrts/renderer/route_streamer.hpp>
+#include <openrts/net/play.hpp>
 #include <openrts/simulation/crossings.hpp>
 #include <openrts/simulation/signals.hpp>
 #include <openrts/simulation/dispatcher.hpp>
@@ -32,6 +33,8 @@
 #include <openrts/simulation/train.hpp>
 
 namespace openrts::viewer {
+
+class NetSession;
 
 class CrossingView {
 public:
@@ -46,8 +49,10 @@ public:
     void update(float elapsed, const std::vector<renderer::StreamedInstance>& visible,
                 const std::vector<const simulation::Train*>& trains, const glm::vec3& listener, audio::VoiceSink* sink,
                 float gain = 1.0f, const simulation::SpeedLimits* limits = nullptr,
-                simulation::SignalSystem* signals = nullptr, const simulation::Dispatcher* dispatcher = nullptr);
+                simulation::SignalSystem* signals = nullptr, const simulation::Dispatcher* dispatcher = nullptr,
+                NetSession* net = nullptr);
     void stop_sound(audio::VoiceSink& sink);
+    void apply_server_states(std::span<const net::CrossingWireState> states);
     // The gates' and lights' frames of a crossing's shape (nullopt: not a crossing).
     [[nodiscard]] std::optional<std::vector<renderer::NodeAdjustment>> adjustments(const renderer::StreamedInstance& instance,
                                                                                     renderer::ModelLibrary& library);
@@ -83,6 +88,7 @@ private:
     core::VirtualPath route_;
     const simulation::TrackNetwork* network_;
     std::unique_ptr<simulation::CrossingSystem> crossings_sim_;
+    NetSession* net_ = nullptr;
     std::map<Key, Crossing> crossings_;
     std::map<TileKey, std::future<formats::WorldTile>> loading_;
     std::map<TileKey, formats::WorldTile> tiles_;
