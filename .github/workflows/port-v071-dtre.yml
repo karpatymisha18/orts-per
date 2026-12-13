@@ -1,0 +1,119 @@
+name: Port DTRE crossings to OpenRTS v0.71.0
+
+on:
+  push:
+    branches:
+      - backup/dtre-crossings-before-v070-migration
+    paths:
+      - ".github/workflows/port-v071-dtre.yml"
+      - "MIGRATION-0.71.0/REQUIREMENTS.md"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: port-v071-dtre
+  cancel-in-progress: false
+
+jobs:
+  port:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout saved DTRE source
+        uses: actions/checkout@v4
+        with:
+          ref: 1137310bcebd733857bcd4b1829f646ab7159a69
+          fetch-depth: 0
+          path: source
+
+      - name: Checkout clean upstream v0.71.0
+        uses: actions/checkout@v4
+        with:
+          repository: SmileDoge/openRTS
+          ref: v0.71.0
+          fetch-depth: 0
+          path: target
+
+      - name: Create minimal DTRE port patch from original v0.65 base
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd source
+          git cat-file -e 64a48f2^{commit}
+          git diff --binary --full-index 64a48f2 1137310bcebd733857bcd4b1829f646ab7159a69 -- \
+            include/openrts/simulation/crossings.hpp \
+            simulation/src/crossings.cpp \
+            viewer/src/crossing_view.cpp \
+            viewer/src/crossing_view.hpp \
+            viewer/src/road_traffic.cpp \
+            viewer/src/viewer_scene.cpp \
+            include/openrts/simulation/track_network.hpp \
+            include/openrts/trackmap/track_map.hpp \
+            trackmap/src/track_map.cpp \
+            game/src/launcher.cpp \
+            server/src/server_window.cpp \
+            server/src/game_server.cpp \
+            include/openrts/server/game_server.hpp \
+            ui/src/text.cpp \
+            docs/world-objects.md \
+            docs/ru/world-objects.md > ../dtre-port.patch
+          test -s ../dtre-port.patch
+          cd ..
+          echo "Patch generated from saved custom source changes since v0.65.0."
+
+      - name: Apply the DTRE patch to v0.71.0 without overwriting upstream
+        id: apply
+        shell: bash
+        run: |
+          set -uo pipefail
+          cd target
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c migration/openrts-v0.71.0-dtre
+          if git apply --3way --index ../dtre-port.patch; then
+            echo "apply_result=clean" >> "$GITHUB_OUTPUT"
+          else
+            git diff --name-only --diff-filter=U > ../merge-conflicts.txt || true
+            git diff --binary > ../partial-port.patch || true
+            echo "apply_result=conflict" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+
+      - name: Enforce exclusions and record the port
+        if: steps.apply.outputs.apply_result == 'clean'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd target
+          if git diff --cached --name-only | grep -q '^ARM-Dispatcher-OpenRTS/'; then
+            echo "Forbidden ARM dispatcher content detected."
+            exit 1
+          fi
+          mkdir -p MIGRATION-0.71.0
+          cat > MIGRATION-0.71.0/PORT-REPORT.md <<'EOF'
+          # DTRE port to OpenRTS v0.71.0
+
+          Base: upstream tag v0.71.0.
+          Source: saved DTRE branch commit 1137310bcebd733857bcd4b1829f646ab7159a69.
+          Port method: three-way application of only the crossing/runtime/UI allowlisted changes since the v0.65.0 source base.
+
+          ARM-Dispatcher-OpenRTS is explicitly excluded.
+          This branch is a port candidate; it is not considered complete until CI build/tests and runtime checks pass.
+          EOF
+          git add MIGRATION-0.71.0/PORT-REPORT.md
+          git diff --cached --check
+          git commit -m "Port DTRE crossing automation to OpenRTS v0.71.0"
+          git push origin HEAD:migration/openrts-v0.71.0-dtre
+
+      - name: Upload conflict diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: openrts-v071-dtre-port-conflicts
+          path: |
+            merge-conflicts.txt
+            partial-port.patch
+            dtre-port.patch
+          if-no-files-found: ignore
+          retention-days: 14
