@@ -12,6 +12,7 @@
 #include <openrts/net/placement.hpp>
 #include <openrts/net/play.hpp>
 #include <openrts/net/voice.hpp>
+#include <openrts/simulation/crossings.hpp>
 #include <openrts/simulation/signals.hpp>
 #include <openrts/simulation/track_network.hpp>
 #include <openrts/simulation/train_route.hpp>
@@ -34,6 +35,7 @@ public:
     void toggle() noexcept { open_ = !open_; }
     // Signal names (route database, Ctrl+F7) by signal object.
     void set_signal_names(std::function<std::string(std::uint32_t)> names) { map_.signal_name = std::move(names); }
+    void set_crossing_system(const simulation::CrossingSystem* crossings) noexcept { crossings_ = crossings; }
     [[nodiscard]] bool is_open() const noexcept { return open_; }
     // A consist is being placed (Esc drops it).
     [[nodiscard]] bool placing() const noexcept { return placement_.active; }
@@ -376,6 +378,7 @@ private:
     void draw_retarder_panel();
     double retarder_sent_at_ = -1.0;
     bool show_retarder_list_ = false;
+    const simulation::CrossingSystem* crossings_ = nullptr;
     NetworkActions network_actions_;
     bool read_only_ = false;
     bool editor_tab_ = false;
