@@ -708,6 +708,31 @@ private:
         map_.lines.clear();
         map_.marks.clear();
         map_.selected_train = selected_train_;
+        // Permanent crossing marks on the server schematic, independent of
+        // which world tiles a player currently has in view.
+        {
+            const auto& network = route.network();
+            const auto& database = network.database();
+            std::set<std::pair<long long, long long>> marked;
+            for (std::uint32_t node_id = 1; node_id < network.node_count(); ++node_id) {
+                const auto* node = network.node(node_id);
+                if (!node || node->kind != formats::TrackNodeKind::vector) continue;
+                for (const auto& placed : node->items) {
+                    if (placed.item >= database.items.size() ||
+                        database.items[placed.item].kind != formats::TrackItemKind::level_crossing) continue;
+                    const auto point = network.point(node_id, placed.offset);
+                    if (!point) continue;
+                    const auto x = static_cast<long long>(std::llround(
+                        (static_cast<double>(point->tile_x) * formats::route_tile_size + point->x) * 2.0));
+                    const auto z = static_cast<long long>(std::llround(
+                        (static_cast<double>(point->tile_z) * formats::route_tile_size + point->z) * 2.0));
+                    if (!marked.emplace(x, z).second) continue;
+                    map_.marks.push_back({.at = *point, .colour = IM_COL32(245, 245, 245, 255),
+                                          .letter = "X", .letter_colour = IM_COL32(25, 25, 25, 255),
+                                          .radius = 8.0f, .ring = false});
+                }
+            }
+        }
         // The line (the Power supply tab's "on the map"): each stretch in
         // its supply type's colour (the .electrotype's), dead wire grey;
         // track without wire as it is. Read again every second (a section
