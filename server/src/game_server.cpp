@@ -3828,7 +3828,7 @@ void GameServer::set_content(const core::Vfs* vfs, core::VirtualPath route, cons
             }
         }
     }
-    impl.note(trf("server level crossings loaded: %zu", impl_->crossings->size()));
+    impl_->note(trf("server level crossings loaded: %zu", impl_->crossings->size()));
     impl_->route_hash.reset();
     // openRTS's own cargo kinds (their codes from 1000 as the players' openRTS numbers them).
     impl_->cargo_kinds = vfs ? formats::load_cargo_kinds(*vfs) : formats::CargoKinds{};
