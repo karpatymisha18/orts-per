@@ -92,6 +92,8 @@ private:
     const simulation::TrackNetwork* network_;
     std::unique_ptr<simulation::CrossingSystem> crossings_sim_;
     NetSession* net_ = nullptr;
+    // Exact RTS .rtsdb signal-unit names by TDB SignalItem (e.g. Ч, Н, 1, 2, М1).
+    std::unordered_map<std::uint32_t, std::string> signal_designations_;
     std::map<Key, Crossing> crossings_;
     std::map<TileKey, std::future<formats::WorldTile>> loading_;
     std::map<TileKey, formats::WorldTile> tiles_;
