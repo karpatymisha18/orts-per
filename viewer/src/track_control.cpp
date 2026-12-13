@@ -777,8 +777,10 @@ void TrackControl::draw_map(TrainView& trains, const simulation::SignalSystem* s
                 draw->AddCircleFilled(ImVec2(p.x + 7.0f, p.y + 12.0f), 3.5f, odd, 12);
                 draw->AddText(ImVec2(p.x - 16.0f, p.y + 17.0f), IM_COL32(20, 20, 20, 255), "Ч");
                 draw->AddText(ImVec2(p.x + 2.0f, p.y + 17.0f), IM_COL32(20, 20, 20, 255), "Н");
-                if (crossing->zg_enabled || crossing->signal_blocked)
+                if (crossing->zg_enabled)
                     draw->AddText(ImVec2(p.x - 7.0f, p.y - 23.0f), IM_COL32(180, 25, 25, 255), "ЗГ");
+                if (crossing->signal_blocked)
+                    draw->AddText(ImVec2(p.x - 10.0f, p.y - 35.0f), IM_COL32(180, 25, 25, 255), "S&P");
             }
         }
         // The dispatchers' radio zones (net/voice.hpp): his own green, the
@@ -1871,7 +1873,7 @@ void TrackControl::draw_panel(TrainView& trains, simulation::SignalSystem* signa
                 draw_approach(tr("Approach even (Ч)"), crossing->approach_even_known, crossing->approach_even_occupied);
                 draw_approach(tr("Approach odd (Н)"), crossing->approach_odd_known, crossing->approach_odd_occupied);
                 if (crossing->signal_blocked)
-                    ImGui::TextColored(ImVec4(1.0f, 0.2f, 0.15f, 1.0f), "%s", tr("Protective signal: STOP"));
+                    ImGui::TextColored(ImVec4(1.0f, 0.2f, 0.15f, 1.0f), "%s", tr("Protective signal: STOP_AND_PROCEED"));
                 else
                     ImGui::TextDisabled("%s", tr("Protective signal: released"));
                 if (crossing->route_reserved)
