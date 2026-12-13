@@ -361,7 +361,8 @@ void CrossingView::draw_panel(bool* open) {
 void CrossingView::apply_server_states(const std::span<const net::CrossingWireState> states) {
     if (!crossings_sim_) return;
     for (const auto& state : states)
-        crossings_sim_->apply_server_state(state.uid, state.state, state.flags, state.barrier_position, state.close_remaining);
+        crossings_sim_->apply_server_state(state.uid, state.state, state.flags, state.approach_flags,
+                                             state.barrier_position, state.close_remaining);
 }
 
 void CrossingView::stop_sound(audio::VoiceSink& sink) {
