@@ -94,6 +94,7 @@ void test_approach(const formats::WagonDefinition& engine, simulation::TrackNetw
     const auto* info = system.info(42);
     check(info != nullptr, "the crossing is added");
     if (!info) return;
+    check(info->position.has_value(), "the crossing exposes its rail position for the Track control schematic");
     check(std::abs(info->half_width - 5.0) < 1e-9, "one track without coordinates: half width 5 m, as a two-track one by coordinates");
     check(std::abs(info->barrier_time - 7.0) < 1e-9, "approach mode: the gates' 7..9 s, here the 7 s floor");
     check(system.state(7) == simulation::CrossingState::open, "no train: open");
