@@ -663,10 +663,11 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
                     if (crossing != crossings_.end() && item.distance <= crossing->second.info.approach_length &&
                         (crossing->second.emergency_open ||
                          crossing->second.manual_signal_block ||
-                         ((crossing->second.route_reserved_now ||
-                           crossing->second.signal_demand_now ||
-                           crossing->second.signal_interlock_pending) &&
-                          !crossing->second.info.barriers_fully_closed))) {
+                         // A protecting train signal must never clear while
+                         // the road barriers are raised or moving. This also
+                         // covers a dispatcher manually opening the crossing
+                         // and a signal being set permissive in Track control.
+                         !crossing->second.info.barriers_fully_closed)) {
                         protects_route_crossing = true;
                         protected_crossings.push_back(uid);
                     }
