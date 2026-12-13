@@ -1948,6 +1948,7 @@ Bytes encode_crossings(const std::vector<CrossingWireState>& crossings) {
         w.u32(crossing.uid);
         w.u8(crossing.state);
         w.u8(crossing.flags);
+        w.u8(crossing.approach_flags);
         w.f32(crossing.barrier_position);
         w.f32(crossing.close_remaining);
     }
@@ -1965,6 +1966,7 @@ std::optional<std::vector<CrossingWireState>> decode_crossings(const ByteView bo
         crossing.uid = r.u32();
         crossing.state = r.u8();
         crossing.flags = r.u8();
+        crossing.approach_flags = r.u8();
         crossing.barrier_position = r.f32();
         crossing.close_remaining = r.f32();
         if (crossing.uid == 0 || crossing.state > 2 || !std::isfinite(crossing.barrier_position) ||
