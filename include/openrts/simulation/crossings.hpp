@@ -59,7 +59,7 @@ struct CrossingInfo {
     double barrier_time = 8.0; // legacy diagnostic; actual motion is driven by the route timing
     double barrier_position{}; // 0 fully raised .. 1 fully lowered
     bool barriers_fully_closed = false;
-    bool signal_blocked = false; // protecting train signals are held at STOP until the crossing is opened
+    bool signal_blocked = false; // protective train signals are held at STOP_AND_PROCEED until barriers are fully lowered
     bool signal_controls_available = false;
     bool zg_enabled = false; // ZG interlocking is disabled by default
     std::vector<std::uint32_t> protecting_signal_items; // normal train-signal TDB items protecting this crossing
@@ -157,6 +157,7 @@ private:
     std::unordered_map<std::uint64_t, float> last_direction_;
     std::unordered_map<std::uint32_t, bool> signal_parities_;
     std::unordered_set<std::uint32_t> flashing_signal_objects_;
+    std::unordered_set<std::uint32_t> flashing_repeater_heads_;
     std::unordered_set<std::uint32_t> interlocked_signal_heads_;
     std::unordered_map<std::uint32_t, std::optional<SignalOverride>> saved_signal_overrides_;
     SignalSystem* flash_system_ = nullptr;
