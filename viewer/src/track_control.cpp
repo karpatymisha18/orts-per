@@ -1813,6 +1813,43 @@ void TrackControl::draw_panel(TrainView& trains, simulation::SignalSystem* signa
                                               : tr("A view only: the server's dispatcher throws the junctions and sets the signals."));
         ImGui::PopTextWrapPos();
     }
+    if (crossings_) {
+        ImGui::SeparatorText(tr("Level crossings"));
+        const auto ids = crossings_->ids();
+        if (ids.empty()) {
+            ImGui::TextDisabled("%s", tr("No level crossings loaded for this route."));
+        } else {
+            for (const auto uid : ids) {
+                const auto* crossing = crossings_->info(uid);
+                if (!crossing) continue;
+                ImGui::PushID(static_cast<int>(uid));
+                const char* state = crossing->closing_pending ? tr("Warning before closing")
+                    : crossing->closed && crossing->barrier_position < 0.999 ? tr("Barriers lowering")
+                    : crossing->closed ? tr("Closed")
+                    : crossing->barrier_position > 0.001 ? tr("Barriers raising")
+                    : tr("Crossing open");
+                ImGui::Text("%s #%u: %s", tr("Crossing"), uid, state);
+                ImGui::Text(tr("Barrier position: %.0f%%"), crossing->barrier_position * 100.0);
+                const auto draw_approach = [](const char* label, const bool known, const bool occupied) {
+                    const ImVec4 colour = !known ? ImVec4(0.55f, 0.55f, 0.55f, 1.0f)
+                        : occupied ? ImVec4(1.0f, 0.18f, 0.15f, 1.0f)
+                                   : ImVec4(0.95f, 0.95f, 0.90f, 1.0f);
+                    ImGui::TextColored(colour, "%s: %s", label,
+                                       !known ? tr("Unknown") : occupied ? tr("Approach occupied") : tr("Approach free"));
+                };
+                draw_approach(tr("Approach even (Ч)"), crossing->approach_even_known, crossing->approach_even_occupied);
+                draw_approach(tr("Approach odd (Н)"), crossing->approach_odd_known, crossing->approach_odd_occupied);
+                if (crossing->signal_blocked)
+                    ImGui::TextColored(ImVec4(1.0f, 0.2f, 0.15f, 1.0f), "%s", tr("Protective signal: STOP"));
+                else
+                    ImGui::TextDisabled("%s", tr("Protective signal: released"));
+                if (crossing->route_reserved)
+                    ImGui::TextDisabled("%s", tr("Route reserved"));
+                ImGui::Separator();
+                ImGui::PopID();
+            }
+        }
+    }
     if (placement_.active) {
         ImGui::SeparatorText(tr("Placing a consist"));
         ImGui::TextWrapped("%s", placement_.layout.name.c_str());
