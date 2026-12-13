@@ -35,14 +35,17 @@ jobs:
           fetch-depth: 0
           path: target
 
-      - name: Create minimal DTRE port patch from original v0.65 base
+      - name: Create minimal DTRE port patch from upstream v0.70 base
         shell: bash
         run: |
           set -euo pipefail
           cd source
-          git fetch --no-tags https://github.com/SmileDoge/openRTS.git refs/tags/v0.65.0:refs/tags/upstream-v0.65.0
-          git cat-file -e upstream-v0.65.0^{commit}
-          git diff --binary --full-index upstream-v0.65.0 1137310bcebd733857bcd4b1829f646ab7159a69 -- \
+          git fetch --no-tags https://github.com/SmileDoge/openRTS.git refs/tags/v0.70.0:refs/tags/upstream-v0.70.0
+          git cat-file -e upstream-v0.70.0^{commit}
+          git merge-base upstream-v0.70.0 1137310bcebd733857bcd4b1829f646ab7159a69 > ../port-base.txt
+          BASE=$(cat ../port-base.txt)
+          echo "Using source/upstream v0.70 common base: $BASE"
+          git diff --binary --full-index "$BASE" 1137310bcebd733857bcd4b1829f646ab7159a69 -- \
             include/openrts/simulation/crossings.hpp \
             simulation/src/crossings.cpp \
             viewer/src/crossing_view.cpp \
@@ -61,7 +64,7 @@ jobs:
             docs/ru/world-objects.md > ../dtre-port.patch
           test -s ../dtre-port.patch
           cd ..
-          echo "Patch generated from saved custom source changes since v0.65.0."
+          echo "Patch generated from saved custom source changes since the v0.70.0 common base."
 
       - name: Apply the DTRE patch to v0.71.0 without overwriting upstream
         id: apply
