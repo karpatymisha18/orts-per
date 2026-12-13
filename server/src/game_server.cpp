@@ -3258,6 +3258,14 @@ void GameServer::tick(const double now) {
     }
     // The trains the server runs itself, at the game's pace.
     if (!paused_) step_own_trains(dt * speed_);
+    // One authoritative crossing update after the train and dispatcher step.
+    if (!paused_ && impl.crossings) {
+        std::vector<const simulation::Train*> placed;
+        for (const auto& [_, train] : impl.trains)
+            if (train.run.train && train.run.train->placed()) placed.push_back(train.run.train.get());
+        impl.crossings->refresh_signal_links(impl.signals);
+        impl.crossings->update(placed, dt * speed_, impl.signals, impl.dispatcher.get());
+    }
     // The industry's statistics: the loaded cars' runs.
     if (!paused_ && dt > 0.0) impl.count_runs(dt, speed_);
     // The dynamic weather's clock runs with the game's (not while paused),
@@ -3738,6 +3746,22 @@ void GameServer::set_content(const core::Vfs* vfs, core::VirtualPath route, cons
     impl_->vfs = vfs;
     impl_->route = std::move(route);
     impl_->route_database = database;
+    // The server owns crossing state. It must not depend on what a player's
+    // camera currently has streamed.
+    impl_->crossings = std::make_unique<simulation::CrossingSystem>(impl_->network);
+    if (vfs) {
+        if (const auto world = impl_->route.resolve(std::string_view("WORLD"))) {
+            for (const auto& entry : vfs->list(*world)) {
+                if (entry.directory) continue;
+                const auto file = std::string(entry.path.filename());
+                if (file.size() < 2 || (file.back() != 'w' && file.back() != 'W')) continue;
+                const auto tile = formats::load_world_tile(*vfs, entry.path);
+                for (const auto& object : tile.objects)
+                    if (object.kind == formats::WorldObjectKind::level_crossing) impl_->crossings->add(object);
+            }
+        }
+    }
+    impl.note(trf("server level crossings loaded: %zu", impl_->crossings->size()));
     impl_->route_hash.reset();
     // openRTS's own cargo kinds (their codes from 1000 as the players' openRTS numbers them).
     impl_->cargo_kinds = vfs ? formats::load_cargo_kinds(*vfs) : formats::CargoKinds{};
