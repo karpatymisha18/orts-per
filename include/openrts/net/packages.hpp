@@ -179,8 +179,8 @@ enum class Package : std::uint16_t {
     // car pushed at, f32 the force (N) over the last tenth of a second; 10
     // times a second while pushing (simulation::ContactResult::push).
     openrts_push = 0x45DD,
-    openrts_crossings = 0x45DC,
-    openrts_crossing_command = 0x45D9,
+    openrts_crossings = 0x45D8,
+    openrts_crossing_command = 0x45D7,
     // server -> consoles: a train took an approach section of a station
     // (net::ConsoleApproach, 2026-12-10): the dispatcher's bell.
     openrts_console_approach = 0x45DC,
