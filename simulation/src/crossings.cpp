@@ -183,6 +183,8 @@ void CrossingSystem::refresh_signal_links(SignalSystem* signals) {
         crossing.info.protecting_signal_items.clear();
         crossing.info.approach_even_known = false;
         crossing.info.approach_odd_known = false;
+        crossing.approach_parity[0] = -1;
+        crossing.approach_parity[1] = -1;
     }
     if (!signals || max_approach_ <= 0.0) return;
 
