@@ -3314,6 +3314,7 @@ const std::unordered_map<std::string_view, const char*>& russian() {
         {"Warning before closing", "Предупреждение перед закрытием"},
         {"Barriers lowering", "Шлагбаумы опускаются"},
         {"Barriers raising", "Шлагбаумы поднимаются"},
+        {"Barriers moving", "Шлагбаумы движутся"},
         {"Warning", "Предупреждение"},
         {"Automatic mode", "Автоматический режим"},
         {"PROTECTIVE SIGNALS: STOP - LOCKED", "ЗАЩИТНЫЕ СИГНАЛЫ: СТОП — ЗАБЛОКИРОВАНЫ"},
