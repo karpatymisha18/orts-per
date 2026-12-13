@@ -3352,6 +3352,7 @@ const std::unordered_map<std::string_view, const char*>& russian() {
         {"Barrier position: %.0f%%", "Положение шлагбаума: %.0f%%"},
         {"Unknown", "Неизвестно"},
         {"Protective signal: STOP", "Защитный светофор: ЗАПРЕЩАЮЩИЙ"},
+        {"Protective signal: STOP_AND_PROCEED", "Защитный светофор: STOP_AND_PROCEED"},
         {"Protective signal: released", "Защитный светофор: открыт"},
         {"Crossing control", "Управление переездом"},
 
