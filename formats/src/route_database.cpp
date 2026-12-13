@@ -307,27 +307,36 @@ std::map<std::uint32_t, std::size_t> match_signal_units(const TrackDatabase& tdb
         const double dy = item.y - unit.position.y;
         return std::sqrt(dx * dx + dy * dy + dz * dz);
     };
-    std::vector<char> unit_done(database.signal_units.size(), 0);
-    // As RTS: the same place.
+    // NumSigItems is the number of TDB signal items belonging to this one
+    // RTS signal unit. A unit may therefore match several items at the same
+    // place (for example, the several heads of a Ч/Н signal). Keep that
+    // capacity instead of consuming the unit after its first item.
+    std::vector<std::size_t> assigned(database.signal_units.size(), 0);
+    const auto capacity = [&](const std::size_t unit) {
+        return (std::max<std::size_t>)(1, database.signal_units[unit].items);
+    };
+    // First, match every item at the exact RTS position, up to NumSigItems.
     for (std::size_t u = 0; u < database.signal_units.size(); ++u) {
         const auto& unit = database.signal_units[u];
         if (unit.name.empty()) continue;
         for (const auto k : signals) {
+            if (assigned[u] >= capacity(u)) break;
+            if (matched.contains(k)) continue;
             const auto& item = tdb.items[k];
-            if (item.tile_x != unit.position.tile_x || item.tile_z != unit.position.tile_z || matched.contains(k)) continue;
+            if (item.tile_x != unit.position.tile_x || item.tile_z != unit.position.tile_z) continue;
             if (std::abs(item.x - unit.position.x) <= 0.2 && std::abs(item.y - unit.position.y) <= 0.2
                 && std::abs(item.z - unit.position.z) <= 0.2) {
                 matched[k] = u;
-                unit_done[u] = 1;
-                break;
+                ++assigned[u];
             }
         }
     }
-    // The rest: nearest pairs first, each item and unit once.
+    // Moved signals: nearest unmatched item/unit pairs first, while respecting
+    // each unit's remaining NumSigItems capacity.
     std::vector<std::tuple<double, std::uint32_t, std::size_t>> candidates;
     for (std::size_t u = 0; u < database.signal_units.size(); ++u) {
         const auto& unit = database.signal_units[u];
-        if (unit.name.empty() || unit_done[u]) continue;
+        if (unit.name.empty() || assigned[u] >= capacity(u)) continue;
         for (const auto k : signals) {
             if (matched.contains(k)) continue;
             const double d = distance(tdb.items[k], unit);
@@ -336,9 +345,10 @@ std::map<std::uint32_t, std::size_t> match_signal_units(const TrackDatabase& tdb
     }
     std::sort(candidates.begin(), candidates.end());
     for (const auto& [d, k, u] : candidates) {
-        if (unit_done[u] || matched.contains(k)) continue;
+        (void)d;
+        if (assigned[u] >= capacity(u) || matched.contains(k)) continue;
         matched[k] = u;
-        unit_done[u] = 1;
+        ++assigned[u];
     }
     return matched;
 }
