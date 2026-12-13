@@ -291,16 +291,16 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
 
 void CrossingView::draw_panel(bool* open) {
 #ifdef OPENRTS_HAS_IMGUI
-    if (!ImGui::Begin(tr("Crossing control###crossing_control"), open)) {
+    if (!ImGui::Begin(ui::tr("Crossing control###crossing_control"), open)) {
         ImGui::End();
         return;
     }
     if (!crossings_sim_) {
-        ImGui::TextDisabled("%s", tr("Crossing system is not available"));
+        ImGui::TextDisabled("%s", ui::tr("Crossing system is not available"));
         ImGui::End();
         return;
     }
-    ImGui::Text("%s: %zu    %s: %zu", tr("Crossings"), crossings_sim_->size(), tr("Closed"), crossings_sim_->closed_count());
+    ImGui::Text("%s: %zu    %s: %zu", ui::tr("Crossings"), crossings_sim_->size(), ui::tr("Closed"), crossings_sim_->closed_count());
     ImGui::Separator();
     for (const auto& [key, crossing] : crossings_) {
         (void)key;
@@ -313,19 +313,19 @@ void CrossingView::draw_panel(bool* open) {
             if (server_authoritative) { net_->send_crossing_command(uid, action); return; }
             local_action();
         };
-        ImGui::Text("%s #%u", tr("Crossing"), uid);
+        ImGui::Text("%s #%u", ui::tr("Crossing"), uid);
         if (info->closing_pending) {
             ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "%s: %.1f %s",
-                               tr("Closing in"), info->close_remaining, tr("seconds"));
+                               ui::tr("Closing in"), info->close_remaining, ui::tr("seconds"));
         } else if (info->closed) {
-            ImGui::TextColored(ImVec4(1.0f, 0.25f, 0.20f, 1.0f), "%s", tr("Closed"));
+            ImGui::TextColored(ImVec4(1.0f, 0.25f, 0.20f, 1.0f), "%s", ui::tr("Closed"));
         } else if (info->warned || crossing.gates > 0.001f) {
-            ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "%s", tr("Opening / warning"));
+            ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "%s", ui::tr("Opening / warning"));
         } else {
-            ImGui::TextColored(ImVec4(0.35f, 0.85f, 0.45f, 1.0f), "%s", tr("Open"));
+            ImGui::TextColored(ImVec4(0.35f, 0.85f, 0.45f, 1.0f), "%s", ui::tr("Open"));
         }
         const auto draw_approach = [&](const char* label, const bool known, const bool occupied) {
-            ImGui::Text("%s", tr(label));
+            ImGui::Text("%s", ui::tr(label));
             ImGui::SameLine(0.0f, 12.0f);
             const ImVec2 p = ImGui::GetCursorScreenPos();
             ImDrawList* lamps = ImGui::GetWindowDrawList();
@@ -337,42 +337,42 @@ void CrossingView::draw_panel(bool* open) {
             lamps->AddCircleFilled(ImVec2(p.x + 23.0f, p.y + 8.0f), 5.5f, red);
             ImGui::Dummy(ImVec2(34.0f, 16.0f));
             ImGui::SameLine();
-            ImGui::TextDisabled("%s", !known ? tr("Parity unknown from route signal names")
-                                                : occupied ? tr("Approach occupied") : tr("Approach free"));
+            ImGui::TextDisabled("%s", !known ? ui::tr("Parity unknown from route signal names")
+                                                : occupied ? ui::tr("Approach occupied") : ui::tr("Approach free"));
         };
         draw_approach("Approach even (Ч)", info->approach_even_known, info->approach_even_occupied);
         draw_approach("Approach odd (Н)", info->approach_odd_known, info->approach_odd_occupied);
-        ImGui::TextDisabled("%s: %s", tr("Train on crossing"), info->occupied ? tr("Yes") : tr("No"));
-        ImGui::TextDisabled("%s: %s", tr("Train in signal section"), info->train_in_signal_zone ? tr("Yes") : tr("No"));
-        ImGui::TextDisabled("%s: %s", tr("Route reserved"), info->route_reserved ? tr("Yes") : tr("No"));
+        ImGui::TextDisabled("%s: %s", ui::tr("Train on crossing"), info->occupied ? ui::tr("Yes") : ui::tr("No"));
+        ImGui::TextDisabled("%s: %s", ui::tr("Train in signal section"), info->train_in_signal_zone ? ui::tr("Yes") : ui::tr("No"));
+        ImGui::TextDisabled("%s: %s", ui::tr("Route reserved"), info->route_reserved ? ui::tr("Yes") : ui::tr("No"));
         if (!info->protecting_signal_items.empty()) {
             std::string linked;
             for (const auto item : info->protecting_signal_items) {
                 if (!linked.empty()) linked += ", ";
                 linked += std::to_string(item);
             }
-            ImGui::TextWrapped("%s: %s", tr("Protecting signal items"), linked.c_str());
+            ImGui::TextWrapped("%s: %s", ui::tr("Protecting signal items"), linked.c_str());
         }
         bool automatic = !info->manual;
-        if (ImGui::Checkbox(tr("Automatic control"), &automatic))
+        if (ImGui::Checkbox(ui::tr("Automatic control"), &automatic))
             issue_command(automatic ? "auto" : "manual", [&] { crossings_sim_->set_manual_mode(uid, !automatic); });
         ImGui::SameLine();
-        ImGui::TextDisabled("%s", info->signal_blocked ? tr("Signals held at STOP") : "");
+        ImGui::TextDisabled("%s", info->signal_blocked ? ui::tr("Signals held at STOP") : "");
         ImGui::BeginDisabled(info->occupied || info->closing_pending);
-        if (ImGui::Button(tr("Close"))) issue_command("close", [&] { crossings_sim_->manual_close(uid); });
+        if (ImGui::Button(ui::tr("Close"))) issue_command("close", [&] { crossings_sim_->manual_close(uid); });
         ImGui::EndDisabled();
         ImGui::SameLine();
         ImGui::BeginDisabled(info->protected_by_train || info->closing_pending);
-        if (ImGui::Button(tr("Open"))) issue_command("open", [&] { crossings_sim_->manual_open(uid); });
+        if (ImGui::Button(ui::tr("Open"))) issue_command("open", [&] { crossings_sim_->manual_open(uid); });
         ImGui::EndDisabled();
         ImGui::SameLine();
-        if (ImGui::Button(tr("Emergency road release"))) issue_command("avo", [&] { crossings_sim_->emergency_open(uid); });
-        if (info->emergency_open && ImGui::Button(tr("Reset emergency mode")))
+        if (ImGui::Button(ui::tr("Emergency road release"))) issue_command("avo", [&] { crossings_sim_->emergency_open(uid); });
+        if (info->emergency_open && ImGui::Button(ui::tr("Reset emergency mode")))
             issue_command("reset", [&] { crossings_sim_->reset_emergency_mode(uid); });
         ImGui::SameLine();
-        if (ImGui::Button(tr("ZG on"))) issue_command("zg-on", [&] { crossings_sim_->set_zg_enabled(uid, true); });
+        if (ImGui::Button(ui::tr("ZG on"))) issue_command("zg-on", [&] { crossings_sim_->set_zg_enabled(uid, true); });
         ImGui::SameLine();
-        if (ImGui::Button(tr("ZG off"))) issue_command("zg-off", [&] { crossings_sim_->set_zg_enabled(uid, false); });
+        if (ImGui::Button(ui::tr("ZG off"))) issue_command("zg-off", [&] { crossings_sim_->set_zg_enabled(uid, false); });
         ImGui::Separator();
         ImGui::PopID();
     }
