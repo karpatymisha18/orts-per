@@ -6203,6 +6203,7 @@ bool GameServer::control_crossing(const std::uint32_t uid, const CrossingAction 
         result = tr("command refused by crossing safety interlock (train, route or signal zone may be occupied)");
         return false;
     }
+    impl_->next_crossings = 0.0;
     result = crossing_report(uid);
     return true;
 }
