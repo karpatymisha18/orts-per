@@ -3488,7 +3488,10 @@ void GameServer::tick(const double now) {
             if (info->emergency_open) flags |= 1u << 5;
             if (info->manual) flags |= 1u << 6;
             if (info->route_reserved) flags |= 1u << 7;
+            const std::uint8_t approach_flags = static_cast<std::uint8_t>((info->approach_even_occupied ? 1u : 0u) |
+                                                                                (info->approach_odd_occupied ? 2u : 0u));
             states.push_back({.uid = uid, .state = static_cast<std::uint8_t>(info->state), .flags = flags,
+                              .approach_flags = approach_flags,
                               .barrier_position = static_cast<float>(info->barrier_position),
                               .close_remaining = static_cast<float>(info->close_remaining)});
         }
