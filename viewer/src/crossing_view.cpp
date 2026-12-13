@@ -324,6 +324,24 @@ void CrossingView::draw_panel(bool* open) {
         } else {
             ImGui::TextColored(ImVec4(0.35f, 0.85f, 0.45f, 1.0f), "%s", tr("Open"));
         }
+        const auto draw_approach = [&](const char* label, const bool known, const bool occupied) {
+            ImGui::Text("%s", tr(label));
+            ImGui::SameLine(0.0f, 12.0f);
+            const ImVec2 p = ImGui::GetCursorScreenPos();
+            ImDrawList* lamps = ImGui::GetWindowDrawList();
+            const ImU32 white = !known ? IM_COL32(75, 75, 75, 255)
+                                      : occupied ? IM_COL32(65, 65, 65, 255) : IM_COL32(245, 245, 235, 255);
+            const ImU32 red = !known ? IM_COL32(75, 75, 75, 255)
+                                    : occupied ? IM_COL32(245, 35, 30, 255) : IM_COL32(65, 25, 25, 255);
+            lamps->AddCircleFilled(ImVec2(p.x + 7.0f, p.y + 8.0f), 5.5f, white);
+            lamps->AddCircleFilled(ImVec2(p.x + 23.0f, p.y + 8.0f), 5.5f, red);
+            ImGui::Dummy(ImVec2(34.0f, 16.0f));
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s", !known ? tr("Parity unknown from route signal names")
+                                                : occupied ? tr("Approach occupied") : tr("Approach free"));
+        };
+        draw_approach("Approach even (Ч)", info->approach_even_known, info->approach_even_occupied);
+        draw_approach("Approach odd (Н)", info->approach_odd_known, info->approach_odd_occupied);
         ImGui::TextDisabled("%s: %s", tr("Train on crossing"), info->occupied ? tr("Yes") : tr("No"));
         ImGui::TextDisabled("%s: %s", tr("Train in signal section"), info->train_in_signal_zone ? tr("Yes") : tr("No"));
         ImGui::TextDisabled("%s: %s", tr("Route reserved"), info->route_reserved ? tr("Yes") : tr("No"));
