@@ -217,13 +217,14 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
         crossing.closed = closed;
         crossing.warned = warned;
 
-        // A real barrier takes 7..9 s; the lights swing to and fro in 2 s
-        // while warned (0x420E7C, PROBABLE times). RTS mode takes the
-        // route's own LevelCrTiming value instead.
-        const float gate_time = info && info->barrier_time > 0.0 ? static_cast<float>(info->barrier_time) : 8.0f;
+        // A real barrier takes 7..9 s. Report its actual position to the
+        // simulation: protecting train signals must not clear before the
+        // barriers have reached the fully closed position.
+        const float gate_time = std::clamp(object.crossing_timing[2], 7.0f, 9.0f);
         const float target = closed ? 1.0f : 0.0f;
         const float step = elapsed / gate_time;
         crossing.gates = crossing.gates < target ? (std::min)(target, crossing.gates + step) : (std::max)(target, crossing.gates - step);
+        if (crossings_sim_) crossings_sim_->set_barrier_position(object.uid, crossing.gates);
         const float light_step = elapsed / 2.0f;
         // Keep the warning lights flashing while the gates are still
         // moving back to the fully open position. The model remains visible;
