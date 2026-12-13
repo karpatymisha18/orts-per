@@ -1164,7 +1164,15 @@ void NetSession::apply(const net::ReceivedPackage& package, simulation::TrackNet
         return;
     }
     case P(net::Package::openrts_crossings):
-        if (auto crossings = net::decode_crossings(body)) crossing_states_ = std::move(*crossings);
+        if (auto crossings = net::decode_crossings(body)) {
+            crossing_states_ = std::move(*crossings);
+            if (!crossing_snapshot_received_) {
+                crossing_snapshot_received_ = true;
+                std::cout << trf("net: received crossing state from server: %zu crossing(s)", crossing_states_.size()) << std::endl;
+            }
+        } else {
+            std::cout << tr("net: invalid crossing state packet from server") << std::endl;
+        }
         return;
     case P(net::Package::console_state):
         if (auto state = net::decode_console_state(body)) console_state_ = std::move(*state);
