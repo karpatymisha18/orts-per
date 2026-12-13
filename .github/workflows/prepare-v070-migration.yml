@@ -3,9 +3,9 @@ name: Prepare OpenRTS 0.71.0 migration audit
 on:
   push:
     branches:
-      - backup/dtre-crossings-before-v071-migration
+      - backup/dtre-crossings-before-v070-migration
     paths:
-      - ".github/workflows/prepare-v071-migration.yml"
+      - ".github/workflows/prepare-v070-migration.yml"
   workflow_dispatch:
 
 permissions:
@@ -18,14 +18,14 @@ jobs:
       - name: Checkout saved custom source
         uses: actions/checkout@v4
         with:
-          ref: backup/dtre-crossings-before-v071-migration
+          ref: backup/dtre-crossings-before-v070-migration
           fetch-depth: 0
 
       - name: Fetch clean upstream v0.71.0
         run: |
           git remote add upstream https://github.com/SmileDoge/openRTS.git
           git fetch --no-tags upstream refs/tags/v0.71.0:refs/tags/upstream-v0.71.0
-          git fetch origin sync-openrts-v0.71.0
+          git fetch origin sync-openrts-v0.70.0
 
       - name: Build migration inventory and non-deletion patch
         env:
