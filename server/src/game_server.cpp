@@ -3811,8 +3811,8 @@ void GameServer::set_content(const core::Vfs* vfs, core::VirtualPath route, cons
         for (const auto& [item, unit] : formats::match_signal_units(impl_->network.database(), *database)) {
             if (unit >= database->signal_units.size()) continue;
             const auto& name = database->signal_units[unit].name;
-            if (name.rfind("Ч", 0) == 0) parities[item] = true;
-            else if (name.rfind("Н", 0) == 0) parities[item] = false;
+            if (name.rfind("Ч", 0) == 0 || name.rfind("ч", 0) == 0) parities[item] = true;
+            else if (name.rfind("Н", 0) == 0 || name.rfind("н", 0) == 0) parities[item] = false;
         }
         impl_->crossings->set_signal_parities(std::move(parities));
     }
