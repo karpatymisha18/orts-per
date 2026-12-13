@@ -97,11 +97,12 @@ struct RouteDatabase {
 [[nodiscard]] std::string write_route_database(std::string_view original, const RouteDatabase& database, std::string& error);
 
 struct TrackDatabase;
-// The TDB signal item each named signal unit belongs to: first as RTS
-// matches (0x4903DC: same tile, x/y/z within 0.2 m), then each unit still
-// without one takes the nearest signal item no other unit has, within
-// `reach` metres (signals moved after the database was written; the RTS
-// server reports such "Signal ID changes (shifts) in tdb"). Item -> unit.
+// The TDB signal items each named signal unit belongs to: first all items
+// at the RTS position (0x4903DC: same tile, x/y/z within 0.2 m), up to
+// NumSigItems; then nearest unmatched items fill each unit's remaining
+// capacity within `reach` metres (signals moved after the database was
+// written; the RTS server reports "Signal ID changes (shifts) in tdb").
+// One unit may therefore map to several TDB signal items. Item -> unit.
 [[nodiscard]] std::map<std::uint32_t, std::size_t> match_signal_units(const TrackDatabase& tdb, const RouteDatabase& database,
                                                                       double reach = 30.0);
 // The unit RTS hangs on each TDB signal item (its RTSSignalData, 0x4903DC):
