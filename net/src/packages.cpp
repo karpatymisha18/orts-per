@@ -140,6 +140,8 @@ constexpr Named names[] = {
     {0x45DF, "openrts_chat"},
     {0x45DE, "openrts_voice"},
     {0x45DD, "openrts_push"},
+    {0x45D8, "openrts_crossings"},
+    {0x45D7, "openrts_crossing_command"},
     {0x45DC, "openrts_console_approach"},
     {0x45DB, "openrts_radio_zone"},
     {0x45DA, "openrts_radio_zones"},
