@@ -131,7 +131,8 @@ void test_approach(const formats::WagonDefinition& engine, simulation::TrackNetw
     for (int i = 0; i < 7; ++i) system.update(trains, 1.0);
     check(system.closed(7), "the release delay runs before it opens");
     system.update(trains, 1.0);
-    check(system.closed(7), "8-second release relay expires before the barriers finish opening");
+    check(system.info(42) && system.info(42)->state == simulation::CrossingState::warned &&
+          !system.closed(7), "after the 8-second release relay, opening travel is still WARNED");
     for (int i = 0; i < 4; ++i) system.update(trains, 1.0);
     check(!system.closed(7) && !system.warned(7), "the barriers are fully raised after their 5-second travel");
 
