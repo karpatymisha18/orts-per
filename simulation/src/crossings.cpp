@@ -580,12 +580,18 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
             continue;
         }
 
-        // Manual mode really disables automatic road closure. The operator's
-        // last explicit state is held: CLOSE follows the warning delay; OPEN
-        // stays open. Physical occupancy above still has absolute priority.
+        // Manual OPEN suppresses autonomous approach-only closure, but it must
+        // never defeat a real dispatcher route/signal demand. A route therefore
+        // starts the same latched 10-second warning even in manual mode.
         if (crossing.info.manual) {
-            if (crossing.manual_closed) {
+            if (crossing.manual_closed || close_demand || crossing.info.closing_pending) {
                 crossing.release = 0.0;
+                if (!crossing.held && !crossing.info.closing_pending) {
+                    crossing.info.closing_pending = settings_.close_delay > 0.0;
+                    crossing.close_elapsed = 0.0;
+                    crossing.info.warned = true;
+                    if (!crossing.info.closing_pending) crossing.held = true;
+                }
                 if (crossing.info.closing_pending) {
                     crossing.close_elapsed += dt;
                     crossing.info.close_remaining = (std::max)(0.0, settings_.close_delay - crossing.close_elapsed);
@@ -597,8 +603,6 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
                         crossing.info.close_remaining = 0.0;
                         crossing.held = true;
                         crossing.closing_flash_remaining = 8.0;
-                        crossing.info.closed = true;
-                        crossing.info.state = CrossingState::closed;
                     }
                 } else {
                     crossing.held = true;
@@ -606,11 +610,31 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
                     crossing.info.closed = true;
                     crossing.info.state = CrossingState::closed;
                 }
+            } else if (crossing.held) {
+                // A route-triggered close in manual mode releases only after
+                // the normal relay delay; an explicit manual CLOSE stays held.
+                if (crossing.manual_closed) {
+                    crossing.release = 0.0;
+                } else {
+                    crossing.release += dt;
+                    if (crossing.release >= settings_.release_delay) {
+                        crossing.held = false;
+                        crossing.release = 0.0;
+                        crossing.info.warned = false;
+                        crossing.info.closed = false;
+                        crossing.info.state = CrossingState::open;
+                        crossing.closing_flash_remaining = 0.0;
+                        crossing.repeater_objects.clear();
+                    } else {
+                        crossing.info.warned = true;
+                        crossing.info.closed = true;
+                        crossing.info.state = CrossingState::closed;
+                    }
+                }
             } else {
                 crossing.info.closing_pending = false;
                 crossing.info.close_remaining = 0.0;
                 crossing.close_elapsed = 0.0;
-                crossing.held = false;
                 crossing.release = 0.0;
                 crossing.info.warned = false;
                 crossing.info.closed = false;
