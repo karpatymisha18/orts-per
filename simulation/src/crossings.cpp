@@ -376,7 +376,7 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
             const bool forward = direction >= 0.0f ? lead->forward() : !lead->forward();
             const auto ahead = look_ahead(network_, lead->node(), lead->offset(), forward, max_approach_, is_crossing_item);
             const bool moving_toward = std::abs(speed) > 0.05f;
-            for (const auto& item : ahead.items) mark_approach(item.item, item.distance, moving_toward);
+            for (const auto& item : ahead.items) mark_approach(item.item, item.distance, moving_toward, item.facing_forward);
 
             // A train is in a signal-controlled zone after passing the protecting
             // signal and before the next signal, on the currently selected route.
