@@ -458,6 +458,13 @@ public:
     // One line on the signal of TDB item `item`: its mode, aspect, whether
     // the dispatcher picked it, its defaults.
     [[nodiscard]] std::string signal_report(std::uint32_t item) const;
+    // Server-owned level-crossing control and status.
+    enum class CrossingAction : std::uint8_t { status, automatic, manual, close, open, emergency_open, reset_emergency, zg_on, zg_off, signals_stop };
+    bool control_crossing(std::uint32_t uid, CrossingAction action, std::string& result) const;
+    [[nodiscard]] std::string crossing_report(std::uint32_t uid) const;
+    [[nodiscard]] std::string crossing_list() const;
+    [[nodiscard]] std::size_t crossing_count() const noexcept;
+    [[nodiscard]] std::vector<std::uint32_t> crossing_ids() const;
     bool kick(std::string_view nick, std::string& error);
     // The dispatcher makes a player another's helper (помощник машиниста) on
     // `train`, as RTS's dispatcher assigns helpers; nothing: he helps no
