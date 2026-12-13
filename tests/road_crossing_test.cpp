@@ -130,6 +130,28 @@ void test_approach_mode() {
     }
 }
 
+void test_closed_state_revokes_pass_decision() {
+    // A car may have elected to pass while the lights were only warning.
+    // Once the crossing is fully closed, that decision must be revoked if
+    // the car has not entered the rails. A slow car can still stop safely.
+    RoadCrossingChoice choice{.passes = item};
+    const auto hold = road_crossing_hold({.along = 370.0, .length = car_length, .speed = 2.0f, .deceleration = 1.0f},
+                                         choice,
+                                         {.item = item, .at = crossing_at, .half_width = half_width, .state = 2},
+                                         false);
+    check(hold.hold, "closed crossing: a previously passing car is held");
+    check(!hold.now, "closed crossing: a car with enough distance brakes normally");
+    check(choice.passes == 0 && choice.stops == item, "closed crossing: pass decision is revoked");
+
+    // A car already on the crossing is never stopped on the rails; it clears.
+    RoadCrossingChoice on_rails{.passes = item};
+    const auto clear = road_crossing_hold({.along = crossing_at, .length = car_length, .speed = 2.0f, .deceleration = 1.0f},
+                                          on_rails,
+                                          {.item = item, .at = crossing_at, .half_width = half_width, .state = 2},
+                                          false);
+    check(!clear.hold, "closed crossing: a car already on the rails clears them");
+}
+
 void test_rts_mode() {
     for (const float fps : {30.0f, 60.0f, 144.0f}) {
         // RTS's cars look 100 m ahead and brake at 1 m/s²: from 72 km/h they
@@ -155,6 +177,7 @@ void test_rts_mode() {
 
 int main() {
     test_approach_mode();
+    test_closed_state_revokes_pass_decision();
     test_rts_mode();
     if (failures != 0) {
         std::cerr << failures << " failure(s)\n";
