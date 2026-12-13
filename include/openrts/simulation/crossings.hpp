@@ -44,6 +44,8 @@ struct CrossingInfo {
     bool occupied = false;
     bool approach_even_occupied = false;
     bool approach_odd_occupied = false;
+    bool approach_even_known = false;
+    bool approach_odd_known = false;
     bool train_approaching = false;
     bool train_in_signal_zone = false;
     bool route_reserved = false;
