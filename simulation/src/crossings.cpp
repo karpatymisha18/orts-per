@@ -61,6 +61,14 @@ void CrossingSystem::add(const formats::WorldObjectPlacement& object) {
     crossing.info.uid = object.uid;
     crossing.rail_items = object.rail_items;
     crossing.road_items = object.road_items;
+    for (const auto rail : crossing.rail_items) {
+        const auto place = item_place_.find(rail);
+        if (place == item_place_.end()) continue;
+        if (const auto point = network_.point(place->second.node, place->second.offset)) {
+            crossing.info.position = *point;
+            break;
+        }
+    }
     crossing.tracks = (std::max)(object.crossing_tracks, 1u);
     crossing.barrier_travel_time = std::clamp(static_cast<double>(object.crossing_timing[2]), 0.5, 30.0);
     crossing.info.barrier_time = std::clamp(static_cast<double>(object.crossing_timing[2]), 7.0, 9.0);
