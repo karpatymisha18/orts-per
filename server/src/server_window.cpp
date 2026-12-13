@@ -502,6 +502,10 @@ public:
                 signals_tab();
                 ImGui::EndTabItem();
             }
+            if (ImGui::BeginTabItem(tr("Crossings"))) {
+                crossings_tab();
+                ImGui::EndTabItem();
+            }
             if (ImGui::BeginTabItem(tr("Players"))) {
                 players_tab();
                 ImGui::EndTabItem();
@@ -2462,6 +2466,52 @@ private:
         }
     }
 
+    void crossings_tab() {
+        auto& game = s_.game();
+        const auto ids = game.crossing_ids();
+        ImGui::TextWrapped("%s", tr("Level crossings are controlled by the server. Their state is calculated from trains, protecting signals and dispatcher routes."));
+        if (ImGui::Button(tr("Refresh crossings"))) selected_crossing_ = 0;
+        if (ids.empty()) {
+            ImGui::TextDisabled("%s", tr("No level crossings loaded for this route."));
+            return;
+        }
+        if (selected_crossing_ && std::find(ids.begin(), ids.end(), selected_crossing_) == ids.end())
+            selected_crossing_ = 0;
+        if (!selected_crossing_) selected_crossing_ = ids.front();
+        ImGui::SeparatorText(trf("Crossings on route: %zu", ids.size()).c_str());
+        if (ImGui::BeginListBox("##server_crossings", ImVec2(-1.0f, 150.0f))) {
+            for (const auto uid : ids) {
+                const auto label = trf("Crossing UID %u", uid) + "##crossing" + std::to_string(uid);
+                if (ImGui::Selectable(label.c_str(), selected_crossing_ == uid)) selected_crossing_ = uid;
+            }
+            ImGui::EndListBox();
+        }
+        if (!selected_crossing_) return;
+        ImGui::SeparatorText(trf("Control crossing UID %u", selected_crossing_).c_str());
+        ImGui::TextWrapped("%s", game.crossing_report(selected_crossing_).c_str());
+        const auto command = [&](const char* label, const GameServer::CrossingAction action) {
+            if (!ImGui::Button(label)) return;
+            std::string result;
+            const bool ok = game.control_crossing(selected_crossing_, action, result);
+            report(ok, result, result);
+        };
+        command(tr("Automatic"), GameServer::CrossingAction::automatic);
+        ImGui::SameLine();
+        command(tr("Manual mode"), GameServer::CrossingAction::manual);
+        command(tr("Close"), GameServer::CrossingAction::close);
+        ImGui::SameLine();
+        command(tr("Open"), GameServer::CrossingAction::open);
+        command(tr("Emergency road release"), GameServer::CrossingAction::emergency_open);
+        ImGui::SameLine();
+        command(tr("Reset emergency"), GameServer::CrossingAction::reset_emergency);
+        command(tr("ZG on"), GameServer::CrossingAction::zg_on);
+        ImGui::SameLine();
+        command(tr("ZG off"), GameServer::CrossingAction::zg_off);
+        command(tr("Protecting signals: STOP"), GameServer::CrossingAction::signals_stop);
+        ImGui::Separator();
+        ImGui::TextWrapped("%s", game.crossing_report(selected_crossing_).c_str());
+    }
+
     void signals_tab() {
         auto& game = s_.game();
         std::string error;
@@ -2898,6 +2948,7 @@ private:
     bool status_error_ = false;
     double status_until_ = 0.0; // ImGui time it is shown until
     std::uint32_t selected_train_ = 0;
+    std::uint32_t selected_crossing_ = 0;
     trackmap::Pick menu_;
     // The map's "Задать маршрут" mode: the train, what is asked so far, the
     // way it would take (renewed when asked or every second).
