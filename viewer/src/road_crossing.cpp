@@ -66,12 +66,20 @@ RoadCrossingHold road_crossing_hold(const RoadCrossingCar& car, RoadCrossingChoi
     return {.hold = true, .gap = gap};
 }
 
+RoadCarSpacing road_car_spacing(const double along, const float speed, const double ahead_along, const float ahead_speed,
+                                const float ahead_length, const float minimum_gap) {
+    const double limit = ahead_along - ahead_length - (std::max)(minimum_gap, 0.0f);
+    if (along <= limit) return {.along = along, .speed = speed};
+    return {.along = limit, .speed = (std::min)(speed, ahead_speed)};
+}
+
 void weigh_crossing_hold(RoadCarObstacle& obstacle, const RoadCrossingHold& hold, const float speed, const bool rts) {
     if (!hold.hold) return;
     if (hold.now) {
+        // Keep the immediate crossing stop, but do not discard a nearer car
+        // ahead: otherwise every following car brakes for the same stop line
+        // and can overlap the queue in the last few frames.
         obstacle.target = 0.0f;
-        obstacle.free = 0.0f;
-        obstacle.strongest = 1.0e9f;
         obstacle.now = true;
         return;
     }
