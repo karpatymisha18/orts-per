@@ -26,6 +26,8 @@
 #include <openrts/renderer/model_renderer.hpp>
 #include <openrts/renderer/route_streamer.hpp>
 #include <openrts/simulation/crossings.hpp>
+#include <openrts/simulation/signals.hpp>
+#include <openrts/simulation/dispatcher.hpp>
 #include <openrts/simulation/track_network.hpp>
 #include <openrts/simulation/train.hpp>
 
@@ -43,7 +45,8 @@ public:
     // `gain`: the share of outside sound that reaches the listener (his room's doors and windows).
     void update(float elapsed, const std::vector<renderer::StreamedInstance>& visible,
                 const std::vector<const simulation::Train*>& trains, const glm::vec3& listener, audio::VoiceSink* sink,
-                float gain = 1.0f, const simulation::SpeedLimits* limits = nullptr);
+                float gain = 1.0f, const simulation::SpeedLimits* limits = nullptr,
+                simulation::SignalSystem* signals = nullptr, const simulation::Dispatcher* dispatcher = nullptr);
     void stop_sound(audio::VoiceSink& sink);
     // The gates' and lights' frames of a crossing's shape (nullopt: not a crossing).
     [[nodiscard]] std::optional<std::vector<renderer::NodeAdjustment>> adjustments(const renderer::StreamedInstance& instance,
