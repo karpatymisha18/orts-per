@@ -20,6 +20,8 @@ std::atomic<UiLanguage> current{UiLanguage::russian};
 const std::unordered_map<std::string_view, const char*>& russian() {
     static std::unordered_map<std::string_view, const char*> table{
         {"Track control (Ctrl+Alt+F7)", "Трек-контроль (Ctrl+Alt+F7)"},
+        {"net: received crossing state from server: %zu crossing(s)", "net: получено состояние переездов от сервера: %zu"},
+        {"net: invalid crossing state packet from server", "net: неверный пакет состояния переездов от сервера"},
         {"A train here may have several owners: a coupling or the dispatcher makes a player one; each sits in his own cab.",
          "Здесь у поезда может быть несколько владельцев: совладельцем делает сцепка или диспетчер; каждый сидит в своей кабине."},
         {"You drive train %s; the server computes it.", "Вы машинист поезда %s; поезд считает сервер."},
