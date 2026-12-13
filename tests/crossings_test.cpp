@@ -115,7 +115,10 @@ void test_approach(const formats::WagonDefinition& engine, simulation::TrackNetw
     for (int i = 0; i < 8; ++i) system.update(trains, 1.0);
     check(!system.closed(7), "the 10-second close delay has not elapsed");
     system.update(trains, 1.0);
-    check(system.closed(7), "10 s after warning: closed");
+    check(system.info(42) && system.info(42)->state == simulation::CrossingState::warned &&
+          !system.closed(7), "10 s after warning: barrier movement has started, not yet CLOSED");
+    for (int i = 0; i < 5; ++i) system.update(trains, 1.0);
+    check(system.closed(7), "the barriers are fully lowered after their 5-second travel");
 
     // Occupancy keeps the crossing closed; the release timer starts only
     // after the whole train has cleared the crossing.
@@ -128,7 +131,9 @@ void test_approach(const formats::WagonDefinition& engine, simulation::TrackNetw
     for (int i = 0; i < 7; ++i) system.update(trains, 1.0);
     check(system.closed(7), "the release delay runs before it opens");
     system.update(trains, 1.0);
-    check(!system.closed(7) && !system.warned(7), "8 s after the train left: open");
+    check(system.closed(7), "8-second release relay expires before the barriers finish opening");
+    for (int i = 0; i < 4; ++i) system.update(trains, 1.0);
+    check(!system.closed(7) && !system.warned(7), "the barriers are fully raised after their 5-second travel");
 
     // Backing into the approach section from the far side: the rear leads.
     check(train.place(network, 1, 1500.0, true, &error), "train placed beyond the crossing: " + error);
@@ -138,7 +143,10 @@ void test_approach(const formats::WagonDefinition& engine, simulation::TrackNetw
     for (int i = 0; i < 8; ++i) system.update(trains, 1.0);
     check(!system.closed(7), "backing in: close delay is still running");
     system.update(trains, 1.0);
-    check(system.closed(7), "backing in: closed after the 10-second delay");
+    check(system.info(42) && system.info(42)->state == simulation::CrossingState::warned &&
+          !system.closed(7), "backing in: barrier movement starts after the 10-second warning");
+    for (int i = 0; i < 5; ++i) system.update(trains, 1.0);
+    check(system.closed(7), "backing in: barriers fully lowered after their travel time");
 }
 
 
