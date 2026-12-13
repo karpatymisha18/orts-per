@@ -310,8 +310,9 @@ void CrossingView::draw_panel(bool* open) {
     const bool server_authoritative = net_ && net_->openrts_server();
     if (server_authoritative) {
         const auto received = net_->crossing_states().size();
-        ImGui::TextDisabled("%s: %zu", ui::tr("Server telemetry"), received);
-        if (received == 0)
+        ImGui::TextDisabled("%s: %s (%zu)", ui::tr("Server telemetry"),
+                            net_->crossing_snapshot_received() ? ui::tr("received") : ui::tr("waiting"), received);
+        if (!net_->crossing_snapshot_received())
             ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.2f, 1.0f), "%s", ui::tr("Waiting for crossing state from server"));
     }
     ImGui::Separator();
