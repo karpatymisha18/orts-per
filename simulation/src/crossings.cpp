@@ -689,12 +689,26 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
             saved_signal_overrides_.erase(head);
         }
         for (const auto head : desired_interlocks) {
-            if (interlocked_signal_heads_.contains(head)) continue;
-            const auto* previous = signals->override_of(head);
-            saved_signal_overrides_[head] = previous ? std::optional<SignalOverride>(*previous) : std::nullopt;
-            SignalOverride stop;
-            stop.aspect = formats::SignalAspect::stop;
-            signals->set_override(head, stop);
+            const bool already_interlocked = interlocked_signal_heads_.contains(head);
+            const auto* current = signals->override_of(head);
+            if (!already_interlocked) {
+                saved_signal_overrides_[head] = current ? std::optional<SignalOverride>(*current) : std::nullopt;
+            } else if (current && current->aspect != formats::SignalAspect::stop) {
+                // A dispatcher may change a signal from Track control while
+                // the crossing interlock is active. Remember that new request
+                // for restoration after the barriers close, but immediately
+                // re-assert STOP so the request cannot bypass the interlock.
+                saved_signal_overrides_[head] = *current;
+            } else if (!current) {
+                // "By the script" is also a valid dispatcher request. Keep it
+                // as the value to restore, while retaining the temporary STOP.
+                saved_signal_overrides_[head] = std::nullopt;
+            }
+            if (!current || current->aspect != formats::SignalAspect::stop) {
+                SignalOverride stop;
+                stop.aspect = formats::SignalAspect::stop;
+                signals->set_override(head, stop);
+            }
         }
         interlocked_signal_heads_ = std::move(desired_interlocks);
         for (auto& [uid, crossing] : crossings_)
