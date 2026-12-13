@@ -42,6 +42,8 @@ struct CrossingInfo {
     bool warned = false;
     bool closed = false;
     bool occupied = false;
+    bool approach_even_occupied = false;
+    bool approach_odd_occupied = false;
     bool train_approaching = false;
     bool train_in_signal_zone = false;
     bool route_reserved = false;
@@ -68,6 +70,8 @@ public:
     void remove(std::uint32_t uid);
     void clear();
     void set_speed_limits(const SpeedLimits* limits);
+    // Parity of the route-database signal units: true = even (Ч), false = odd (Н).
+    void set_signal_parities(std::unordered_map<std::uint32_t, bool> parities);
     // Rebuild spatial links from normal train signals to the next crossing ahead.
     // Safe to call on clients that only render server-authoritative state.
     void refresh_signal_links(SignalSystem* signals);
@@ -102,7 +106,8 @@ public:
     [[nodiscard]] std::size_t size() const noexcept { return crossings_.size(); }
     [[nodiscard]] std::vector<std::uint32_t> ids() const;
     // Apply the server's authoritative state to a client-side view.
-    void apply_server_state(std::uint32_t uid, std::uint8_t state, std::uint8_t flags, double barrier_position, double close_remaining);
+    void apply_server_state(std::uint32_t uid, std::uint8_t state, std::uint8_t flags, std::uint8_t approach_flags,
+                            double barrier_position, double close_remaining);
 
 private:
     struct Place {
@@ -121,6 +126,9 @@ private:
         bool manual_closed = false;
         bool emergency_open = false;
         bool approach_now = false;
+        bool approach_even_now = false;
+        bool approach_odd_now = false;
+        std::int8_t approach_parity[2] = {-1, -1}; // by TDB traversal direction; -1 unknown
         bool moving_approach_now = false;
         bool signal_zone_now = false;
         bool route_reserved_now = false;
@@ -145,6 +153,7 @@ private:
     std::unordered_map<std::uint32_t, std::uint32_t> by_road_item_;
     std::unordered_map<std::uint32_t, std::vector<std::uint32_t>> by_rail_item_;
     std::unordered_map<std::uint64_t, float> last_direction_;
+    std::unordered_map<std::uint32_t, bool> signal_parities_;
     std::unordered_set<std::uint32_t> flashing_signal_objects_;
     std::unordered_set<std::uint32_t> interlocked_signal_heads_;
     std::unordered_map<std::uint32_t, std::optional<SignalOverride>> saved_signal_overrides_;
