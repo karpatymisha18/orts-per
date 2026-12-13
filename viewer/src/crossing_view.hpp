@@ -74,6 +74,7 @@ private:
         bool closed = false;
         bool warned = false;
         float gates = 0.0f;  // 0 open .. 1 closed
+        float target_gates = 0.0f; // latest server position; rendered smoothly between snapshots
         float lights = 0.0f; // 0 .. 1, swinging while warned
         bool lights_rising = true;
         std::unique_ptr<audio::SoundInstance> sound;
