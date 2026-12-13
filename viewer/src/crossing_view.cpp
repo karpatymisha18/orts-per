@@ -245,14 +245,20 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
         const float gate_time = std::clamp(object.crossing_timing[2], 7.0f, 9.0f);
         const float target = closed ? 1.0f : 0.0f;
         if (server_authoritative && info) {
-            // Network snapshots arrive less frequently than render frames.
-            // Keep the server's position as the target, but interpolate the
-            // visible gate movement smoothly between received snapshots.
-            crossing.target_gates = static_cast<float>(std::clamp(info->barrier_position, 0.0, 1.0));
+            // Use the server's physical position once to initialise a Viewer
+            // joining mid-motion. Thereafter animate toward the authoritative
+            // OPEN/CLOSED state at the route's real gate travel time. Chasing
+            // each quantised network snapshot as a moving target made the
+            // barriers stutter and lag behind the server.
+            if (!crossing.gate_position_initialized) {
+                crossing.gates = static_cast<float>(std::clamp(info->barrier_position, 0.0, 1.0));
+                crossing.gate_position_initialized = true;
+            }
+            crossing.target_gates = target;
             const float step = elapsed / gate_time;
-            crossing.gates = crossing.gates < crossing.target_gates
-                ? (std::min)(crossing.target_gates, crossing.gates + step)
-                : (std::max)(crossing.target_gates, crossing.gates - step);
+            crossing.gates = crossing.gates < target
+                ? (std::min)(target, crossing.gates + step)
+                : (std::max)(target, crossing.gates - step);
         } else {
             crossing.target_gates = target;
             const float step = elapsed / gate_time;
