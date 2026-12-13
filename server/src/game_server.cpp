@@ -1513,6 +1513,7 @@ struct GameServer::Impl {
     double next_time = 0.0;
     double signal_step = 0.0; // unspent seconds of the 0.05-s signal step
     double next_console = 0.0; // the consoles' next console_state
+    double next_crossings = 0.0; // crossing snapshots to players and consoles
     std::optional<std::uint32_t> discord_players; // the players last told for Discord's party
     // Who asked a train's owner for its look (state_request), until when:
     // the answer reaches them wherever they are. A player's place is its
@@ -2384,6 +2385,33 @@ void GameServer::received(const ConnectionId connection, const std::uint16_t id,
         return;
     }
     if (!user->playing) return;
+
+    if (id == P(Package::openrts_crossing_command)) {
+        if (!user->openrts && !user->console) return;
+        net::WireReader r(body);
+        const auto uid = r.u32();
+        const auto code = r.u8();
+        if (!r.ok() || uid == 0) return;
+        CrossingAction action;
+        switch (code) {
+        case 1: action = CrossingAction::automatic; break;
+        case 2: action = CrossingAction::manual; break;
+        case 3: action = CrossingAction::close; break;
+        case 4: action = CrossingAction::open; break;
+        case 5: action = CrossingAction::emergency_open; break;
+        case 6: action = CrossingAction::reset_emergency; break;
+        case 7: action = CrossingAction::zg_on; break;
+        case 8: action = CrossingAction::zg_off; break;
+        default: return;
+        }
+        std::string answer;
+        const bool ok = control_crossing(uid, action, answer);
+        impl.note(utf8(user->nick) + (ok ? ": " : ": crossing command refused: ") + answer);
+        send_to(*user, package(P(Package::console_reply), [&](net::WireWriter& w) {
+            w.text_u32(net::from_utf8(answer));
+        }));
+        return;
+    }
 
     if (id == P(Package::console_command)) {
         if (!user->console) return;
@@ -3442,6 +3470,30 @@ void GameServer::tick(const double now) {
             if (user.playing && user.connection) transport_.send(user.connection, bytes);
         }
     };
+
+    // The server is authoritative for crossing state; players and consoles
+    // receive the same snapshot, including the animated barrier position.
+    if (impl.crossings && now >= impl.next_crossings) {
+        impl.next_crossings = now + 1.0;
+        std::vector<net::CrossingWireState> states;
+        for (const auto uid : impl.crossings->ids()) {
+            const auto* info = impl.crossings->info(uid);
+            if (!info) continue;
+            std::uint8_t flags = 0;
+            if (info->occupied) flags |= 1u << 0;
+            if (info->train_approaching) flags |= 1u << 1;
+            if (info->train_in_signal_zone) flags |= 1u << 2;
+            if (info->zg_enabled) flags |= 1u << 3;
+            if (info->signal_blocked) flags |= 1u << 4;
+            if (info->emergency_open) flags |= 1u << 5;
+            if (info->manual) flags |= 1u << 6;
+            if (info->route_reserved) flags |= 1u << 7;
+            states.push_back({.uid = uid, .state = static_cast<std::uint8_t>(info->state), .flags = flags,
+                              .barrier_position = static_cast<float>(info->barrier_position),
+                              .close_remaining = static_cast<float>(info->close_remaining)});
+        }
+        to_playing(framed(P(Package::openrts_crossings), net::encode_crossings(states)));
+    }
 
     // The switches as the server has them, whoever set them: its own trains
     // set a switch back to MainRoute behind their tails and on a cancelled
