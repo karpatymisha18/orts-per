@@ -322,7 +322,7 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
             [](const formats::TrackItem& item) {
                 return item.kind == formats::TrackItemKind::level_crossing ||
                        item.kind == formats::TrackItemKind::signal;
-            });
+            }, network_.database().items.size() + 1);
         for (const auto& item : protected_path.items) {
             if (item.item == signal_item) continue;
             const auto found = by_rail_item_.find(item.item);
