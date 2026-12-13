@@ -369,6 +369,10 @@ void CrossingView::draw_panel(bool* open) {
         if (ImGui::Button(tr("Emergency road release"))) issue_command("avo", [&] { crossings_sim_->emergency_open(uid); });
         if (info->emergency_open && ImGui::Button(tr("Reset emergency mode")))
             issue_command("reset", [&] { crossings_sim_->reset_emergency_mode(uid); });
+        ImGui::SameLine();
+        if (ImGui::Button(tr("ZG on"))) issue_command("zg-on", [&] { crossings_sim_->set_zg_enabled(uid, true); });
+        ImGui::SameLine();
+        if (ImGui::Button(tr("ZG off"))) issue_command("zg-off", [&] { crossings_sim_->set_zg_enabled(uid, false); });
         ImGui::Separator();
         ImGui::PopID();
     }
