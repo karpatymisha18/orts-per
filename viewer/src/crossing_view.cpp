@@ -110,7 +110,8 @@ void CrossingView::start_sound(Crossing& crossing) {
 
 void CrossingView::update(const float elapsed, const std::vector<renderer::StreamedInstance>& visible,
                           const std::vector<const simulation::Train*>& trains, const glm::vec3& listener, audio::VoiceSink* sink,
-                          const float gain, const simulation::SpeedLimits* limits) {
+                          const float gain, const simulation::SpeedLimits* limits, simulation::SignalSystem* signals,
+                          const simulation::Dispatcher* dispatcher) {
     for (auto& [_, crossing] : crossings_) crossing.seen = false;
     for (const auto& instance : visible) {
         if (instance.kind != formats::WorldObjectKind::level_crossing) continue;
@@ -137,7 +138,8 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
     if (crossings_sim_) {
         crossings_sim_->set_mode(crossing_mode());
         crossings_sim_->set_speed_limits(limits);
-        crossings_sim_->update(trains, elapsed);
+        crossings_sim_->refresh_signal_links(signals);
+        crossings_sim_->update(trains, elapsed, signals, dispatcher);
     }
     for (auto& [_, crossing] : crossings_) {
         const auto& object = crossing.object;
