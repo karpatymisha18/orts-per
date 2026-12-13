@@ -489,6 +489,7 @@ struct CrossingWireState {
     std::uint32_t uid{};
     std::uint8_t state{}; // 0 open, 1 warning/moving, 2 fully closed
     std::uint8_t flags{}; // occupied, approaching, signal zone, ZG, STOP lock, emergency, manual, route reserved
+    std::uint8_t approach_flags{}; // bit 0 even (Ч) approach occupied, bit 1 odd (Н)
     float barrier_position{};
     float close_remaining{};
 };
