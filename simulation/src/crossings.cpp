@@ -24,9 +24,10 @@ namespace {
     return item.kind == formats::TrackItemKind::level_crossing;
 }
 
-// A normal train signal is a candidate protector when the track path ahead
-// reaches a crossing before another signal. Dedicated RTS/APK barrier scripts
-// remain a fallback for non-NORMAL signal types.
+// A normal train signal is a candidate protector when its directed track path
+// reaches a crossing within the approach distance. Intermediate signals do not
+// terminate the search: every signal facing that crossing must be discovered.
+// Dedicated RTS/APK barrier scripts remain a fallback for non-NORMAL signal types.
 [[nodiscard]] bool is_dedicated_crossing_head(const SignalHead& head) {
     if (!head.script) return false;
     const auto& name = head.script->name;
@@ -35,7 +36,7 @@ namespace {
 
 [[nodiscard]] bool is_crossing_protecting_head(const SignalHead& head) {
     // Every normal train signal facing a crossing is a candidate protector;
-    // the track path links it only to the next crossing before the next signal.
+    // the complete directed path is searched, including past intermediate signals.
     return (head.type && head.type->function == formats::SignalFunction::normal) ||
            is_dedicated_crossing_head(head);
 }
@@ -219,11 +220,9 @@ void CrossingSystem::refresh_signal_links(SignalSystem* signals) {
             [](const formats::TrackItem& item) {
                 return item.kind == formats::TrackItemKind::level_crossing ||
                        item.kind == formats::TrackItemKind::signal;
-            });
+            }, network_.database().items.size() + 1);
         for (const auto& item : path.items) {
             if (item.item == head.track_item) continue;
-            if (item.item < network_.database().items.size() &&
-                network_.database().items[item.item].kind == formats::TrackItemKind::signal) break;
             const auto linked = by_rail_item_.find(item.item);
             if (linked == by_rail_item_.end()) continue;
             for (const auto uid : linked->second) {
@@ -326,11 +325,6 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
             });
         for (const auto& item : protected_path.items) {
             if (item.item == signal_item) continue;
-            if (item.item < network_.database().items.size() &&
-                network_.database().items[item.item].kind == formats::TrackItemKind::signal) {
-                // The next signal ends this signal's controlled section.
-                break;
-            }
             const auto found = by_rail_item_.find(item.item);
             if (found == by_rail_item_.end()) continue;
             for (const auto uid : found->second) {
@@ -435,7 +429,7 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
                 [](const formats::TrackItem& item) {
                     return item.kind == formats::TrackItemKind::level_crossing ||
                            item.kind == formats::TrackItemKind::signal;
-                });
+                }, network_.database().items.size() + 1);
             const auto unit = signals->unit_of_item(head.track_item);
             const bool open_mode = signals->dispatched() && unit &&
                                    signals->unit_mode(*unit) == UnitMode::open;
@@ -443,8 +437,6 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
             if (!open_mode && !permissive) continue;
             for (const auto& item : path.items) {
                 if (item.item == head.track_item) continue;
-                if (item.item < network_.database().items.size() &&
-                    network_.database().items[item.item].kind == formats::TrackItemKind::signal) break;
                 const auto linked = by_rail_item_.find(item.item);
                 if (linked == by_rail_item_.end()) continue;
                 for (const auto uid : linked->second) {
@@ -725,13 +717,11 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
                 [](const formats::TrackItem& item) {
                     return item.kind == formats::TrackItemKind::level_crossing ||
                            item.kind == formats::TrackItemKind::signal;
-                });
+                }, network_.database().items.size() + 1);
             bool protects_route_crossing = false;
             std::vector<std::uint32_t> protected_crossings;
             for (const auto& item : protected_path.items) {
                 if (item.item == head.track_item) continue;
-                if (item.item < network_.database().items.size() &&
-                    network_.database().items[item.item].kind == formats::TrackItemKind::signal) break;
                 const auto linked = by_rail_item_.find(item.item);
                 if (linked == by_rail_item_.end()) continue;
                 for (const auto uid : linked->second) {
@@ -1001,12 +991,10 @@ bool CrossingSystem::set_protecting_signal_mode(const std::uint32_t uid, const U
             [](const formats::TrackItem& item) {
                 return item.kind == formats::TrackItemKind::level_crossing ||
                        item.kind == formats::TrackItemKind::signal;
-            });
+            }, network_.database().items.size() + 1);
         bool protects = false;
         for (const auto& item : path.items) {
             if (item.item == head.track_item) continue;
-            if (item.item < network_.database().items.size() &&
-                network_.database().items[item.item].kind == formats::TrackItemKind::signal) break;
             if (std::find(crossing.rail_items.begin(), crossing.rail_items.end(), item.item) != crossing.rail_items.end()) {
                 protects = true;
                 break;
