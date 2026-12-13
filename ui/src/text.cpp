@@ -3339,6 +3339,8 @@ const std::unordered_map<std::string_view, const char*>& russian() {
         {"Train approaches", "Поезд приближается"},
         {"A dispatcher route is reserved through this crossing", "Через переезд зарезервирован диспетчерский маршрут"},
         {"Protecting train signals", "Защитные поездные сигналы"},
+        {"Nearby protecting signals", "Ближайшие защитные сигналы"},
+        {"designation unknown", "обозначение неизвестно"},
         {"No protecting train signals linked", "Защитные поездные сигналы не привязаны"},
         {"Crossing controls require the dispatcher console on the server", "Для управления переездами требуется серверная диспетчерская консоль"},
         {"ZG: ON", "ЗГ: ВКЛ"},
