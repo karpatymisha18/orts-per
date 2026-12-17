@@ -311,27 +311,27 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
                 // scenario-driven trains still need physical approach and
                 // occupancy detection even when they have no dispatcher authority.
                 if (authority > progress->head + 0.5) {
-                for (auto& [_, crossing] : crossings_) {
-                    for (const auto rail : crossing.rail_items) {
-                        const auto place = item_place_.find(rail);
-                        if (place == item_place_.end()) continue;
-                        for (const auto& span : leg.spans) {
-                            if (span.node != place->second.node) continue;
-                            const double offset = place->second.offset;
-                            double distance = -1.0;
-                            if (span.forward && offset >= span.from - 0.01 && offset <= span.to + 0.01) {
-                                distance = span.start + offset - span.from;
-                            } else if (!span.forward && offset <= span.from + 0.01 && offset >= span.to - 0.01) {
-                                distance = span.start + span.from - offset;
+                    for (auto& [_, crossing] : crossings_) {
+                        for (const auto rail : crossing.rail_items) {
+                            const auto place = item_place_.find(rail);
+                            if (place == item_place_.end()) continue;
+                            for (const auto& span : leg.spans) {
+                                if (span.node != place->second.node) continue;
+                                const double offset = place->second.offset;
+                                double distance = -1.0;
+                                if (span.forward && offset >= span.from - 0.01 && offset <= span.to + 0.01) {
+                                    distance = span.start + offset - span.from;
+                                } else if (!span.forward && offset <= span.from + 0.01 && offset >= span.to - 0.01) {
+                                    distance = span.start + span.from - offset;
+                                }
+                                if (distance > progress->head + 0.5 && distance <= authority + 0.5) {
+                                    crossing.route_reserved_now = true;
+                                    break;
+                                }
                             }
-                            if (distance > progress->head + 0.5 && distance <= authority + 0.5) {
-                                crossing.route_reserved_now = true;
-                                break;
-                            }
+                            if (crossing.route_reserved_now) break;
                         }
-                        if (crossing.route_reserved_now) break;
                     }
-                }
                 }
             }
         }
