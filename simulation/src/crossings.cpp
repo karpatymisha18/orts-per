@@ -307,7 +307,10 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
                 // A route that has not reserved any track ahead is not a
                 // crossing command. In particular, placing a train at a
                 // station exit must not close a crossing at the current head.
-                if (authority <= progress->head + 0.5) continue;
+                // Do not skip the rest of this train's processing, though:
+                // scenario-driven trains still need physical approach and
+                // occupancy detection even when they have no dispatcher authority.
+                if (authority > progress->head + 0.5) {
                 for (auto& [_, crossing] : crossings_) {
                     for (const auto rail : crossing.rail_items) {
                         const auto place = item_place_.find(rail);
@@ -328,6 +331,7 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
                         }
                         if (crossing.route_reserved_now) break;
                     }
+                }
                 }
             }
         }
