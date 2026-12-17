@@ -122,7 +122,7 @@ LRESULT CALLBACK network_proc(HWND h,UINT m,WPARAM w,LPARAM l) {
   CreateWindowW(L"STATIC",L"Адреса сервера:",WS_CHILD|WS_VISIBLE,12,14,110,22,h,nullptr,nullptr,nullptr);
   address_edit=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",L"127.0.0.1:800",WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_AUTOHSCROLL,125,10,210,26,h,reinterpret_cast<HMENU>(ID_ADDRESS),nullptr,nullptr);
   CreateWindowW(L"STATIC",L"Диспетчер:",WS_CHILD|WS_VISIBLE,350,14,80,22,h,nullptr,nullptr,nullptr);
-  nick_edit=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",L"ARM",WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_AUTOHSCROLL,430,10,110,26,h,reinterpret_cast<HMENU>(ID_NICK),nullptr,nullptr,nullptr);
+  nick_edit=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",L"ARM",WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_AUTOHSCROLL,430,10,110,26,h,reinterpret_cast<HMENU>(ID_NICK),nullptr,nullptr);
   CreateWindowW(L"STATIC",L"Пароль:",WS_CHILD|WS_VISIBLE,555,14,60,22,h,nullptr,nullptr,nullptr);
   password_edit=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_PASSWORD|ES_AUTOHSCROLL,615,10,150,26,h,reinterpret_cast<HMENU>(ID_PASSWORD),nullptr,nullptr);
   CreateWindowW(L"BUTTON",L"Підключити",WS_CHILD|WS_VISIBLE|WS_TABSTOP,12,46,120,30,h,reinterpret_cast<HMENU>(ID_CONNECT),nullptr,nullptr);
