@@ -182,6 +182,7 @@ private:
     void rebuild_max_approach();
     void update_approach(std::span<const Train* const> trains, double elapsed);
     void update_rts(std::span<const Train* const> trains);
+    void update_repeater_flashing(SignalSystem* signals);
 
     const TrackNetwork& network_;
     CrossingSettings settings_;
