@@ -3027,6 +3027,11 @@ public:
             if (ImGui::Checkbox(track_control_->read_only() ? tr("Map (Ctrl+Alt+F7)") : tr("Track control (Ctrl+Alt+F7)"), &open)) track_control_->toggle();
             ImGui::SameLine();
         }
+        if (crossings_) {
+            ImGui::SameLine();
+            ImGui::Checkbox(tr("Crossing control"), &crossing_panel_open_);
+            if (crossing_panel_open_) const_cast<CrossingView*>(crossings_.get())->draw_panel(&crossing_panel_open_);
+        }
         ImGui::Checkbox(tr("Names (F7)"), &place_names_);
         ImGui::SameLine();
         ImGui::Checkbox(tr("Signal names (Ctrl+F7)"), &signal_names_);
@@ -4592,6 +4597,7 @@ private:
     std::unique_ptr<SignalView> signals_;
     bool snapshot_signals_ = false; // the snapshot's aspects wait for the signals to load
     std::unique_ptr<CrossingView> crossings_;
+    mutable bool crossing_panel_open_ = true;
     std::unique_ptr<RetarderSounds> retarder_sounds_;
     std::unique_ptr<CouplerSounds> coupler_sounds_; // openRTS's couplers' jerks
     std::unique_ptr<CargoView> cargo_; // pickups and the cars' cargo (docs/cargo.md)
