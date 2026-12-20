@@ -25,6 +25,7 @@
 #include <cstring>
 #include <ctime>
 #include <fstream>
+#include <exception>
 #include <future>
 #include <map>
 #include <optional>
