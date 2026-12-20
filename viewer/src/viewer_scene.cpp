@@ -1799,6 +1799,11 @@ public:
                 renderer.set_moving(true);
                 renderer.submit(*model, instance.transform, *gates);
                 renderer.set_moving(false);
+            } else if (instance.kind == formats::WorldObjectKind::level_crossing) {
+                // A crossing without an editable rig must not fall through to
+                // the route's unconditional Animate loop: that loop flashes
+                // its warning lamps even when the crossing is open.
+                renderer.submit(*model, instance.transform);
             } else if (const auto crane = cargo_ ? cargo_->adjustments(instance, *library_) : std::nullopt) {
                 renderer.set_moving(true);
                 renderer.submit(*model, instance.transform, *crane);
