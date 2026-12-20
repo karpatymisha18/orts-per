@@ -3480,6 +3480,15 @@ const std::unordered_map<std::string_view, const char*>& russian() {
         {"placing the objects", "расставляю объекты"},
         {"the track database and the world files", "база пути и файлы мира"},
         {"done", "готово"},
+        // Route loading errors (ARM dispatcher).
+        {"route «%s»: loading failed: %s", "маршрут «%s»: ошибка загрузки: %s"},
+        {"route «%s»: loading failed with an unknown error", "маршрут «%s»: неизвестная ошибка загрузки"},
+        {"route «%s»: background loading failed: %s", "маршрут «%s»: ошибка фоновой загрузки: %s"},
+        {"route «%s»: background loading failed with an unknown error", "маршрут «%s»: неизвестная ошибка фоновой загрузки"},
+        {"route «%s»: the loader returned no infrastructure", "маршрут «%s»: загрузчик не вернул инфраструктуру"},
+        {"route «%s»: no stations were derived; the route cannot be started as a dispatcher", "маршрут «%s»: станции не найдены; маршрут нельзя открыть для диспетчеризации"},
+        {"«%s» is not a game's folder: it has no accessible ROUTES directory", "«%s» не является папкой игры: каталог ROUTES отсутствует или недоступен"},
+        {"the route name must be a single folder inside ROUTES", "имя маршрута должно обозначать одну папку внутри ROUTES"},
         // Found missing by the test's scan of viewer/src (2026-12-03).
         {"car %zu", "вагон %zu"},
         {"block_state %d, route_set %d%s", "block_state %d, route_set %d%s"},
