@@ -105,6 +105,7 @@ void CrossingSystem::remove(const std::uint32_t uid) {
 }
 
 void CrossingSystem::clear() {
+    for (auto& [_, crossing] : crossings_) restore_manual_signal_block(crossing);
     if (flash_system_) {
         for (const auto head : interlocked_signal_heads_) {
             const auto saved = saved_signal_overrides_.find(head);
@@ -411,6 +412,20 @@ void CrossingSystem::update_rts(std::span<const Train* const> trains) {
 
 void CrossingSystem::set_signal_namer(std::function<std::string(std::uint32_t)> namer) {
     signal_namer_ = std::move(namer);
+}
+
+void CrossingSystem::restore_manual_signal_block(Crossing& crossing) {
+    if (!crossing.manual_signal_block) return;
+    if (flash_system_ && flash_system_->dispatched()) {
+        refresh_signal_links(flash_system_);
+        std::unordered_set<std::uint32_t> units;
+        for (const auto item : crossing.info.protecting_signal_items) {
+            if (const auto unit = flash_system_->unit_of_item(item)) units.insert(*unit);
+        }
+        for (const auto unit : units) flash_system_->restore_defaults(unit);
+    }
+    crossing.manual_signal_block = false;
+    crossing.info.signal_blocked = false;
 }
 
 void CrossingSystem::refresh_signal_links(SignalSystem* signals) {
@@ -1048,7 +1063,10 @@ bool CrossingSystem::set_manual_mode(const std::uint32_t uid, const bool manual)
     if (manual && !crossing.info.manual)
         crossing.manual_closed = crossing.held || crossing.info.closed || crossing.info.closing_pending;
     crossing.info.manual = manual;
-    if (!manual) crossing.manual_closed = false;
+    if (!manual) {
+        crossing.manual_closed = false;
+        restore_manual_signal_block(crossing);
+    }
     return true;
 }
 
@@ -1081,8 +1099,7 @@ bool CrossingSystem::manual_open(const std::uint32_t uid) {
         return false;
     crossing.info.manual = true;
     crossing.manual_closed = false;
-    crossing.manual_signal_block = false;
-    crossing.info.signal_blocked = false;
+    restore_manual_signal_block(crossing);
     crossing.info.closing_pending = false;
     crossing.info.close_remaining = 0.0;
     crossing.close_elapsed = 0.0;
@@ -1098,14 +1115,8 @@ bool CrossingSystem::set_zg_enabled(const std::uint32_t uid, const bool enabled)
     const auto found = crossings_.find(uid);
     if (found == crossings_.end()) return false;
     auto& crossing = found->second;
-    if (!enabled && crossing.manual_signal_block && flash_system_ && flash_system_->dispatched()) {
-        refresh_signal_links(flash_system_);
-        std::unordered_set<std::uint32_t> units;
-        for (const auto item : crossing.info.protecting_signal_items) {
-            if (const auto unit = flash_system_->unit_of_item(item)) units.insert(*unit);
-        }
-        for (const auto unit : units) flash_system_->restore_defaults(unit);
-        crossing.manual_signal_block = false;
+    if (!enabled && crossing.manual_signal_block) {
+        restore_manual_signal_block(crossing);
         crossing.info.manual = false;
     }
     crossing.info.zg_enabled = enabled;
