@@ -52,6 +52,7 @@ public:
                 const simulation::Dispatcher* dispatcher = nullptr,
                 const std::map<std::uint32_t, std::string>* signal_names = nullptr);
     void stop_sound(audio::VoiceSink& sink);
+    void draw_panel(bool* open = nullptr);
     // The gates' and lights' frames of a crossing's shape (nullopt: not a crossing).
     [[nodiscard]] std::optional<std::vector<renderer::NodeAdjustment>> adjustments(const renderer::StreamedInstance& instance,
                                                                                     renderer::ModelLibrary& library);
@@ -88,6 +89,7 @@ private:
     std::map<Key, Crossing> crossings_;
     std::map<TileKey, std::future<formats::WorldTile>> loading_;
     std::map<TileKey, formats::WorldTile> tiles_;
+    std::map<std::uint32_t, std::string> signal_designations_;
     audio::SoundBank bank_;
     std::shared_ptr<const formats::SoundScript> bell_;
     core::VirtualPath bell_path_;
