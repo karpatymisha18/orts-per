@@ -177,26 +177,26 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
         const float step = elapsed / gate_time;
         crossing.gates = crossing.gates < target ? (std::min)(target, crossing.gates + step) : (std::max)(target, crossing.gates - step);
         if (crossings_sim_) crossings_sim_->set_barrier_position(object.uid, crossing.gates);
-        const float light_step = elapsed / 2.0f;
-        // The view owns the animated gate position. Use that same value for
-        // the lamp transition: the simulation's flag is only a report of the
-        // last position sent to it and can lag the rendered animation by a frame.
+        // The warning lamps have a discrete 1 Hz flash, independent of the
+        // model's native Animate loop. They are dark whenever the crossing is
+        // open, flash only during warning/gate movement, and stay steadily lit
+        // after both barriers are fully lowered.
         const bool barriers_down = crossing.gates >= 0.999f;
-        if (warned && !barriers_down) {
-            if (crossing.lights_rising) {
-                crossing.lights = (std::min)(1.0f, crossing.lights + light_step);
-                if (crossing.lights >= 1.0f) crossing.lights_rising = false;
-            } else {
-                crossing.lights = (std::max)(0.0f, crossing.lights - light_step);
-                if (crossing.lights <= 0.0f) crossing.lights_rising = true;
-            }
-        } else if (barriers_down) {
-            // Once both barriers are fully lowered, the warning lamps stay lit.
+        if (barriers_down) {
             crossing.lights = 1.0f;
-            crossing.lights_rising = false;
+            crossing.lamp_flash_elapsed = 0.0f;
+            crossing.lamp_flash_on = true;
+        } else if (warned) {
+            crossing.lamp_flash_elapsed += (std::max)(elapsed, 0.0f);
+            while (crossing.lamp_flash_elapsed >= 0.5f) {
+                crossing.lamp_flash_elapsed -= 0.5f;
+                crossing.lamp_flash_on = !crossing.lamp_flash_on;
+            }
+            crossing.lights = crossing.lamp_flash_on ? 1.0f : 0.0f;
         } else {
-            crossing.lights = (std::max)(0.0f, crossing.lights - light_step);
-            crossing.lights_rising = true;
+            crossing.lights = 0.0f;
+            crossing.lamp_flash_elapsed = 0.0f;
+            crossing.lamp_flash_on = false;
         }
 
         // The bell: crossing.sms at the crossing, trigger 3 closing, 4 opening.
@@ -359,29 +359,45 @@ std::optional<std::vector<renderer::NodeAdjustment>> CrossingView::adjustments(c
     const auto* rig = model ? model->rig() : nullptr;
     if (!rig) return std::nullopt;
     std::vector<renderer::NodeAdjustment> nodes;
+    const auto is_gate_name = [](const std::string& name) {
+        return starts_with_ignoring_case(name, "gate") ||
+               starts_with_ignoring_case(name, "barrier") ||
+               starts_with_ignoring_case(name, "boom") ||
+               starts_with_ignoring_case(name, "arm");
+    };
+    const auto is_light_name = [](const std::string& name) {
+        return starts_with_ignoring_case(name, "signal") ||
+               starts_with_ignoring_case(name, "lamp") ||
+               starts_with_ignoring_case(name, "light") ||
+               starts_with_ignoring_case(name, "warn") ||
+               starts_with_ignoring_case(name, "flash") ||
+               starts_with_ignoring_case(name, "blinker") ||
+               starts_with_ignoring_case(name, "red");
+    };
+    const bool has_named_gate = std::any_of(rig->nodes.begin(), rig->nodes.end(),
+        [&](const auto& node) { return is_gate_name(node.name); });
+    const bool has_named_light = std::any_of(rig->nodes.begin(), rig->nodes.end(),
+        [&](const auto& node) { return is_light_name(node.name); });
+
     for (std::size_t m = 0; m < rig->nodes.size(); ++m) {
         const auto& name = rig->nodes[m].name;
-        // 0x420E7C: nodes named gate* are the gates, signal* the lights.
-        const bool gate = starts_with_ignoring_case(name, "gate") ||
-                          starts_with_ignoring_case(name, "barrier") ||
-                          starts_with_ignoring_case(name, "boom") ||
-                          starts_with_ignoring_case(name, "arm");
-        const bool light = !gate &&
-                           (starts_with_ignoring_case(name, "signal") ||
-                            starts_with_ignoring_case(name, "lamp") ||
-                            starts_with_ignoring_case(name, "light") ||
-                            starts_with_ignoring_case(name, "warn"));
-        if (!gate && !light) continue;
+        const bool gate = is_gate_name(name);
         const float last = last_frame(*rig, static_cast<std::int32_t>(m));
-        nodes.push_back({.matrix = static_cast<std::int32_t>(m), .frame = (gate ? found->second.gates : found->second.lights) * last});
+        if (last <= 0.0f) continue;
+
+        // Some RTS crossing shapes name the barrier nodes but leave their
+        // animated lamp nodes unnamed. Once a gate is identified, every other
+        // animated node belongs to the crossing's warning-light mechanism;
+        // explicitly named light nodes are recognized even without named gates.
+        const bool light = !gate && (is_light_name(name) || (has_named_gate && !has_named_light));
+        if (!gate && !light) continue;
+        nodes.push_back({.matrix = static_cast<std::int32_t>(m),
+                         .frame = (gate ? found->second.gates : found->second.lights) * last});
     }
-    // openRTS, as MSTS and Open Rails: a crossing's shape with neither gate*
-    // nor signal* nodes swings every animated node as its gates. Pavlovsk's
-    // depot gates rm_vorota2.s (nodes Box, Box.1; frame 0 across the track,
-    // frame 1 open) stood shut while trains went through them. UNKNOWN
-    // whether RTS does: the "gate" it compares with is in rts1.exe
-    // (0x1E13FE, UTF-16), a fallback not seen.
-    if (nodes.empty() && !rig->animations.empty()) {
+
+    // If a shape has no semantic node names at all, preserve the RTS fallback:
+    // all animated nodes are treated as the moving barrier assembly.
+    if (nodes.empty() && !rig->animations.empty() && !has_named_gate && !has_named_light) {
         for (const auto& node : rig->animations.front().nodes) {
             if (node.matrix_index < 0 || (node.positions.empty() && node.rotations.empty())) continue;
             const float last = last_frame(*rig, node.matrix_index);
