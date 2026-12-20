@@ -209,7 +209,7 @@ void CrossingSystem::rebuild_max_approach() {
 
 void CrossingSystem::update(std::span<const Train* const> trains, const double elapsed) {
     if (settings_.mode == CrossingMode::rts) {
-        update_rts(trains);
+        update_rts(trains, elapsed);
     } else {
         update_approach(trains, elapsed);
     }
@@ -338,7 +338,7 @@ void CrossingSystem::update_approach(std::span<const Train* const> trains, const
     }
 }
 
-void CrossingSystem::update_rts(std::span<const Train* const> trains) {
+void CrossingSystem::update_rts(std::span<const Train* const> trains, const double elapsed) {
     struct Mark {
         double time = 1.0e9;
         double distance = 1.0e9;
@@ -391,7 +391,11 @@ void CrossingSystem::update_rts(std::span<const Train* const> trains) {
         }
     }
 
+    const double dt = (std::max)(0.0, elapsed);
     for (auto& [uid, crossing] : crossings_) {
+        if (crossing.closing_flash_remaining > 0.0)
+            crossing.closing_flash_remaining = (std::max)(0.0, crossing.closing_flash_remaining - dt);
+        const bool was_closed = crossing.info.closed;
         bool closed = false;
         bool warned = false;
         for (const auto rail : crossing.rail_items) {
@@ -402,6 +406,7 @@ void CrossingSystem::update_rts(std::span<const Train* const> trains) {
         }
         crossing.info.occupied = crossing.occupied_now;
         crossing.info.closed = closed;
+        if (closed && !was_closed) crossing.closing_flash_remaining = 8.0;
         // openRTS's CrossingState has no "closed without warning": every
         // closed crossing also reports warned. With the route's usual timings
         // (warning longer than the closing time) RTS has both anyway.
