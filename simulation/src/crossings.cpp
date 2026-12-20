@@ -731,24 +731,17 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
     for (auto& [_, crossing] : crossings_) {
         if (crossing.closing_flash_remaining > 0.0)
             crossing.closing_flash_remaining = (std::max)(0.0, crossing.closing_flash_remaining - dt);
-        // Close for an established dispatcher authority, a train entering
-        // the approach zone, a permissive protecting signal, or a train that
-        // has passed its protecting signal and is inside that signal section.
-        // Merely editing a route or throwing a turnout is not a demand.
-        // If a protecting train signal is linked, a train merely standing
-        // somewhere in the broad approach radius is not enough to close the
-        // crossing. Use its actual signal section or a reserved route instead.
-        // Keep approach-only protection as a fallback for unsignalled crossings.
-        // On an unsignalled section, only a moving train requests closure.
-        // A train merely placed/stopped in the detection radius leaves it open.
+        // Close for an established dispatcher authority, a moving train in
+        // the approach section, a train in the protecting signal zone, or an
+        // enabled ZG's permissive signal demand. Merely placing a stopped train,
+        // preparing an unreserved route or throwing a turnout is not a demand.
         const bool approach_demand = crossing.approach_now && crossing.moving_approach_now;
         // Manual mode disables signal/approach-driven automation, but never
         // overrides a train's physical occupancy or an established route authority.
         // This also lets the operator actually switch automatic control off while
         // a train is merely approaching on an unreserved section.
-        // ZG (the dispatcher barrier-protection command) is an explicit
-        // server-side closure demand. It must work even when ordinary
-        // automatic approach control is disabled in manual mode.
+        // ZG enables signal-driven closure and signal interlocking; enabling
+        // ZG alone does not close an otherwise empty crossing.
         const bool close_demand = crossing.occupied_now || crossing.route_reserved_now ||
                                   crossing.signal_zone_now ||
                                   (!crossing.info.manual && (approach_demand || crossing.signal_demand_now));
