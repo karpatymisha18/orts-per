@@ -108,12 +108,22 @@ void CrossingSystem::remove(const std::uint32_t uid) {
 void CrossingSystem::clear() {
     for (auto& [_, crossing] : crossings_) restore_manual_signal_block(crossing);
     if (flash_system_) {
+        for (const auto object : flashing_signal_objects_) flash_system_->set_crossing_repeater_flash(object, false);
         for (const auto head : interlocked_signal_heads_) {
             const auto saved = saved_signal_overrides_.find(head);
             if (saved != saved_signal_overrides_.end() && saved->second) flash_system_->set_override(head, *saved->second);
             else flash_system_->clear_override(head);
         }
+        for (const auto head : flashing_repeater_heads_) {
+            const auto saved = saved_signal_overrides_.find(head);
+            if (saved != saved_signal_overrides_.end() && saved->second)
+                flash_system_->set_override(head, *saved->second);
+            else
+                flash_system_->clear_override(head);
+        }
     }
+    flashing_signal_objects_.clear();
+    flashing_repeater_heads_.clear();
     interlocked_signal_heads_.clear();
     saved_signal_overrides_.clear();
     flash_system_ = nullptr;
