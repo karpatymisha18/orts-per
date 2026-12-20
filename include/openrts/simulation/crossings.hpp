@@ -177,6 +177,7 @@ private:
         double release = 0.0;
     };
 
+    void restore_manual_signal_block(Crossing& crossing);
     void recompute(Crossing& crossing);
     void rebuild_max_approach();
     void update_approach(std::span<const Train* const> trains, double elapsed);
