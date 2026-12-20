@@ -389,7 +389,7 @@ std::optional<std::vector<renderer::NodeAdjustment>> CrossingView::adjustments(c
         // animated lamp nodes unnamed. Once a gate is identified, every other
         // animated node belongs to the crossing's warning-light mechanism;
         // explicitly named light nodes are recognized even without named gates.
-        const bool light = !gate && (is_light_name(name) || (has_named_gate && !has_named_light));
+        const bool light = !gate && (is_light_name(name) || has_named_gate);
         if (!gate && !light) continue;
         nodes.push_back({.matrix = static_cast<std::int32_t>(m),
                          .frame = (gate ? found->second.gates : found->second.lights) * last});
