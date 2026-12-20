@@ -171,7 +171,8 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
         crossing.gates = crossing.gates < target ? (std::min)(target, crossing.gates + step) : (std::max)(target, crossing.gates - step);
         if (crossings_sim_) crossings_sim_->set_barrier_position(object.uid, crossing.gates);
         const float light_step = elapsed / 2.0f;
-        if (warned) {
+        const bool barriers_down = info && info->barriers_fully_closed;
+        if (warned && !barriers_down) {
             if (crossing.lights_rising) {
                 crossing.lights = (std::min)(1.0f, crossing.lights + light_step);
                 if (crossing.lights >= 1.0f) crossing.lights_rising = false;
@@ -179,6 +180,10 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
                 crossing.lights = (std::max)(0.0f, crossing.lights - light_step);
                 if (crossing.lights <= 0.0f) crossing.lights_rising = true;
             }
+        } else if (barriers_down) {
+            // Once both barriers are fully lowered, the warning lamps stay lit.
+            crossing.lights = 1.0f;
+            crossing.lights_rising = false;
         } else {
             crossing.lights = (std::max)(0.0f, crossing.lights - light_step);
             crossing.lights_rising = true;
