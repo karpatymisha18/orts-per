@@ -171,7 +171,10 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
         crossing.gates = crossing.gates < target ? (std::min)(target, crossing.gates + step) : (std::max)(target, crossing.gates - step);
         if (crossings_sim_) crossings_sim_->set_barrier_position(object.uid, crossing.gates);
         const float light_step = elapsed / 2.0f;
-        const bool barriers_down = info && info->barriers_fully_closed;
+        // The view owns the animated gate position. Use that same value for
+        // the lamp transition: the simulation's flag is only a report of the
+        // last position sent to it and can lag the rendered animation by a frame.
+        const bool barriers_down = crossing.gates >= 0.999f;
         if (warned && !barriers_down) {
             if (crossing.lights_rising) {
                 crossing.lights = (std::min)(1.0f, crossing.lights + light_step);
