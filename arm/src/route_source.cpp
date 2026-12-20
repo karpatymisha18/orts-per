@@ -82,7 +82,7 @@ sim::LineResult open_route(const fs::path& root, const std::string& route, std::
         return out;
     }
     if (route.empty() || route == "." || route == ".." ||
-        route.find('/') != std::string::npos || route.find('\\\\') != std::string::npos) {
+        route.find('/') != std::string::npos || route.find('\\') != std::string::npos) {
         out.error = tr("the route name must be a single folder inside ROUTES");
         return out;
     }
