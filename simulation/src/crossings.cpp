@@ -979,10 +979,16 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
                 }
             }
             if (!protects_route_crossing) continue;
-            const auto unit = signals->unit_of_item(head.track_item);
-            if (!unit) continue;
             for (const auto uid : protected_crossings) signal_interlocked_crossings.insert(uid);
-            for (const auto unit_head : signals->unit_heads(*unit)) desired_interlocks.insert(unit_head);
+            if (const auto unit = signals->unit_of_item(head.track_item)) {
+                for (const auto unit_head : signals->unit_heads(*unit)) desired_interlocks.insert(unit_head);
+            } else {
+                // In the local game there are no dispatcher units: interlock
+                // the protecting head itself. In server mode the whole unit
+                // is held at STOP, including its paired heads.
+                const auto head_index = static_cast<std::uint32_t>(&head - signals->heads().data());
+                desired_interlocks.insert(head_index);
+            }
         }
         for (const auto head : interlocked_signal_heads_) {
             if (desired_interlocks.contains(head)) continue;
