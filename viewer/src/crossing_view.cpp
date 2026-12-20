@@ -44,6 +44,18 @@ namespace {
     return last;
 }
 
+[[nodiscard]] double route_x(const formats::RoutePosition& p) {
+    return static_cast<double>(p.tile_x) * formats::route_tile_size + p.x;
+}
+
+[[nodiscard]] double route_z(const formats::RoutePosition& p) {
+    return static_cast<double>(p.tile_z) * formats::route_tile_size + p.z;
+}
+
+[[nodiscard]] bool is_crossing_lighter(const core::VirtualPath& path) {
+    return core::fold_case(path.filename()) == "r-rrcros_lighters.s";
+}
+
 // RTS's world file name of a tile: w-004493+014580.w.
 [[nodiscard]] std::string world_file_name(const std::int32_t tile_x, const std::int32_t tile_z) {
     char name[32];
@@ -177,26 +189,22 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
         const float step = elapsed / gate_time;
         crossing.gates = crossing.gates < target ? (std::min)(target, crossing.gates + step) : (std::max)(target, crossing.gates - step);
         if (crossings_sim_) crossings_sim_->set_barrier_position(object.uid, crossing.gates);
-        // The warning lamps have a discrete 1 Hz flash, independent of the
-        // model's native Animate loop. They are dark whenever the crossing is
-        // open, flash only during warning/gate movement, and stay steadily lit
-        // after both barriers are fully lowered.
-        const bool barriers_down = crossing.gates >= 0.999f;
-        if (barriers_down) {
-            crossing.lights = 1.0f;
-            crossing.lamp_flash_elapsed = 0.0f;
-            crossing.lamp_flash_on = true;
-        } else if (warned) {
-            crossing.lamp_flash_elapsed += (std::max)(elapsed, 0.0f);
-            while (crossing.lamp_flash_elapsed >= 0.5f) {
-                crossing.lamp_flash_elapsed -= 0.5f;
-                crossing.lamp_flash_on = !crossing.lamp_flash_on;
+        // Match 0.71: smoothly sweep the light animation over two seconds
+        // while warning, and return it to the dark frame when the crossing opens.
+        const bool lights_active = warned || closed || crossing.gates > 0.001f;
+        if (lights_active) {
+            const float step = elapsed / 2.0f;
+            crossing.lights += crossing.lights_rising ? step : -step;
+            if (crossing.lights >= 1.0f) {
+                crossing.lights = 1.0f;
+                crossing.lights_rising = false;
+            } else if (crossing.lights <= 0.0f) {
+                crossing.lights = 0.0f;
+                crossing.lights_rising = true;
             }
-            crossing.lights = crossing.lamp_flash_on ? 1.0f : 0.0f;
         } else {
-            crossing.lights = 0.0f;
-            crossing.lamp_flash_elapsed = 0.0f;
-            crossing.lamp_flash_on = false;
+            crossing.lights = (std::max)(0.0f, crossing.lights - elapsed / 2.0f);
+            crossing.lights_rising = true;
         }
 
         // The bell: crossing.sms at the crossing, trigger 3 closing, 4 opening.
@@ -358,53 +366,54 @@ std::optional<std::vector<renderer::NodeAdjustment>> CrossingView::adjustments(c
     const auto* model = library.find(instance.source_path);
     const auto* rig = model ? model->rig() : nullptr;
     if (!rig) return std::nullopt;
-    std::vector<renderer::NodeAdjustment> nodes;
-    const auto is_gate_name = [](const std::string& name) {
-        return starts_with_ignoring_case(name, "gate") ||
-               starts_with_ignoring_case(name, "barrier") ||
-               starts_with_ignoring_case(name, "boom") ||
-               starts_with_ignoring_case(name, "arm");
-    };
-    const auto is_light_name = [](const std::string& name) {
-        return starts_with_ignoring_case(name, "signal") ||
-               starts_with_ignoring_case(name, "lamp") ||
-               starts_with_ignoring_case(name, "light") ||
-               starts_with_ignoring_case(name, "warn") ||
-               starts_with_ignoring_case(name, "flash") ||
-               starts_with_ignoring_case(name, "blinker") ||
-               starts_with_ignoring_case(name, "red");
-    };
-    const bool has_named_gate = std::any_of(rig->nodes.begin(), rig->nodes.end(),
-        [&](const auto& node) { return is_gate_name(node.name); });
-    const bool has_named_light = std::any_of(rig->nodes.begin(), rig->nodes.end(),
-        [&](const auto& node) { return is_light_name(node.name); });
 
+    std::vector<renderer::NodeAdjustment> nodes;
+    bool has_semantic_nodes = false;
     for (std::size_t m = 0; m < rig->nodes.size(); ++m) {
         const auto& name = rig->nodes[m].name;
-        const bool gate = is_gate_name(name);
+        const bool gate = starts_with_ignoring_case(name, "gate");
+        const bool light = !gate && starts_with_ignoring_case(name, "signal");
+        if (!gate && !light) continue;
+        has_semantic_nodes = true;
         const float last = last_frame(*rig, static_cast<std::int32_t>(m));
         if (last <= 0.0f) continue;
-
-        // Some RTS crossing shapes name the barrier nodes but leave their
-        // animated lamp nodes unnamed. Once a gate is identified, every other
-        // animated node belongs to the crossing's warning-light mechanism;
-        // explicitly named light nodes are recognized even without named gates.
-        const bool light = !gate && (is_light_name(name) || has_named_gate);
-        if (!gate && !light) continue;
         nodes.push_back({.matrix = static_cast<std::int32_t>(m),
                          .frame = (gate ? found->second.gates : found->second.lights) * last});
     }
 
-    // If a shape has no semantic node names at all, preserve the RTS fallback:
-    // all animated nodes are treated as the moving barrier assembly.
-    if (nodes.empty() && !rig->animations.empty() && !has_named_gate && !has_named_light) {
+    // The 0.71 fallback: only when there are no gate*/signal* semantic nodes,
+    // treat the animated nodes as the barrier assembly (never as warning lamps).
+    if (!has_semantic_nodes && !rig->animations.empty()) {
         for (const auto& node : rig->animations.front().nodes) {
             if (node.matrix_index < 0 || (node.positions.empty() && node.rotations.empty())) continue;
             const float last = last_frame(*rig, node.matrix_index);
+            if (last <= 0.0f) continue;
             nodes.push_back({.matrix = node.matrix_index, .frame = found->second.gates * last});
         }
     }
     return nodes;
+}
+
+std::optional<bool> CrossingView::crossing_lighter_active(const renderer::StreamedInstance& instance) const {
+    if (instance.kind != formats::WorldObjectKind::static_object || !is_crossing_lighter(instance.source_path))
+        return std::nullopt;
+
+    constexpr double max_distance_squared = 150.0 * 150.0;
+    const double x = route_x(instance.position);
+    const double z = route_z(instance.position);
+    const Crossing* nearest = nullptr;
+    double nearest_distance_squared = max_distance_squared;
+    for (const auto& [_, crossing] : crossings_) {
+        const double dx = x - route_x(crossing.object.position);
+        const double dz = z - route_z(crossing.object.position);
+        const double distance_squared = dx * dx + dz * dz;
+        if (distance_squared < nearest_distance_squared) {
+            nearest_distance_squared = distance_squared;
+            nearest = &crossing;
+        }
+    }
+    if (!nearest) return false;
+    return nearest->warned || nearest->closed || nearest->gates > 0.001f;
 }
 
 std::uint8_t CrossingView::road_state(const std::uint32_t road_item) const {
