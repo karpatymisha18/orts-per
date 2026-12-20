@@ -75,11 +75,15 @@ std::vector<std::string> list_routes(const fs::path& root) {
 sim::LineResult open_route(const fs::path& root, const std::string& route, std::string& note) {
     sim::LineResult out;
     try {
-    sim::LineResult out;
     const auto began = std::chrono::steady_clock::now();
     std::error_code ec;
-    if (root.empty() || !fs::is_directory(root / "ROUTES", ec)) {
-        out.error = trf("«%s» is not a game's folder: it has no ROUTES", utf8(root).c_str());
+    if (root.empty() || !fs::is_directory(root / "ROUTES", ec) || ec) {
+        out.error = trf("«%s» is not a game's folder: it has no accessible ROUTES directory", utf8(root).c_str());
+        return out;
+    }
+    if (route.empty() || route == "." || route == ".." ||
+        route.find('/') != std::string::npos || route.find('\\\\') != std::string::npos) {
+        out.error = tr("the route name must be a single folder inside ROUTES");
         return out;
     }
     core::Vfs vfs;
