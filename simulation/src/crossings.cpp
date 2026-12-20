@@ -148,6 +148,8 @@ void CrossingSystem::set_mode(const CrossingMode mode) {
         crossing.info.warned = false;
         crossing.info.closed = false;
         crossing.info.state = CrossingState::open;
+        crossing.zg_closing_latched = false;
+        crossing.zg_train_seen_on_crossing = false;
         recompute(crossing);
     }
 }
@@ -1268,6 +1270,10 @@ bool CrossingSystem::set_zg_enabled(const std::uint32_t uid, const bool enabled)
         crossing.info.manual = false;
     }
     crossing.info.zg_enabled = enabled;
+    if (!enabled) {
+        crossing.zg_closing_latched = false;
+        crossing.zg_train_seen_on_crossing = false;
+    }
     crossing.info.signal_blocked = enabled && crossing.manual_signal_block;
     return true;
 }
