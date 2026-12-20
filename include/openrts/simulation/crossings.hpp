@@ -181,7 +181,7 @@ private:
     void recompute(Crossing& crossing);
     void rebuild_max_approach();
     void update_approach(std::span<const Train* const> trains, double elapsed);
-    void update_rts(std::span<const Train* const> trains);
+    void update_rts(std::span<const Train* const> trains, double elapsed);
     void update_repeater_flashing(SignalSystem* signals);
     void update_rts_zg_interlocking(SignalSystem* signals);
 
