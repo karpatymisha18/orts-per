@@ -623,29 +623,6 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
         update_repeater_flashing(signals);
         return;
     }
-        if (flash_system_) {
-            for (const auto object : flashing_signal_objects_) flash_system_->set_crossing_repeater_flash(object, false);
-            for (const auto head : interlocked_signal_heads_) {
-                const auto saved = saved_signal_overrides_.find(head);
-                if (saved != saved_signal_overrides_.end() && saved->second)
-                    flash_system_->set_override(head, *saved->second);
-                else
-                    flash_system_->clear_override(head);
-            }
-            for (const auto head : flashing_repeater_heads_) {
-                const auto saved = saved_signal_overrides_.find(head);
-                if (saved != saved_signal_overrides_.end() && saved->second)
-                    flash_system_->set_override(head, *saved->second);
-                else
-                    flash_system_->clear_override(head);
-            }
-        }
-        flashing_signal_objects_.clear();
-        flashing_repeater_heads_.clear();
-        interlocked_signal_heads_.clear();
-        saved_signal_overrides_.clear();
-        flash_system_ = signals;
-    }
     for (auto& [_, crossing] : crossings_) {
         crossing.info.signal_controls_available = signals && signals->dispatched();
         if (!signals) crossing.info.signal_blocked = false;
