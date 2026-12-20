@@ -6,6 +6,11 @@
 #include <cstdio>
 #include <iostream>
 
+#ifdef OPENRTS_HAS_IMGUI
+#include <imgui.h>
+#include <openrts/ui/text.hpp>
+#endif
+
 #include <glm/geometric.hpp>
 
 #include <openrts/core/load_budget.hpp>
@@ -37,6 +42,18 @@ namespace {
         for (const auto& key : node.rotations) last = (std::max)(last, static_cast<float>(key.frame));
     }
     return last;
+}
+
+[[nodiscard]] double route_x(const formats::RoutePosition& p) {
+    return static_cast<double>(p.tile_x) * formats::route_tile_size + p.x;
+}
+
+[[nodiscard]] double route_z(const formats::RoutePosition& p) {
+    return static_cast<double>(p.tile_z) * formats::route_tile_size + p.z;
+}
+
+[[nodiscard]] bool is_crossing_lighter(const core::VirtualPath& path) {
+    return core::fold_case(path.filename()) == "r-rrcros_lighters.s";
 }
 
 // RTS's world file name of a tile: w-004493+014580.w.
@@ -111,7 +128,9 @@ void CrossingView::start_sound(Crossing& crossing) {
 
 void CrossingView::update(const float elapsed, const std::vector<renderer::StreamedInstance>& visible,
                           const std::span<const SceneLists::Entry> entries, const std::vector<const simulation::Train*>& trains, const glm::vec3& listener, audio::VoiceSink* sink,
-                          const float gain, const simulation::SpeedLimits* limits) {
+                          const float gain, const simulation::SpeedLimits* limits, simulation::SignalSystem* signals,
+                          const simulation::Dispatcher* dispatcher,
+                          const std::map<std::uint32_t, std::string>* signal_names) {
     for (auto& [_, crossing] : crossings_) crossing.seen = false;
     for (const auto& entry : entries) {
         if (entry.index >= visible.size()) break;
@@ -137,10 +156,18 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
         crossing.triggers.clear();
     }
 
+    if (signal_names) signal_designations_ = *signal_names;
+
     if (crossings_sim_) {
         crossings_sim_->set_mode(crossing_mode());
         crossings_sim_->set_speed_limits(limits);
-        crossings_sim_->update(trains, elapsed);
+        if (signal_names) {
+            crossings_sim_->set_signal_namer([signal_names](const std::uint32_t item) {
+                const auto found = signal_names->find(item);
+                return found == signal_names->end() ? std::string{} : found->second;
+            });
+        }
+        crossings_sim_->update(trains, elapsed, signals, dispatcher);
     }
     for (auto& [_, crossing] : crossings_) {
         const auto& object = crossing.object;
@@ -161,17 +188,22 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
         const float target = closed ? 1.0f : 0.0f;
         const float step = elapsed / gate_time;
         crossing.gates = crossing.gates < target ? (std::min)(target, crossing.gates + step) : (std::max)(target, crossing.gates - step);
-        const float light_step = elapsed / 2.0f;
-        if (warned) {
-            if (crossing.lights_rising) {
-                crossing.lights = (std::min)(1.0f, crossing.lights + light_step);
-                if (crossing.lights >= 1.0f) crossing.lights_rising = false;
-            } else {
-                crossing.lights = (std::max)(0.0f, crossing.lights - light_step);
-                if (crossing.lights <= 0.0f) crossing.lights_rising = true;
+        if (crossings_sim_) crossings_sim_->set_barrier_position(object.uid, crossing.gates);
+        // Match 0.71: smoothly sweep the light animation over two seconds
+        // while warning, and return it to the dark frame when the crossing opens.
+        const bool lights_active = warned || closed || crossing.gates > 0.001f;
+        if (lights_active) {
+            const float step = elapsed / 2.0f;
+            crossing.lights += crossing.lights_rising ? step : -step;
+            if (crossing.lights >= 1.0f) {
+                crossing.lights = 1.0f;
+                crossing.lights_rising = false;
+            } else if (crossing.lights <= 0.0f) {
+                crossing.lights = 0.0f;
+                crossing.lights_rising = true;
             }
         } else {
-            crossing.lights = (std::max)(0.0f, crossing.lights - light_step);
+            crossing.lights = (std::max)(0.0f, crossing.lights - elapsed / 2.0f);
             crossing.lights_rising = true;
         }
 
@@ -200,6 +232,125 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
     }
 }
 
+void CrossingView::draw_panel(bool* open) {
+#ifdef OPENRTS_HAS_IMGUI
+    if (!ImGui::Begin(ui::tr("Crossing control###crossing_control"), open)) {
+        ImGui::End();
+        return;
+    }
+    if (!crossings_sim_) {
+        ImGui::TextDisabled("%s", ui::tr("Crossing system is not available"));
+        ImGui::End();
+        return;
+    }
+
+    ImGui::Text("%s: %zu    %s: %zu", ui::tr("Crossings"), crossings_sim_->size(),
+                ui::tr("Closed"), crossings_sim_->closed_count());
+    ImGui::TextDisabled("%s", ui::tr("Local crossing control"));
+    ImGui::Separator();
+
+    for (const auto& [key, crossing] : crossings_) {
+        (void)key;
+        const auto uid = crossing.object.uid;
+        const auto* info = crossings_sim_->info(uid);
+        if (!info) continue;
+        ImGui::PushID(static_cast<int>(uid));
+        ImGui::Text("%s #%u", ui::tr("Crossing"), uid);
+
+        if (info->closing_pending) {
+            ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "%s: %.1f %s",
+                               ui::tr("Warning before closing"), info->close_remaining, ui::tr("seconds"));
+        } else if (info->closed && crossing.gates < 0.999f) {
+            ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.20f, 1.0f), "%s", ui::tr("Barriers lowering"));
+        } else if (info->closed) {
+            ImGui::TextColored(ImVec4(1.0f, 0.25f, 0.20f, 1.0f), "%s", ui::tr("Closed"));
+        } else if (crossing.gates > 0.001f) {
+            ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "%s", ui::tr("Barriers raising"));
+        } else if (info->warned) {
+            ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "%s", ui::tr("Warning"));
+        } else {
+            ImGui::TextColored(ImVec4(0.35f, 0.85f, 0.45f, 1.0f), "%s", ui::tr("Crossing open"));
+        }
+        ImGui::SameLine();
+        ImGui::TextDisabled("(%s)", info->manual ? ui::tr("Manual mode") : ui::tr("Automatic mode"));
+        if (info->signal_blocked)
+            ImGui::TextColored(ImVec4(1.0f, 0.20f, 0.18f, 1.0f), "%s", ui::tr("PROTECTIVE SIGNALS: STOP - LOCKED"));
+
+        const bool warning = info->warned || info->closed || crossing.gates > 0.001f;
+        ImGui::Text("%s:", ui::tr("Crossing lights"));
+        ImGui::SameLine();
+        const ImVec2 lamp = ImGui::GetCursorScreenPos();
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        const bool first_red = warning && crossing.lights >= 0.5f;
+        const bool second_red = warning && crossing.lights < 0.5f;
+        draw->AddCircleFilled(ImVec2(lamp.x + 7.0f, lamp.y + 8.0f), 5.5f,
+                              first_red ? IM_COL32(255, 35, 35, 255) : IM_COL32(65, 20, 20, 255));
+        draw->AddCircleFilled(ImVec2(lamp.x + 23.0f, lamp.y + 8.0f), 5.5f,
+                              second_red ? IM_COL32(255, 35, 35, 255) : IM_COL32(65, 20, 20, 255));
+        ImGui::Dummy(ImVec2(34.0f, 16.0f));
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", warning ? ui::tr("Warning lamps active") : ui::tr("Lamps off"));
+
+        ImGui::TextDisabled("%s: %s", ui::tr("Train on crossing"), info->occupied ? ui::tr("Yes") : ui::tr("No"));
+        ImGui::TextDisabled("%s: %s", ui::tr("Train approaching"), info->train_approaching ? ui::tr("Yes") : ui::tr("No"));
+        ImGui::TextDisabled("%s: %s", ui::tr("Train in signal section"), info->train_in_signal_zone ? ui::tr("Yes") : ui::tr("No"));
+        ImGui::TextDisabled("%s: %s", ui::tr("Route reserved"), info->route_reserved ? ui::tr("Yes") : ui::tr("No"));
+        ImGui::TextDisabled("%s: %s", ui::tr("Approach even (Ч)"), info->approach_even ? ui::tr("Active") : ui::tr("Inactive"));
+        ImGui::TextDisabled("%s: %s", ui::tr("Approach odd (Н)"), info->approach_odd ? ui::tr("Active") : ui::tr("Inactive"));
+        ImGui::TextDisabled("%s: %.0f%%", ui::tr("Barrier position"), crossing.gates * 100.0f);
+
+        if (info->protecting_signal_items.empty()) {
+            ImGui::TextDisabled("%s", ui::tr("No protecting train signals linked"));
+        } else {
+            ImGui::Text("%s (%zu):", ui::tr("Nearby protecting signals"), info->protecting_signal_items.size());
+            for (const auto item : info->protecting_signal_items) {
+                const auto designation = signal_designations_.find(item);
+                if (designation == signal_designations_.end() || designation->second.empty())
+                    ImGui::BulletText("#%u — %s", item, ui::tr("designation unknown"));
+                else
+                    ImGui::BulletText("%s  (#%u)", designation->second.c_str(), item);
+            }
+        }
+
+        bool automatic = !info->manual;
+        if (ImGui::Checkbox(ui::tr("Automatic control"), &automatic))
+            crossings_sim_->set_manual_mode(uid, !automatic);
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", info->zg_enabled ? ui::tr("ZG: ON") : ui::tr("ZG: OFF"));
+        if (ImGui::Button(ui::tr("Enable ZG")))
+            crossings_sim_->set_zg_enabled(uid, true);
+        ImGui::SameLine();
+        if (ImGui::Button(ui::tr("Disable ZG")))
+            crossings_sim_->set_zg_enabled(uid, false);
+
+        const bool can_close = !info->occupied && !info->closing_pending;
+        const bool can_open = !info->protected_by_train && !info->closing_pending;
+        if (!can_close) ImGui::BeginDisabled();
+        if (ImGui::Button(ui::tr("Close crossing")))
+            crossings_sim_->manual_close(uid);
+        if (!can_close) ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (!can_open) ImGui::BeginDisabled();
+        if (ImGui::Button(ui::tr("Open crossing")))
+            crossings_sim_->manual_open(uid);
+        if (!can_open) ImGui::EndDisabled();
+
+        if (ImGui::Button(ui::tr("Emergency road release")))
+            crossings_sim_->emergency_open(uid);
+        if (info->emergency_open) {
+            ImGui::SameLine();
+            if (ImGui::Button(ui::tr("Reset emergency mode")))
+                crossings_sim_->reset_emergency_mode(uid);
+        }
+        ImGui::Separator();
+        ImGui::PopID();
+    }
+    ImGui::End();
+#else
+    (void)open;
+#endif
+}
+
 void CrossingView::stop_sound(audio::VoiceSink& sink) {
     for (auto& [_, crossing] : crossings_) {
         if (crossing.sound) crossing.sound->stop(sink);
@@ -215,30 +366,54 @@ std::optional<std::vector<renderer::NodeAdjustment>> CrossingView::adjustments(c
     const auto* model = library.find(instance.source_path);
     const auto* rig = model ? model->rig() : nullptr;
     if (!rig) return std::nullopt;
+
     std::vector<renderer::NodeAdjustment> nodes;
+    bool has_semantic_nodes = false;
     for (std::size_t m = 0; m < rig->nodes.size(); ++m) {
         const auto& name = rig->nodes[m].name;
-        // 0x420E7C: nodes named gate* are the gates, signal* the lights.
         const bool gate = starts_with_ignoring_case(name, "gate");
         const bool light = !gate && starts_with_ignoring_case(name, "signal");
         if (!gate && !light) continue;
+        has_semantic_nodes = true;
         const float last = last_frame(*rig, static_cast<std::int32_t>(m));
-        nodes.push_back({.matrix = static_cast<std::int32_t>(m), .frame = (gate ? found->second.gates : found->second.lights) * last});
+        if (last <= 0.0f) continue;
+        nodes.push_back({.matrix = static_cast<std::int32_t>(m),
+                         .frame = (gate ? found->second.gates : found->second.lights) * last});
     }
-    // openRTS, as MSTS and Open Rails: a crossing's shape with neither gate*
-    // nor signal* nodes swings every animated node as its gates. Pavlovsk's
-    // depot gates rm_vorota2.s (nodes Box, Box.1; frame 0 across the track,
-    // frame 1 open) stood shut while trains went through them. UNKNOWN
-    // whether RTS does: the "gate" it compares with is in rts1.exe
-    // (0x1E13FE, UTF-16), a fallback not seen.
-    if (nodes.empty() && !rig->animations.empty()) {
+
+    // The 0.71 fallback: only when there are no gate*/signal* semantic nodes,
+    // treat the animated nodes as the barrier assembly (never as warning lamps).
+    if (!has_semantic_nodes && !rig->animations.empty()) {
         for (const auto& node : rig->animations.front().nodes) {
             if (node.matrix_index < 0 || (node.positions.empty() && node.rotations.empty())) continue;
             const float last = last_frame(*rig, node.matrix_index);
+            if (last <= 0.0f) continue;
             nodes.push_back({.matrix = node.matrix_index, .frame = found->second.gates * last});
         }
     }
     return nodes;
+}
+
+std::optional<bool> CrossingView::crossing_lighter_active(const renderer::StreamedInstance& instance) const {
+    if (instance.kind != formats::WorldObjectKind::static_object || !is_crossing_lighter(instance.source_path))
+        return std::nullopt;
+
+    constexpr double max_distance_squared = 150.0 * 150.0;
+    const double x = route_x(instance.position);
+    const double z = route_z(instance.position);
+    const Crossing* nearest = nullptr;
+    double nearest_distance_squared = max_distance_squared;
+    for (const auto& [_, crossing] : crossings_) {
+        const double dx = x - route_x(crossing.object.position);
+        const double dz = z - route_z(crossing.object.position);
+        const double distance_squared = dx * dx + dz * dz;
+        if (distance_squared < nearest_distance_squared) {
+            nearest_distance_squared = distance_squared;
+            nearest = &crossing;
+        }
+    }
+    if (!nearest) return false;
+    return nearest->warned || nearest->closed || nearest->gates > 0.001f;
 }
 
 std::uint8_t CrossingView::road_state(const std::uint32_t road_item) const {

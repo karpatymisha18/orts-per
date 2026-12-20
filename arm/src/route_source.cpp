@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <exception>
 
 namespace openrts::arm {
 
@@ -37,29 +38,52 @@ std::string utf8(const fs::path& path) {
 std::vector<std::string> list_routes(const fs::path& root) {
     std::vector<std::string> names;
     std::error_code ec;
-    for (const auto& entry : fs::directory_iterator(root / "ROUTES", ec)) {
-        if (!entry.is_directory(ec)) continue;
+    const auto routes = root / "ROUTES";
+    fs::directory_iterator it(routes, ec), end;
+    if (ec) return names;
+
+    for (; it != end; it.increment(ec)) {
+        if (ec) {
+            ec.clear();
+            continue;
+        }
+        std::error_code entry_ec;
+        if (!it->is_directory(entry_ec) || entry_ec) continue;
+
         bool track = false;
-        for (const auto& file : fs::directory_iterator(entry.path(), ec)) {
-            std::string ext = utf8(file.path().extension());
-            std::transform(ext.begin(), ext.end(), ext.begin(), [](const unsigned char c) { return static_cast<char>(c < 128 ? std::tolower(c) : c); });
+        fs::directory_iterator file(it->path(), entry_ec), file_end;
+        if (entry_ec) continue;
+        for (; file != file_end; file.increment(entry_ec)) {
+            if (entry_ec) {
+                entry_ec.clear();
+                continue;
+            }
+            std::string ext = utf8(file->path().extension());
+            std::transform(ext.begin(), ext.end(), ext.begin(), [](const unsigned char c) {
+                return static_cast<char>(c < 128 ? std::tolower(c) : c);
+            });
             if (ext == ".tdb") {
                 track = true;
                 break;
             }
         }
-        if (track) names.push_back(utf8(entry.path().filename()));
+        if (track) names.push_back(utf8(it->path().filename()));
     }
     std::sort(names.begin(), names.end());
     return names;
 }
-
 sim::LineResult open_route(const fs::path& root, const std::string& route, std::string& note) {
     sim::LineResult out;
+    try {
     const auto began = std::chrono::steady_clock::now();
     std::error_code ec;
-    if (root.empty() || !fs::is_directory(root / "ROUTES", ec)) {
-        out.error = trf("«%s» is not a game's folder: it has no ROUTES", utf8(root).c_str());
+    if (root.empty() || !fs::is_directory(root / "ROUTES", ec) || ec) {
+        out.error = trf("«%s» is not a game's folder: it has no accessible ROUTES directory", utf8(root).c_str());
+        return out;
+    }
+    if (route.empty() || route == "." || route == ".." ||
+        route.find('/') != std::string::npos || route.find('\\') != std::string::npos) {
+        out.error = tr("the route name must be a single folder inside ROUTES");
         return out;
     }
     core::Vfs vfs;
@@ -145,6 +169,14 @@ sim::LineResult open_route(const fs::path& root, const std::string& route, std::
                static_cast<int>(in.stations.size()), static_cast<int>(in.switches.size()), static_cast<int>(in.signals.size()),
                static_cast<int>(in.routes.size()), seconds);
     out.line = std::move(line);
+    return out;
+    } catch (const std::exception& e) {
+        out.line.reset();
+        out.error = trf("route «%s»: loading failed: %s", route.c_str(), e.what());
+    } catch (...) {
+        out.line.reset();
+        out.error = trf("route «%s»: loading failed with an unknown error", route.c_str());
+    }
     return out;
 }
 
