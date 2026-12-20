@@ -74,6 +74,8 @@ private:
         float gates = 0.0f;  // 0 open .. 1 closed
         float lights = 0.0f; // 0 .. 1, swinging while warned
         bool lights_rising = true;
+        float lamp_flash_elapsed = 0.0f;
+        bool lamp_flash_on = false;
         std::unique_ptr<audio::SoundInstance> sound;
         std::vector<std::uint32_t> triggers; // for the next sound update
         bool seen = false;
