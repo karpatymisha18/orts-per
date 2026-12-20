@@ -38,10 +38,10 @@ struct CrossingSettings {
     // the attendant's warning signalling. openRTS uses the guarded value.
     double min_notice = 40.0;
     // The barriers start lowering this long after the lights and the bell:
-    // openRTS's 14 s, not RTS's. TsSh-530-11 (9.4) requires measuring the
+    // project setting: 10 s. TsSh-530-11 (9.4) requires measuring the
     // interval from the lights to the barrier; it sets no value, so the
     // crossing's project does.
-    double warning_delay = 14.0;
+    double warning_delay = 10.0;
     // t_notice = 0.72 * crossing length + this: 35 s for a crossing the
     // barriers do not fully cover, 45 s for one they do.
     double notice_base = 45.0;
