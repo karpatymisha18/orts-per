@@ -166,8 +166,6 @@ private:
         bool signal_demand_now = false;
         bool signal_interlock_pending = false;
         bool manual_signal_block = false;
-        bool zg_closing_latched = false;
-        bool zg_train_seen_on_crossing = false;
         double close_elapsed = 0.0;
         double closing_flash_remaining = 0.0;
         std::vector<std::uint32_t> repeater_objects;
