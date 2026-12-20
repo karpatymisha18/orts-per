@@ -429,9 +429,7 @@ void CrossingSystem::refresh_signal_links(SignalSystem* signals) {
             if (place == item_place_.end()) continue;
             const auto point = network_.point(place->second.node, place->second.offset);
             if (!point) continue;
-            const auto xz = world_xz(*point);
-            if (!xz) continue;
-            sum += *xz;
+            sum += world_xz(*point);
             ++count;
         }
         if (count != 0) crossing_centres.emplace(uid, sum / static_cast<double>(count));
@@ -472,11 +470,10 @@ void CrossingSystem::refresh_signal_links(SignalSystem* signals) {
         const auto signal_point = network_.point(head.node, head.offset);
         if (!signal_point) continue;
         const auto signal_xz = world_xz(*signal_point);
-        if (!signal_xz) continue;
         for (auto& [uid, crossing] : crossings_) {
             const auto centre = crossing_centres.find(uid);
             if (centre == crossing_centres.end()) continue;
-            if (glm::distance(*signal_xz, centre->second) <= crossing.info.approach_length)
+            if (glm::distance(signal_xz, centre->second) <= crossing.info.approach_length)
                 add_link(crossing, head.track_item);
         }
     }
