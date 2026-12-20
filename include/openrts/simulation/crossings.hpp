@@ -15,18 +15,25 @@
 // The viewer renders the gates and lights from CrossingInfo; RoadTraffic
 // stops cars at the crossing's stop line from it. See docs/world-objects.md.
 
+#include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <optional>
+#include <string>
 #include <span>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include <openrts/formats/route_world.hpp>
 #include <openrts/simulation/track_network.hpp>
+#include <openrts/simulation/signals.hpp>
 
 namespace openrts::simulation {
 
 class SpeedLimits;
 class Train;
+class Dispatcher;
 
 // The crossing logic: openRTS's own approach sections, or RTS's own
 // distance / speed from the route's LevelCrParameters and LevelCrTiming.
@@ -53,6 +60,7 @@ struct CrossingSettings {
     double max_approach = 3000.0;
     // Without a route speed: 30 m/s (108 km/h).
     double fallback_speed = 30.0;
+    double close_delay = 10.0;
 };
 
 enum class CrossingState : std::uint8_t { open = 0, warned = 1, closed = 2 };
@@ -66,6 +74,22 @@ struct CrossingInfo {
     double approach_length{}; // m, from the crossing back along the track
     double half_width{};      // m, the crossing's half width over the road
     double barrier_time{};    // s, the gates' swing, from the route in RTS mode
+    bool train_approaching = false;
+    bool approach_even = false;
+    bool approach_odd = false;
+    bool train_in_signal_zone = false;
+    bool route_reserved = false;
+    bool protected_by_train = false;
+    bool closing_pending = false;
+    bool manual = false;
+    bool emergency_open = false;
+    double close_remaining{};
+    double barrier_position{};
+    bool barriers_fully_closed = false;
+    bool signal_blocked = false;
+    bool signal_controls_available = false;
+    bool zg_enabled = false;
+    std::vector<std::uint32_t> protecting_signal_items;
 };
 
 class CrossingSystem {
@@ -86,7 +110,22 @@ public:
     // crossings' transient state is dropped, so the next update starts open.
     void set_mode(CrossingMode mode);
 
-    // One step after the trains moved: marks the approach and removal
+    void set_signal_namer(std::function<std::string(std::uint32_t)> namer);
+    void refresh_signal_links(SignalSystem* signals);
+    void update(std::span<const Train* const> trains, double elapsed, SignalSystem* signals, const Dispatcher* dispatcher);
+    bool set_manual_mode(std::uint32_t uid, bool manual);
+    bool manual_close(std::uint32_t uid);
+    bool manual_open(std::uint32_t uid);
+    bool emergency_open(std::uint32_t uid);
+    bool reset_emergency_mode(std::uint32_t uid);
+    bool block_protecting_signals(std::uint32_t uid);
+    bool set_zg_enabled(std::uint32_t uid, bool enabled);
+    bool set_protecting_signal_mode(std::uint32_t uid, UnitMode mode);
+    void set_barrier_position(std::uint32_t uid, double position);
+    void apply_server_state(std::uint32_t uid, std::uint8_t state, std::uint8_t flags, double barrier_position,
+                            double close_remaining, std::uint8_t approach_directions = 0);
+    [[nodiscard]] std::vector<std::uint32_t> ids() const;
+    // One step after the trains moved
     // sections, latches the crossing closed, and releases it after the
     // release delay once no train holds it.
     void update(std::span<const Train* const> trains, double elapsed);
@@ -116,6 +155,20 @@ private:
         double close_distance = 50.0;
         double warn_time = 60.0;
         double gate_time = 5.0;
+        double barrier_travel_time = 5.0;
+        bool manual_closed = false;
+        bool emergency_open = false;
+        bool moving_approach_now = false;
+        bool approach_even_now = false;
+        bool approach_odd_now = false;
+        bool signal_zone_now = false;
+        bool route_reserved_now = false;
+        bool signal_demand_now = false;
+        bool signal_interlock_pending = false;
+        bool manual_signal_block = false;
+        double close_elapsed = 0.0;
+        double closing_flash_remaining = 0.0;
+        std::vector<std::uint32_t> repeater_objects;
         bool held = false;
         bool approach_now = false;
         bool occupied_now = false;
@@ -137,6 +190,10 @@ private:
     std::unordered_map<std::uint32_t, std::uint32_t> by_road_item_;
     std::unordered_map<std::uint32_t, std::vector<std::uint32_t>> by_rail_item_;
     std::unordered_map<std::uint64_t, float> last_direction_; // train id -> +1 / -1
+    std::function<std::string(std::uint32_t)> signal_namer_;
+    std::unordered_set<std::uint32_t> interlocked_signal_heads_;
+    std::unordered_map<std::uint32_t, std::optional<SignalOverride>> saved_signal_overrides_;
+    SignalSystem* flash_system_ = nullptr;
     double max_approach_ = 0.0;
 };
 
