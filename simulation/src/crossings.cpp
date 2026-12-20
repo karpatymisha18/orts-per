@@ -564,6 +564,31 @@ void CrossingSystem::update_rts_zg_interlocking(SignalSystem* signals) {
     std::unordered_set<std::uint32_t> desired_interlocks;
     std::unordered_set<std::uint32_t> blocked_crossings;
 
+    // In RTS mode the train's signal may stop it before the normal RTS
+    // close-distance threshold. Once ZG sees the warning, latch the crossing
+    // closed so the barriers can finish lowering; release the latch only after
+    // a train that occupied the crossing has cleared it.
+    for (auto& [_, crossing] : crossings_) {
+        if (!crossing.info.zg_enabled) {
+            crossing.zg_closing_latched = false;
+            crossing.zg_train_seen_on_crossing = false;
+            continue;
+        }
+        const bool rts_demand = crossing.info.warned || crossing.info.closed || crossing.occupied_now;
+        if (rts_demand) crossing.zg_closing_latched = true;
+        if (crossing.occupied_now) {
+            crossing.zg_train_seen_on_crossing = true;
+        } else if (crossing.zg_train_seen_on_crossing && !rts_demand) {
+            crossing.zg_closing_latched = false;
+            crossing.zg_train_seen_on_crossing = false;
+        }
+        if (crossing.zg_closing_latched) {
+            crossing.info.warned = true;
+            crossing.info.closed = true;
+            crossing.info.state = CrossingState::closed;
+        }
+    }
+
     if (signals) {
         for (const auto& head : signals->heads()) {
             if (!head.placed || !is_crossing_protecting_head(head)) continue;
