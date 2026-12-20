@@ -1779,6 +1779,7 @@ public:
             if (pick.kind == Pick::skip) continue;
             const auto& instance = visible[k];
             auto* model = pick.model;
+            const auto crossing_lighter = crossings_ ? crossings_->crossing_lighter_active(instance) : std::nullopt;
             // Its tag (the instance's place + 1): its lamps carry it (collect_lights).
             const auto owner = static_cast<std::uint32_t>(k + 1);
             if (pick.kind == Pick::shadow) {
@@ -1799,10 +1800,18 @@ public:
                 renderer.set_moving(true);
                 renderer.submit(*model, instance.transform, *gates);
                 renderer.set_moving(false);
+            } else if (crossing_lighter && *crossing_lighter && model->animation().frame_count > 0) {
+                const auto animation = model->animation();
+                const double rate = static_cast<double>((std::max)(animation.frame_rate, 1u));
+                const auto at = static_cast<float>(std::fmod(last_clock_.time_of_day_exact * rate,
+                                                              static_cast<double>(animation.frame_count)));
+                renderer.set_moving(true);
+                renderer.submit(*model, instance.transform, at);
+                renderer.set_moving(false);
+            } else if (crossing_lighter) {
+                renderer.submit(*model, instance.transform, 0.0f);
             } else if (instance.kind == formats::WorldObjectKind::level_crossing) {
-                // A crossing without an editable rig must not fall through to
-                // the route's unconditional Animate loop: that loop flashes
-                // its warning lamps even when the crossing is open.
+                // Crossing models are driven only by their semantic gate/light nodes.
                 renderer.submit(*model, instance.transform);
             } else if (const auto crane = cargo_ ? cargo_->adjustments(instance, *library_) : std::nullopt) {
                 renderer.set_moving(true);
