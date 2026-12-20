@@ -1442,7 +1442,8 @@ public:
         if (crossings_) {
             const auto trains = train_ ? train_->trains() : std::vector<const simulation::Train*>{};
             crossings_->update(clock.elapsed, streamer_->visible_instances(), scene_lists_.crossings(), trains, camera.eye(), audio_, outside_gain,
-                               train_ ? &train_->speed_limits() : nullptr);
+                               train_ ? &train_->speed_limits() : nullptr, signals_ ? signals_->system() : nullptr,
+                               train_ ? &train_->dispatcher() : nullptr, signals_ ? &signals_->item_names() : nullptr);
         }
         // OPENRTS_TEST_RETARDERS=<%> (automated runs): every retarder's
         // point set so at the start, each point's place on the track logged.
