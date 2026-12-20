@@ -603,15 +603,13 @@ void CrossingSystem::update_rts_zg_interlocking(SignalSystem* signals) {
             signals->set_override(head, stop);
         }
     } else {
-        for (const auto head : interlocked_signal_heads_) {
-            const auto saved = saved_signal_overrides_.find(head);
-            if (saved != saved_signal_overrides_.end() && saved->second)
-                flash_system_->set_override(head, *saved->second);
-            else if (flash_system_)
-                flash_system_->clear_override(head);
-            saved_signal_overrides_.erase(head);
-        }
-        desired_interlocks.clear();
+        // A signal-system replacement is restored by update() before this
+        // helper is called. With no active system, there can be no live STOP
+        // overrides to maintain.
+        interlocked_signal_heads_.clear();
+        saved_signal_overrides_.clear();
+        for (auto& [_, crossing] : crossings_) crossing.info.signal_blocked = false;
+        return;
     }
 
     interlocked_signal_heads_ = std::move(desired_interlocks);
