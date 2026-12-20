@@ -451,7 +451,13 @@ struct Workplace::Impl {
         route_asked = route_name;
         route_job = std::async(std::launch::async, [open = options.routes.open, root = path_of(route_root), name = std::string(route_name)] {
             RouteJob job;
-            job.line = open(root, name, job.note);
+            try {
+                job.line = open(root, name, job.note);
+            } catch (const std::exception& e) {
+                job.line.error = trf("route «%s»: loading failed: %s", name.c_str(), e.what());
+            } catch (...) {
+                job.line.error = trf("route «%s»: loading failed with an unknown error", name.c_str());
+            }
             return job;
         });
     }
@@ -459,14 +465,36 @@ struct Workplace::Impl {
     // «Маршрут RTS как учебная линия»: the game's folder, its routes, the one to open.
     void route_window() {
         if (route_job.valid() && route_job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-            auto done = route_job.get();
+            RouteJob done;
+            try {
+                done = route_job.get();
+            } catch (const std::exception& e) {
+                route_error = trf("route «%s»: background loading failed: %s", route_asked.c_str(), e.what());
+                route_open = true;
+                return;
+            } catch (...) {
+                route_error = trf("route «%s»: background loading failed with an unknown error", route_asked.c_str());
+                route_open = true;
+                return;
+            }
             if (!done.line.ok()) {
                 route_error = done.line.error;
                 route_open = true;
             } else if (simulator && !on_line) { // (a server's line taken meanwhile: the route is dropped)
                 // The seat: the station named before, when the route has it; else its first.
+                if (!done.line.line || !done.line.line->infra) {
+                    route_error = trf("route «%s»: the loader returned no infrastructure", route_asked.c_str());
+                    route_open = true;
+                    return;
+                }
                 const auto& in = *done.line.line->infra;
-                if (in.station(route_seat) == sg::StationId::none) std::snprintf(route_seat, sizeof route_seat, "%s", in.stations.empty() ? "" : in.stations.front().name.c_str());
+                if (in.stations.empty()) {
+                    route_error = trf("route «%s»: no stations were derived; the route cannot be started as a dispatcher", route_asked.c_str());
+                    route_open = true;
+                    return;
+                }
+                if (in.station(route_seat) == sg::StationId::none)
+                    std::snprintf(route_seat, sizeof route_seat, "%s", in.stations.front().name.c_str());
                 route_built = std::move(done);
                 route_built_name = route_asked;
                 if (route_auto) {
