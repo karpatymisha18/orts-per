@@ -79,6 +79,7 @@ void CrossingSystem::add(const formats::WorldObjectPlacement& object) {
     crossing.gate_time = object.crossing_timing[2];
     crossing.barrier_travel_time = std::clamp(static_cast<double>(object.crossing_timing[2]), 0.5, 30.0);
     recompute(crossing);
+    crossing.barrier_travel_time = (std::max)(crossing.info.barrier_time, 0.5);
 
     for (const auto road : crossing.road_items) by_road_item_[road] = crossing.info.uid;
     for (const auto rail : crossing.rail_items) by_rail_item_[rail].push_back(crossing.info.uid);
