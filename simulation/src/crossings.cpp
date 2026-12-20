@@ -658,7 +658,7 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
     }
     refresh_signal_links(signals);
     if (settings_.mode == CrossingMode::rts) {
-        update_rts(trains);
+        update_rts(trains, elapsed);
         update_rts_zg_interlocking(signals);
         update_repeater_flashing(signals);
         return;
