@@ -506,6 +506,7 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
     }
     if (signals != flash_system_) {
         if (flash_system_) {
+            for (const auto object : flashing_signal_objects_) flash_system_->set_crossing_repeater_flash(object, false);
             for (const auto head : interlocked_signal_heads_) {
                 const auto saved = saved_signal_overrides_.find(head);
                 if (saved != saved_signal_overrides_.end() && saved->second)
@@ -513,7 +514,16 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
                 else
                     flash_system_->clear_override(head);
             }
+            for (const auto head : flashing_repeater_heads_) {
+                const auto saved = saved_signal_overrides_.find(head);
+                if (saved != saved_signal_overrides_.end() && saved->second)
+                    flash_system_->set_override(head, *saved->second);
+                else
+                    flash_system_->clear_override(head);
+            }
         }
+        flashing_signal_objects_.clear();
+        flashing_repeater_heads_.clear();
         interlocked_signal_heads_.clear();
         saved_signal_overrides_.clear();
         flash_system_ = signals;
@@ -1020,6 +1030,54 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
         for (auto& [uid, crossing] : crossings_)
             crossing.info.signal_blocked = signal_interlocked_crossings.contains(uid);
 
+        // Flash only linked repeater heads during the warning and physical barrier travel.
+        // Once the barriers are fully down, the repeater stops flashing.
+        std::unordered_set<std::uint32_t> desired_objects;
+        for (const auto& [_, crossing] : crossings_) {
+            if (!crossing.info.closing_pending &&
+                !(crossing.held && !crossing.info.barriers_fully_closed)) continue;
+            for (const auto object : crossing.repeater_objects) desired_objects.insert(object);
+        }
+        for (const auto object : flashing_signal_objects_) {
+            if (!desired_objects.contains(object)) signals->set_crossing_repeater_flash(object, false);
+        }
+        for (const auto object : desired_objects) {
+            if (!flashing_signal_objects_.contains(object)) signals->set_crossing_repeater_flash(object, true);
+        }
+        flashing_signal_objects_ = std::move(desired_objects);
+
+        // A repeater shows CLEAR_1 while flashing. Preserve and restore its previous
+        // dispatcher/script override so the crossing does not leave a signal changed.
+        std::unordered_set<std::uint32_t> desired_repeater_heads;
+        for (std::uint32_t h = 0; h < signals->heads().size(); ++h) {
+            const auto& head = signals->heads()[h];
+            if (head.type && head.type->function == formats::SignalFunction::repeater &&
+                flashing_signal_objects_.contains(head.object)) desired_repeater_heads.insert(h);
+        }
+        for (const auto head : flashing_repeater_heads_) {
+            if (desired_repeater_heads.contains(head)) continue;
+            const auto saved = saved_signal_overrides_.find(head);
+            if (saved != saved_signal_overrides_.end() && saved->second)
+                signals->set_override(head, *saved->second);
+            else
+                signals->clear_override(head);
+            saved_signal_overrides_.erase(head);
+        }
+        for (const auto head : desired_repeater_heads) {
+            const auto* current = signals->override_of(head);
+            if (!flashing_repeater_heads_.contains(head))
+                saved_signal_overrides_[head] = current ? std::optional<SignalOverride>(*current) : std::nullopt;
+            else if (current && current->aspect != formats::SignalAspect::clear_1)
+                saved_signal_overrides_[head] = *current;
+            else if (!current)
+                saved_signal_overrides_[head] = std::nullopt;
+            if (!current || current->aspect != formats::SignalAspect::clear_1) {
+                SignalOverride permissive;
+                permissive.aspect = formats::SignalAspect::clear_1;
+                signals->set_override(head, permissive);
+            }
+        }
+        flashing_repeater_heads_ = std::move(desired_repeater_heads);
     }
 }
 
