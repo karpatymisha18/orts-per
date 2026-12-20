@@ -192,6 +192,8 @@ private:
     std::unordered_map<std::uint32_t, std::vector<std::uint32_t>> by_rail_item_;
     std::unordered_map<std::uint64_t, float> last_direction_; // train id -> +1 / -1
     std::function<std::string(std::uint32_t)> signal_namer_;
+    std::unordered_set<std::uint32_t> flashing_signal_objects_;
+    std::unordered_set<std::uint32_t> flashing_repeater_heads_;
     std::unordered_set<std::uint32_t> interlocked_signal_heads_;
     std::unordered_map<std::uint32_t, std::optional<SignalOverride>> saved_signal_overrides_;
     SignalSystem* flash_system_ = nullptr;
