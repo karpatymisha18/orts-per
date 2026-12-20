@@ -56,6 +56,8 @@ public:
     // The gates' and lights' frames of a crossing's shape (nullopt: not a crossing).
     [[nodiscard]] std::optional<std::vector<renderer::NodeAdjustment>> adjustments(const renderer::StreamedInstance& instance,
                                                                                     renderer::ModelLibrary& library);
+    // R-rrcros_lighters is a separate Static object associated with its nearest crossing.
+    [[nodiscard]] std::optional<bool> crossing_lighter_active(const renderer::StreamedInstance& instance) const;
     // A road database item's state for the cars: 0 open, 1 warned, 2 closed.
     [[nodiscard]] std::uint8_t road_state(std::uint32_t road_item) const;
     // The crossing's half width over the road (m), for the cars' stop line.
@@ -74,8 +76,6 @@ private:
         float gates = 0.0f;  // 0 open .. 1 closed
         float lights = 0.0f; // 0 .. 1, swinging while warned
         bool lights_rising = true;
-        float lamp_flash_elapsed = 0.0f;
-        bool lamp_flash_on = false;
         std::unique_ptr<audio::SoundInstance> sound;
         std::vector<std::uint32_t> triggers; // for the next sound update
         bool seen = false;
