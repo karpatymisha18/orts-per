@@ -600,7 +600,6 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
                 // A route that has not reserved any track ahead is not a
                 // crossing command. In particular, placing a train at a
                 // station exit must not close a crossing at the current head.
-                if (authority <= progress->head + 0.5) continue;
                 for (auto& [_, crossing] : crossings_) {
                     for (const auto rail : crossing.rail_items) {
                         const auto place = item_place_.find(rail);
@@ -716,7 +715,7 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
                                                         target.route_reserved_now || target.occupied_now;
                     const bool signal_requests_crossing = train_or_route_demand &&
                         ((is_dedicated_crossing_head(head) && open_mode) ||
-                         (!is_dedicated_crossing_head(head) && permissive));
+                         (!is_dedicated_crossing_head(head) && permissive && target.info.zg_enabled));
                     if (!signal_requests_crossing) continue;
                     // The signal facing the train is beyond the crossing. Its
                     // permissive aspect is the command to close that crossing,
