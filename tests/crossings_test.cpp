@@ -147,6 +147,40 @@ void test_rts(const formats::WagonDefinition& engine, simulation::TrackNetwork& 
     check(system.closed(7), "backing towards it: closed from the rear's distance");
 }
 
+
+void test_custom_controls(const formats::WagonDefinition& engine, simulation::TrackNetwork& network) {
+    simulation::CrossingSystem system(network);
+    system.add(crossing_object());
+    const simulation::Train* no_trains[] = {};
+
+    check(system.set_zg_enabled(42, true), "ZG can be enabled for a crossing");
+    system.update(no_trains, 0.0, nullptr, nullptr);
+    check(!system.closed(7), "enabling ZG alone does not close an empty crossing");
+
+    check(system.manual_close(42), "manual close is accepted on an empty crossing");
+    system.update(no_trains, 9.0, nullptr, nullptr);
+    check(system.warned(7) && !system.closed(7), "manual close keeps the 10-second warning interval");
+    system.update(no_trains, 1.0, nullptr, nullptr);
+    check(system.closed(7), "manual close lowers the crossing after 10 seconds");
+    check(system.manual_open(42), "manual open is accepted when no train is approaching");
+    check(!system.warned(7) && !system.closed(7), "manual open releases the crossing");
+
+    simulation::Train train({{.definition = &engine}});
+    const simulation::Train* trains[] = {&train};
+    std::string error;
+    check(train.place(network, 1, 1000.0, true, &error), "emergency test train placed on crossing: " + error);
+    system.update(trains, 0.0, nullptr, nullptr);
+    check(system.emergency_open(42), "emergency open can be requested while the crossing is occupied");
+    system.update(trains, 1.0, nullptr, nullptr);
+    check(system.closed(7), "emergency mode never raises barriers under an occupying train");
+
+    check(train.place(network, 1, 1500.0, true, &error), "emergency test train moved clear: " + error);
+    train.add_velocity(10.0f);
+    system.update(trains, 1.0, nullptr, nullptr);
+    check(!system.closed(7) && !system.warned(7), "emergency mode releases the road after the train clears");
+    check(system.reset_emergency_mode(42), "emergency mode can be reset");
+}
+
 } // namespace
 
 int main() {
@@ -159,6 +193,7 @@ int main() {
 
     test_approach(engine, *network);
     test_rts(engine, *network);
+    test_custom_controls(engine, *network);
 
     if (failures == 0) std::cout << "crossings: all checks passed\n";
     return failures == 0 ? 0 : 1;
