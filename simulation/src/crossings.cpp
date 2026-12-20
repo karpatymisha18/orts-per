@@ -90,6 +90,7 @@ void CrossingSystem::add(const formats::WorldObjectPlacement& object) {
 void CrossingSystem::remove(const std::uint32_t uid) {
     const auto found = crossings_.find(uid);
     if (found == crossings_.end()) return;
+    restore_manual_signal_block(found->second);
     for (const auto road : found->second.road_items) {
         const auto entry = by_road_item_.find(road);
         if (entry != by_road_item_.end() && entry->second == uid) by_road_item_.erase(entry);
