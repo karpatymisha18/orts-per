@@ -12,7 +12,7 @@ namespace {
 
 constexpr TextPair texts[] = {
     // Level-crossing control panel (viewer/src/crossing_view.cpp, viewer_scene.cpp).
-    {"Crossing control###crossing_control", "Управление переездом###crossing_control"},
+    {"Crossing control", "Управление переездом"},
     {"Crossing system is not available", "Система переездов недоступна"},
     {"Crossings", "Переезды"},
     {"Closed", "Закрыт"},
