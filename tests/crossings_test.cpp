@@ -151,7 +151,7 @@ void test_rts(const formats::WagonDefinition& engine, simulation::TrackNetwork& 
 void test_custom_controls(const formats::WagonDefinition& engine, simulation::TrackNetwork& network) {
     simulation::CrossingSystem system(network);
     system.add(crossing_object());
-    const simulation::Train* no_trains[] = {};
+    const simulation::Train* no_trains[] = {nullptr};
 
     check(system.set_zg_enabled(42, true), "ZG can be enabled for a crossing");
     system.update(no_trains, 0.0, nullptr, nullptr);
