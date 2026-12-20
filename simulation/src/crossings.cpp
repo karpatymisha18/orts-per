@@ -966,6 +966,17 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
                     }
                 }
             }
+            // Include spatially linked signals on parallel station tracks as well.
+            for (const auto& [uid, crossing] : crossings_) {
+                if (std::find(crossing.info.protecting_signal_items.begin(), crossing.info.protecting_signal_items.end(),
+                              head.track_item) == crossing.info.protecting_signal_items.end()) continue;
+                if (crossing.emergency_open || crossing.manual_signal_block ||
+                    ((crossing.route_reserved_now || crossing.signal_demand_now || crossing.signal_interlock_pending) &&
+                     !crossing.info.barriers_fully_closed)) {
+                    protects_route_crossing = true;
+                    protected_crossings.push_back(uid);
+                }
+            }
             if (!protects_route_crossing) continue;
             const auto unit = signals->unit_of_item(head.track_item);
             if (!unit) continue;
@@ -1086,8 +1097,19 @@ bool CrossingSystem::manual_open(const std::uint32_t uid) {
 bool CrossingSystem::set_zg_enabled(const std::uint32_t uid, const bool enabled) {
     const auto found = crossings_.find(uid);
     if (found == crossings_.end()) return false;
-    found->second.info.zg_enabled = enabled;
-    found->second.info.signal_blocked = enabled && found->second.manual_signal_block;
+    auto& crossing = found->second;
+    if (!enabled && crossing.manual_signal_block && flash_system_ && flash_system_->dispatched()) {
+        refresh_signal_links(flash_system_);
+        std::unordered_set<std::uint32_t> units;
+        for (const auto item : crossing.info.protecting_signal_items) {
+            if (const auto unit = flash_system_->unit_of_item(item)) units.insert(*unit);
+        }
+        for (const auto unit : units) flash_system_->restore_defaults(unit);
+        crossing.manual_signal_block = false;
+        crossing.info.manual = false;
+    }
+    crossing.info.zg_enabled = enabled;
+    crossing.info.signal_blocked = enabled && crossing.manual_signal_block;
     return true;
 }
 
@@ -1101,27 +1123,10 @@ bool CrossingSystem::set_protecting_signal_mode(const std::uint32_t uid, const U
     auto& crossing = found->second;
     if (mode == UnitMode::manual && (crossing.info.occupied || crossing.occupied_now)) return false;
 
+    refresh_signal_links(flash_system_);
     std::unordered_set<std::uint32_t> units;
-    for (const auto& head : flash_system_->heads()) {
-        if (!head.placed) continue;
-        const auto path = look_ahead(
-            network_, head.node, head.offset, head.forward, max_approach_,
-            [](const formats::TrackItem& item) {
-                return item.kind == formats::TrackItemKind::level_crossing ||
-                       item.kind == formats::TrackItemKind::signal;
-            });
-        bool protects = false;
-        for (const auto& item : path.items) {
-            if (item.item == head.track_item) continue;
-            if (item.item < network_.database().items.size() &&
-                network_.database().items[item.item].kind == formats::TrackItemKind::signal) break;
-            if (std::find(crossing.rail_items.begin(), crossing.rail_items.end(), item.item) != crossing.rail_items.end()) {
-                protects = true;
-                break;
-            }
-        }
-        if (!protects) continue;
-        if (const auto unit = flash_system_->unit_of_item(head.track_item)) units.insert(*unit);
+    for (const auto item : crossing.info.protecting_signal_items) {
+        if (const auto unit = flash_system_->unit_of_item(item)) units.insert(*unit);
     }
     if (units.empty()) return false;
     for (const auto unit : units) {
