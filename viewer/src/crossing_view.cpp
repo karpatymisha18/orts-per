@@ -219,8 +219,15 @@ std::optional<std::vector<renderer::NodeAdjustment>> CrossingView::adjustments(c
     for (std::size_t m = 0; m < rig->nodes.size(); ++m) {
         const auto& name = rig->nodes[m].name;
         // 0x420E7C: nodes named gate* are the gates, signal* the lights.
-        const bool gate = starts_with_ignoring_case(name, "gate");
-        const bool light = !gate && starts_with_ignoring_case(name, "signal");
+        const bool gate = starts_with_ignoring_case(name, "gate") ||
+                          starts_with_ignoring_case(name, "barrier") ||
+                          starts_with_ignoring_case(name, "boom") ||
+                          starts_with_ignoring_case(name, "arm");
+        const bool light = !gate &&
+                           (starts_with_ignoring_case(name, "signal") ||
+                            starts_with_ignoring_case(name, "lamp") ||
+                            starts_with_ignoring_case(name, "light") ||
+                            starts_with_ignoring_case(name, "warn"));
         if (!gate && !light) continue;
         const float last = last_frame(*rig, static_cast<std::int32_t>(m));
         nodes.push_back({.matrix = static_cast<std::int32_t>(m), .frame = (gate ? found->second.gates : found->second.lights) * last});
