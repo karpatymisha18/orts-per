@@ -183,6 +183,7 @@ private:
     void update_approach(std::span<const Train* const> trains, double elapsed);
     void update_rts(std::span<const Train* const> trains);
     void update_repeater_flashing(SignalSystem* signals);
+    void update_rts_zg_interlocking(SignalSystem* signals);
 
     const TrackNetwork& network_;
     CrossingSettings settings_;
@@ -194,7 +195,6 @@ private:
     std::unordered_map<std::uint64_t, float> last_direction_; // train id -> +1 / -1
     std::function<std::string(std::uint32_t)> signal_namer_;
     std::unordered_set<std::uint32_t> flashing_signal_objects_;
-    std::unordered_set<std::uint32_t> flashing_repeater_heads_;
     std::unordered_set<std::uint32_t> interlocked_signal_heads_;
     std::unordered_map<std::uint32_t, std::optional<SignalOverride>> saved_signal_overrides_;
     SignalSystem* flash_system_ = nullptr;
