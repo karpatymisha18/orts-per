@@ -70,7 +70,8 @@ public:
         std::function<void(std::uint32_t item, std::optional<formats::SignalAspect> aspect)> set_signal;
         std::function<std::vector<net::CrossingStatePacket>()> crossings;
         std::function<void(std::uint32_t uid, net::CrossingCommandKind command)> crossing_command;
-        std::function<std::vector<std::pair<simulation::TrackPoint, net::CrossingStatePacket>>()> crossing_marks;
+        using CrossingMark = std::pair<simulation::TrackPoint, net::CrossingStatePacket>;
+        std::function<std::vector<CrossingMark>()> crossing_marks;
         // The console: a consist placed on the map goes to the server (it
         // stands there, nobody's, until given to a player); a train removed.
         // Empty: a player, who cannot.
