@@ -7,6 +7,7 @@
 #include <openrts/server/voice_recorder.hpp>
 
 #include <openrts/net/datagram.hpp>
+#include <openrts/net/crossings.hpp>
 #include <openrts/net/v2/clock.hpp>
 #include <openrts/net/v2/messages.hpp>
 #include <openrts/net/v2/signalling.hpp>
@@ -4513,7 +4514,6 @@ void GameServer::set_content(const core::Vfs* vfs, core::VirtualPath route, cons
     impl_->route = std::move(route);
     impl_->route_database = database;
     impl_->crossings = std::make_unique<simulation::CrossingSystem>(impl_->network);
-    impl_->crossing_sent.clear();
     impl_->crossing_step = 0.0;
     if (vfs) {
         const auto content = assets::RouteContent::open(*vfs, impl_->route);
