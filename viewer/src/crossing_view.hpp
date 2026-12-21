@@ -10,6 +10,7 @@
 #include <span>
 #include <cstdint>
 #include <future>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -54,7 +55,8 @@ public:
                 const std::map<std::uint32_t, std::string>* signal_names = nullptr,
                 const std::map<std::uint32_t, net::CrossingStatePacket>* server_states = nullptr);
     void stop_sound(audio::VoiceSink& sink);
-    void draw_panel(bool* open = nullptr);
+    void draw_panel(bool* open = nullptr,
+                    std::function<bool(std::uint32_t, net::CrossingCommandKind)> send_command = {});
     // The gates' and lights' frames of a crossing's shape (nullopt: not a crossing).
     [[nodiscard]] std::optional<std::vector<renderer::NodeAdjustment>> adjustments(const renderer::StreamedInstance& instance,
                                                                                     renderer::ModelLibrary& library);
