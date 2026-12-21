@@ -650,29 +650,22 @@ public:
                         // A player's map: the trains' numbers and names as
                         // the server keeps them, nothing sent.
                         track_control_->set_network_actions({
+                            .crossings = [net = net_.get()] {
+                                std::vector<net::CrossingStatePacket> out;
+                                for (const auto& [_, state] : net->crossing_states()) out.push_back(state);
+                                return out;
+                            },
+                            .crossing_command = [net = net_.get()](const std::uint32_t uid, const net::CrossingCommandKind command) {
+                                net->send_crossing_command(uid, command);
+                            },
                             .crossing_marks = [net = net_.get(), positions = crossing_positions] {
-                                 std::vector<std::pair<simulation::TrackPoint, net::CrossingStatePacket>> out;
-                                 for (const auto& [uid, state] : net->crossing_states()) {
-                                     if (const auto at = positions->find(uid); at != positions->end()) out.emplace_back(at->second, state);
-                                 }
-                                 return out;
-                             },
-                             .crossing_marks = [net = net_.get(), positions = crossing_positions] {
-                                 std::vector<std::pair<simulation::TrackPoint, net::CrossingStatePacket>> out;
-                                 for (const auto& [uid, state] : net->crossing_states()) {
-                                     if (const auto at = positions->find(uid); at != positions->end()) out.emplace_back(at->second, state);
-                                 }
-                                 return out;
-                             },
-                             .crossings = [net = net_.get()] {
-                                 std::vector<net::CrossingStatePacket> out;
-                                 for (const auto& [_, state] : net->crossing_states()) out.push_back(state);
-                                 return out;
-                             },
-                             .crossing_command = [net = net_.get()](const std::uint32_t uid, const net::CrossingCommandKind command) {
-                                 net->send_crossing_command(uid, command);
-                             },
-                             .train_names = [net = net_.get()](const std::uint64_t train) -> std::pair<std::string, std::string> {
+                                std::vector<std::pair<simulation::TrackPoint, net::CrossingStatePacket>> out;
+                                for (const auto& [uid, state] : net->crossing_states()) {
+                                    if (const auto at = positions->find(uid); at != positions->end()) out.emplace_back(at->second, state);
+                                }
+                                return out;
+                            },
+                            .train_names = [net = net_.get()](const std::uint64_t train) -> std::pair<std::string, std::string> {
                                 const auto id = net->server_train(train);
                                 if (!id) return {};
                                 const auto* names = net->train_names(id);
@@ -699,6 +692,13 @@ public:
                             },
                             .crossing_command = [net = net_.get()](const std::uint32_t uid, const net::CrossingCommandKind command) {
                                 net->send_crossing_command(uid, command);
+                            },
+                            .crossing_marks = [net = net_.get(), positions = crossing_positions] {
+                                std::vector<std::pair<simulation::TrackPoint, net::CrossingStatePacket>> out;
+                                for (const auto& [uid, state] : net->crossing_states()) {
+                                    if (const auto at = positions->find(uid); at != positions->end()) out.emplace_back(at->second, state);
+                                }
+                                return out;
                             },
                             .place_consist = [net = net_.get(), vfs = content_.vfs()](const std::string& consist,
                                                                                     const simulation::TrackLocation& front,
