@@ -625,11 +625,46 @@ public:
                     train_->set_network(true);
                     train_->set_console(content_.console());
                     track_->network().set_switches_stay(true);
+                    auto crossing_positions = std::make_shared<std::map<std::uint32_t, simulation::TrackPoint>>();
+                    if (const auto world = assets::RouteContent::open(content_.vfs(), route_)) {
+                        for (const auto& [_, file] : world->world_tiles()) {
+                            const auto tile = world->read_world_tile(file);
+                            if (!tile.ok()) continue;
+                            for (const auto& object : tile.objects) {
+                                if (object.kind != formats::WorldObjectKind::level_crossing || object.rail_items.empty()) continue;
+                                const auto item = object.rail_items.front();
+                                for (std::uint32_t node_id = 1; node_id < track_->network().node_count(); ++node_id) {
+                                    const auto* node = track_->network().node(node_id);
+                                    if (!node) continue;
+                                    const auto found = std::find_if(node->items.begin(), node->items.end(),
+                                                                    [item](const simulation::NetworkItem& entry) { return entry.item == item; });
+                                    if (found == node->items.end()) continue;
+                                    if (const auto point = track_->network().point(node_id, found->offset))
+                                        (*crossing_positions)[object.uid] = *point;
+                                    break;
+                                }
+                            }
+                        }
+                    }
                     if (track_control_ && track_control_->read_only()) {
                         // A player's map: the trains' numbers and names as
                         // the server keeps them, nothing sent.
                         track_control_->set_network_actions({
-                            .crossings = [net = net_.get()] {
+                            .crossing_marks = [net = net_.get(), positions = crossing_positions] {
+                                 std::vector<std::pair<simulation::TrackPoint, net::CrossingStatePacket>> out;
+                                 for (const auto& [uid, state] : net->crossing_states()) {
+                                     if (const auto at = positions->find(uid); at != positions->end()) out.emplace_back(at->second, state);
+                                 }
+                                 return out;
+                             },
+                             .crossing_marks = [net = net_.get(), positions = crossing_positions] {
+                                 std::vector<std::pair<simulation::TrackPoint, net::CrossingStatePacket>> out;
+                                 for (const auto& [uid, state] : net->crossing_states()) {
+                                     if (const auto at = positions->find(uid); at != positions->end()) out.emplace_back(at->second, state);
+                                 }
+                                 return out;
+                             },
+                             .crossings = [net = net_.get()] {
                                  std::vector<net::CrossingStatePacket> out;
                                  for (const auto& [_, state] : net->crossing_states()) out.push_back(state);
                                  return out;
