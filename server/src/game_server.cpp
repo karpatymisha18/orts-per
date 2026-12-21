@@ -6268,6 +6268,10 @@ std::optional<GameServer::TrafficSummary> GameServer::traffic_of(const std::uint
     return s;
 }
 
+simulation::CrossingSystem* GameServer::crossings() noexcept { return impl_->crossings.get(); }
+
+const simulation::CrossingSystem* GameServer::crossings() const noexcept { return impl_->crossings.get(); }
+
 std::vector<GameServer::WaitingSummary> GameServer::waiting_routes() const {
     std::vector<WaitingSummary> out;
     for (const auto& [train, w] : impl_->waiting_routes)
