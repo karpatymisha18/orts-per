@@ -130,7 +130,8 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
                           const std::span<const SceneLists::Entry> entries, const std::vector<const simulation::Train*>& trains, const glm::vec3& listener, audio::VoiceSink* sink,
                           const float gain, const simulation::SpeedLimits* limits, simulation::SignalSystem* signals,
                           const simulation::Dispatcher* dispatcher,
-                          const std::map<std::uint32_t, std::string>* signal_names) {
+                          const std::map<std::uint32_t, std::string>* signal_names,
+                          const std::map<std::uint32_t, net::CrossingStatePacket>* server_states) {
     for (auto& [_, crossing] : crossings_) crossing.seen = false;
     for (const auto& entry : entries) {
         if (entry.index >= visible.size()) break;
@@ -159,15 +160,21 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
     if (signal_names) signal_designations_ = *signal_names;
 
     if (crossings_sim_) {
-        crossings_sim_->set_mode(crossing_mode());
-        crossings_sim_->set_speed_limits(limits);
-        if (signal_names) {
-            crossings_sim_->set_signal_namer([signal_names](const std::uint32_t item) {
-                const auto found = signal_names->find(item);
-                return found == signal_names->end() ? std::string{} : found->second;
-            });
+        if (server_states) {
+            for (const auto& [uid, state] : *server_states)
+                crossings_sim_->apply_server_state(uid, state.state, state.flags, state.barrier_position,
+                                                   state.close_remaining, state.directions);
+        } else {
+            crossings_sim_->set_mode(crossing_mode());
+            crossings_sim_->set_speed_limits(limits);
+            if (signal_names) {
+                crossings_sim_->set_signal_namer([signal_names](const std::uint32_t item) {
+                    const auto found = signal_names->find(item);
+                    return found == signal_names->end() ? std::string{} : found->second;
+                });
+            }
+            crossings_sim_->update(trains, elapsed, signals, dispatcher);
         }
-        crossings_sim_->update(trains, elapsed, signals, dispatcher);
     }
     for (auto& [_, crossing] : crossings_) {
         const auto& object = crossing.object;
