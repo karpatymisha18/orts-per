@@ -26,14 +26,14 @@ struct CrossingCommand {
 };
 
 enum CrossingStateFlag : std::uint8_t {
-    crossing_warned = 1u << 0,
-    crossing_closed = 1u << 1,
-    crossing_occupied = 1u << 2,
-    crossing_manual = 1u << 3,
-    crossing_emergency = 1u << 4,
-    crossing_zg_enabled = 1u << 5,
-    crossing_signal_blocked = 1u << 6,
-    crossing_barriers_fully_closed = 1u << 7,
+    crossing_occupied = 1u << 0,
+    crossing_train_approaching = 1u << 1,
+    crossing_train_in_signal_zone = 1u << 2,
+    crossing_zg_enabled = 1u << 3,
+    crossing_signal_blocked = 1u << 4,
+    crossing_emergency = 1u << 5,
+    crossing_manual = 1u << 6,
+    crossing_route_reserved = 1u << 7,
 };
 
 struct CrossingStatePacket {
