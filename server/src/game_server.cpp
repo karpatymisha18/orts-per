@@ -4505,7 +4505,11 @@ void GameServer::set_content(const core::Vfs* vfs, core::VirtualPath route, cons
             for (const auto& object : tile.objects)
                 if (object.kind == formats::WorldObjectKind::level_crossing) impl_->crossings->add(object);
         }
-        if (impl_->limits) impl_->crossings->set_speed_limits(impl_->limits.get());
+        float route_limit = 0.0f;
+        const auto definition = formats::load_route_definition(*vfs, impl_->route);
+        if (definition.ok()) route_limit = definition.speed_limit;
+        if (!impl_->limits) impl_->limits = std::make_unique<simulation::SpeedLimits>(impl_->network, route_limit);
+        impl_->crossings->set_speed_limits(impl_->limits.get());
     }
     impl_->route_hash.reset();
     // openRTS's own cargo kinds (their codes from 1000 as the players' openRTS numbers them).
