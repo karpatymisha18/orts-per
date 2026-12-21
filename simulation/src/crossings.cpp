@@ -693,6 +693,11 @@ void CrossingSystem::update_rts_zg_interlocking(SignalSystem* signals) {
 void CrossingSystem::update(const std::span<const Train* const> trains, const double elapsed, SignalSystem* signals, const Dispatcher* dispatcher) {
     if (signals != flash_system_) {
         if (flash_system_) {
+            if (flash_system_->dispatched()) {
+                for (const auto& [unit, aspect] : saved_panel_signal_aspects_)
+                    flash_system_->hold_aspect(unit, aspect, true);
+            }
+            saved_panel_signal_aspects_.clear();
             for (const auto object : flashing_signal_objects_) flash_system_->set_crossing_repeater_flash(object, false);
             for (const auto head : interlocked_signal_heads_) {
                 const auto saved = saved_signal_overrides_.find(head);
