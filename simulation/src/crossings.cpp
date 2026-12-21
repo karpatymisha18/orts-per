@@ -108,6 +108,7 @@ void CrossingSystem::remove(const std::uint32_t uid) {
 
 void CrossingSystem::clear() {
     for (auto& [_, crossing] : crossings_) restore_manual_signal_block(crossing);
+    saved_panel_signal_aspects_.clear();
     if (flash_system_) {
         for (const auto object : flashing_signal_objects_) flash_system_->set_crossing_repeater_flash(object, false);
         for (const auto head : interlocked_signal_heads_) {
@@ -422,7 +423,9 @@ void CrossingSystem::update_rts(std::span<const Train* const> trains, const doub
 void CrossingSystem::update_panel_signal_interlocks(SignalSystem* signals) {
     if (!signals || !signals->dispatched()) return;
 
-    for (auto& [uid, crossing] : crossings_) {
+    std::unordered_set<std::uint32_t> desired_units;
+    for (const auto& [_, crossing] : crossings_) {
+        if (!crossing.info.closed) continue;
         glm::dvec2 sum{0.0, 0.0};
         std::size_t count = 0;
         for (const auto rail : crossing.rail_items) {
@@ -433,29 +436,31 @@ void CrossingSystem::update_panel_signal_interlocks(SignalSystem* signals) {
             sum += world_xz(*point);
             ++count;
         }
-
-        if (crossing.info.closed && count != 0) {
-            const auto centre = sum / static_cast<double>(count);
-            for (const auto& head : signals->heads()) {
-                if (!head.placed || !head.type ||
-                    head.type->function != formats::SignalFunction::normal) continue;
-                const auto point = network_.point(head.node, head.offset);
-                if (!point || glm::distance(world_xz(*point), centre) > 500.0) continue;
-                const auto unit = signals->unit_of_item(head.track_item);
-                if (!unit || !signals->unit_pinned(*unit)) continue;
-
-                if (!crossing.saved_panel_aspects.contains(*unit)) {
-                    crossing.saved_panel_aspects.emplace(*unit, signals->unit_aspect(*unit));
-                    signals->hold_aspect(*unit, formats::SignalAspect::stop, true);
-                }
-            }
+        if (count == 0) continue;
+        const auto centre = sum / static_cast<double>(count);
+        for (const auto& head : signals->heads()) {
+            if (!head.placed || !head.type ||
+                head.type->function != formats::SignalFunction::normal) continue;
+            const auto point = network_.point(head.node, head.offset);
+            if (!point || glm::distance(world_xz(*point), centre) > 500.0) continue;
+            const auto unit = signals->unit_of_item(head.track_item);
+            if (unit && signals->unit_pinned(*unit)) desired_units.insert(*unit);
         }
+    }
 
-        if (!crossing.info.closed && !crossing.saved_panel_aspects.empty()) {
-            for (const auto& [unit, aspect] : crossing.saved_panel_aspects)
-                signals->hold_aspect(unit, aspect, true);
-            crossing.saved_panel_aspects.clear();
-        }
+    for (const auto& [unit, aspect] : saved_panel_signal_aspects_) {
+        if (!desired_units.contains(unit)) signals->hold_aspect(unit, aspect, true);
+    }
+    for (const auto unit : desired_units) {
+        if (saved_panel_signal_aspects_.contains(unit)) continue;
+        saved_panel_signal_aspects_.emplace(unit, signals->unit_aspect(unit));
+    }
+    for (const auto unit : desired_units)
+        signals->hold_aspect(unit, formats::SignalAspect::stop, true);
+
+    for (auto it = saved_panel_signal_aspects_.begin(); it != saved_panel_signal_aspects_.end();) {
+        if (!desired_units.contains(it->first)) it = saved_panel_signal_aspects_.erase(it);
+        else ++it;
     }
 }
 
@@ -464,14 +469,19 @@ void CrossingSystem::set_signal_namer(std::function<std::string(std::uint32_t)> 
 }
 
 void CrossingSystem::restore_manual_signal_block(Crossing& crossing) {
-    if (!crossing.manual_signal_block) return;
     if (flash_system_ && flash_system_->dispatched()) {
-        refresh_signal_links(flash_system_);
-        std::unordered_set<std::uint32_t> units;
-        for (const auto item : crossing.info.protecting_signal_items) {
-            if (const auto unit = flash_system_->unit_of_item(item)) units.insert(*unit);
+        for (const auto& [unit, aspect] : saved_panel_signal_aspects_)
+            flash_system_->hold_aspect(unit, aspect, true);
+        saved_panel_signal_aspects_.clear();
+
+        if (crossing.manual_signal_block) {
+            refresh_signal_links(flash_system_);
+            std::unordered_set<std::uint32_t> units;
+            for (const auto item : crossing.info.protecting_signal_items) {
+                if (const auto unit = flash_system_->unit_of_item(item)) units.insert(*unit);
+            }
+            for (const auto unit : units) flash_system_->restore_defaults(unit);
         }
-        for (const auto unit : units) flash_system_->restore_defaults(unit);
     }
     crossing.manual_signal_block = false;
     crossing.info.signal_blocked = false;
