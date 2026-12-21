@@ -626,6 +626,7 @@ public:
                     train_->set_console(content_.console());
                     track_->network().set_switches_stay(true);
                     auto crossing_positions = std::make_shared<std::map<std::uint32_t, simulation::TrackPoint>>();
+                    auto crossing_names = std::make_shared<std::map<std::uint32_t, std::string>>();
                     if (const auto world = assets::RouteContent::open(*content_.vfs(), route_)) {
                         for (const auto& [_, file] : world->world_tiles()) {
                             const auto tile = world->read_world_tile(file);
@@ -639,8 +640,11 @@ public:
                                     const auto found = std::find_if(node->items.begin(), node->items.end(),
                                                                     [item](const simulation::NetworkItem& entry) { return entry.item == item; });
                                     if (found == node->items.end()) continue;
-                                    if (const auto point = track_->network().point(node_id, found->offset))
+                                    if (const auto point = track_->network().point(node_id, found->offset)) {
                                         (*crossing_positions)[object.uid] = *point;
+                                        const auto name = object.shape_file.stem().string();
+                                        (*crossing_names)[object.uid] = name.empty() ? "Crossing" : name;
+                                    }
                                     break;
                                 }
                             }
@@ -658,10 +662,13 @@ public:
                             .crossing_command = [net = net_.get()](const std::uint32_t uid, const net::CrossingCommandKind command) {
                                 net->send_crossing_command(uid, command);
                             },
-                            .crossing_marks = [net = net_.get(), positions = crossing_positions] {
-                                std::vector<std::pair<simulation::TrackPoint, net::CrossingStatePacket>> out;
+                            .crossing_marks = [net = net_.get(), positions = crossing_positions, names = crossing_names] {
+                                std::vector<TrackControl::NetworkActions::CrossingMark> out;
                                 for (const auto& [uid, state] : net->crossing_states()) {
-                                    if (const auto at = positions->find(uid); at != positions->end()) out.emplace_back(at->second, state);
+                                    if (const auto at = positions->find(uid); at != positions->end()) {
+                                        const auto name = names->find(uid);
+                                        out.push_back({at->second, state, name == names->end() ? "Crossing" : name->second});
+                                    }
                                 }
                                 return out;
                             },
@@ -693,10 +700,13 @@ public:
                             .crossing_command = [net = net_.get()](const std::uint32_t uid, const net::CrossingCommandKind command) {
                                 net->send_crossing_command(uid, command);
                             },
-                            .crossing_marks = [net = net_.get(), positions = crossing_positions] {
-                                std::vector<std::pair<simulation::TrackPoint, net::CrossingStatePacket>> out;
+                            .crossing_marks = [net = net_.get(), positions = crossing_positions, names = crossing_names] {
+                                std::vector<TrackControl::NetworkActions::CrossingMark> out;
                                 for (const auto& [uid, state] : net->crossing_states()) {
-                                    if (const auto at = positions->find(uid); at != positions->end()) out.emplace_back(at->second, state);
+                                    if (const auto at = positions->find(uid); at != positions->end()) {
+                                        const auto name = names->find(uid);
+                                        out.push_back({at->second, state, name == names->end() ? "Crossing" : name->second});
+                                    }
                                 }
                                 return out;
                             },
