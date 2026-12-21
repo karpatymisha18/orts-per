@@ -4455,6 +4455,24 @@ void GameServer::tick(const double now) {
             for (const auto& [_, train] : impl.trains)
                 if (train.run.train && train.run.train->placed()) placed.push_back(train.run.train.get());
             impl.crossings->update(placed, simulation::train_step, impl.signals, impl.dispatcher.get());
+            // The dispatcher's held routes are authoritative here; include
+            // every LevelCr rail item lying on one of their reserved spans.
+            std::vector<std::uint32_t> reserved_crossing_items;
+            const auto& track_items = impl.network.database().items;
+            for (const auto& [_, route] : impl.routes) {
+                for (const auto& span : route.leg.spans) {
+                    const auto* node = impl.network.node(span.node);
+                    if (!node) continue;
+                    const double low = (std::min)(span.from, span.to) - 0.5;
+                    const double high = (std::max)(span.from, span.to) + 0.5;
+                    for (const auto& item : node->items) {
+                        if (item.offset < low || item.offset > high || item.item >= track_items.size()) continue;
+                        if (track_items[item.item].kind == formats::TrackItemKind::level_crossing)
+                            reserved_crossing_items.push_back(item.item);
+                    }
+                }
+            }
+            impl.crossings->set_route_reserved_items(reserved_crossing_items);
             impl.crossing_step -= simulation::train_step;
         }
         impl.crossing_step = std::min(impl.crossing_step, simulation::train_step);
