@@ -1870,9 +1870,8 @@ struct GameServer::Impl {
         // Pre-entry signals (PredVhod*) belong to the same direction as
         // the through signals and must go dark facing the opposing way too.
         if (!type.starts_with("proh") && !type.starts_with("PredVhod")) return false;
-        const auto opposes = [&](const HeldRoute& route) {
-            if (route.shunting || route.invitation) return false;
-            for (const auto& span : route.leg.spans) {
+        const auto opposes_leg = [&](const simulation::RouteLeg& leg) {
+            for (const auto& span : leg.spans) {
                 if (span.node != head.node || span.forward == head.forward) continue;
                 const double low = (std::min)(span.from, span.to) - 0.5;
                 const double high = (std::max)(span.from, span.to) + 0.5;
@@ -1881,12 +1880,22 @@ struct GameServer::Impl {
             return false;
         };
         for (const auto& [_, route] : routes) {
-            if (opposes(route)) return true;
+            if (!route.shunting && !route.invitation && opposes_leg(route.leg)) return true;
         }
         // A cancelled route may still hold its approach section. Keep its
         // direction until the same release logic lets the section go.
         for (const auto& release : releasing) {
-            if (opposes(release.route)) return true;
+            if (!release.route.shunting && !release.route.invitation && opposes_leg(release.route.leg)) return true;
+        }
+        // Routes set from the dispatcher's station-route list (0x450B) also
+        // establish a direction. They are tracked as Segments, not in the
+        // routes map alone: state 1 is set, 2 is partly set, and 3 is occupied
+        // by its train. Use the exact path chosen for that segment, including
+        // its reverse direction, so the opposing through signals go dark too.
+        for (const auto& segment : segments) {
+            if (segment.state != 1 && segment.state != 2 && segment.state != 3) continue;
+            const auto* leg = leg_of(segment.path, segment.reverse);
+            if (leg && opposes_leg(*leg)) return true;
         }
         return false;
     }
