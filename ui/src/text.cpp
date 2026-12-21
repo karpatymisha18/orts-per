@@ -3528,6 +3528,8 @@ const std::unordered_map<std::string_view, const char*>& russian() {
         {"ZG", "ЗГ"},
         {"ON", "УВІМКНЕНО"},
         {"OFF", "ВИМКНЕНО"},
+        {"Closed", "Закрыт"},
+        {"Crossing", "Переезд"},
     };
     // The server's messages and log (text_server.cpp, text_console.cpp), the
     // game's log (text_log_*.cpp) and the described types' labels
