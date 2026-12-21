@@ -3045,7 +3045,10 @@ public:
         if (crossings_) {
             ImGui::SameLine();
             ImGui::Checkbox(tr("Crossing control"), &crossing_panel_open_);
-            if (crossing_panel_open_) const_cast<CrossingView*>(crossings_.get())->draw_panel(&crossing_panel_open_);
+            if (crossing_panel_open_) const_cast<CrossingView*>(crossings_.get())->draw_panel(
+                &crossing_panel_open_, [this](const std::uint32_t uid, const net::CrossingCommandKind command) {
+                    return net_ && net_->send_crossing_command(uid, command);
+                });
         }
         ImGui::Checkbox(tr("Names (F7)"), &place_names_);
         ImGui::SameLine();
