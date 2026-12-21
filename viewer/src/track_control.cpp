@@ -2053,6 +2053,9 @@ void TrackControl::draw_panel(TrainView& trains, simulation::SignalSystem* signa
                 const char* state = crossing.state == 2 ? tr("CLOSED") : crossing.state == 1 ? tr("WARNING") : tr("OPEN");
                 ImGui::Text(tr("Crossing %u: %s, barriers %.0f%%"), crossing.uid, state, crossing.barrier_position * 100.0f);
                 if (crossing.flags & net::crossing_occupied) ImGui::SameLine(), ImGui::TextColored(ImVec4(0.9f, 0.2f, 0.2f, 1.0f), "%s", tr("OCCUPIED"));
+                if (crossing.flags & net::crossing_route_reserved) ImGui::TextDisabled("%s", tr("Dispatcher route reserved"));
+                if (crossing.directions & 1u) ImGui::TextDisabled("%s", tr("Even direction approaching"));
+                if (crossing.directions & 2u) ImGui::TextDisabled("%s", tr("Odd direction approaching"));
                 if (crossing.flags & net::crossing_zg_enabled) ImGui::TextDisabled("%s", tr("ZG: ON"));
                 else ImGui::TextDisabled("%s", tr("ZG: OFF"));
                 if (crossing.flags & net::crossing_signal_blocked)
