@@ -68,6 +68,26 @@ namespace {
 CrossingView::CrossingView(std::shared_ptr<const core::Vfs> vfs, core::VirtualPath route, const simulation::TrackNetwork* network)
     : vfs_(std::move(vfs)), route_(std::move(route)), network_(network), bank_(vfs_) {
     if (network_) crossings_sim_ = std::make_unique<simulation::CrossingSystem>(*network_);
+
+    // Register every crossing in the route at startup, not only the ones
+    // whose 3D models happen to be streamed near the camera. Otherwise the
+    // single-player control panel and the server state mirror omit remote
+    // crossings until the player drives close to them.
+    if (crossings_sim_) {
+        if (const auto world = assets::RouteContent::open(*vfs_, route_)) {
+            for (const auto& [_, file] : world->world_tiles()) {
+                const auto tile = world->read_world_tile(file);
+                if (!tile.ok()) continue;
+                for (const auto& object : tile.objects) {
+                    if (object.kind != formats::WorldObjectKind::level_crossing) continue;
+                    const Key key{object.position.tile_x, object.position.tile_z, object.uid};
+                    if (crossings_.contains(key)) continue;
+                    crossings_.emplace(key, Crossing{.object = object});
+                    crossings_sim_->add(object);
+                }
+            }
+        }
+    }
 }
 
 CrossingView::~CrossingView() {
