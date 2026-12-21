@@ -2055,6 +2055,10 @@ void TrackControl::draw_panel(TrainView& trains, simulation::SignalSystem* signa
                 if (crossing.flags & net::crossing_occupied) ImGui::SameLine(), ImGui::TextColored(ImVec4(0.9f, 0.2f, 0.2f, 1.0f), "%s", tr("OCCUPIED"));
                 if (crossing.flags & net::crossing_zg_enabled) ImGui::TextDisabled("%s", tr("ZG: ON"));
                 else ImGui::TextDisabled("%s", tr("ZG: OFF"));
+                if (crossing.flags & net::crossing_signal_blocked)
+                    ImGui::TextColored(ImVec4(0.9f, 0.2f, 0.2f, 1.0f), "%s", tr("Protecting signals: STOP"));
+                if (crossing.flags & net::crossing_emergency)
+                    ImGui::TextColored(ImVec4(0.95f, 0.55f, 0.1f, 1.0f), "%s", tr("EMERGENCY MODE"));
                 if (network_actions_.crossing_command) {
                     if (ImGui::SmallButton(tr("Automatic"))) network_actions_.crossing_command(crossing.uid, net::CrossingCommandKind::automatic);
                     ImGui::SameLine();
@@ -2070,6 +2074,7 @@ void TrackControl::draw_panel(TrainView& trains, simulation::SignalSystem* signa
                     if (ImGui::SmallButton(tr("ZG ON"))) network_actions_.crossing_command(crossing.uid, net::CrossingCommandKind::zg_enable);
                     ImGui::SameLine();
                     if (ImGui::SmallButton(tr("ZG OFF"))) network_actions_.crossing_command(crossing.uid, net::CrossingCommandKind::zg_disable);
+                    if (ImGui::SmallButton(tr("Protect train signals"))) network_actions_.crossing_command(crossing.uid, net::CrossingCommandKind::protect_signals);
                 }
                 ImGui::Separator();
                 ImGui::PopID();
