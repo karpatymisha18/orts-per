@@ -3067,7 +3067,18 @@ void GameServer::handle_package(const ConnectionId connection, const std::uint16
     if (id == P(Package::crossing_command)) {
         const auto command = net::decode_crossing_command(body);
         if (!command || (!user->console && !user->openrts)) return;
-        if (!impl.crossings || !impl.crossings->info(command->uid)) return;
+        if (!impl.crossings) return;
+        if (command->uid == 0) {
+            if (command->command == net::CrossingCommandKind::mode_approach) {
+                impl.crossings->set_mode(simulation::CrossingMode::approach);
+                impl.crossing_broadcast = -1.0;
+            } else if (command->command == net::CrossingCommandKind::mode_rts) {
+                impl.crossings->set_mode(simulation::CrossingMode::rts);
+                impl.crossing_broadcast = -1.0;
+            }
+            return;
+        }
+        if (!impl.crossings->info(command->uid)) return;
         bool accepted = false;
         switch (command->command) {
         case net::CrossingCommandKind::automatic: accepted = impl.crossings->set_manual_mode(command->uid, false); break;
