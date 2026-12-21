@@ -3495,6 +3495,23 @@ const std::unordered_map<std::string_view, const char*>& russian() {
         {"XYZ: %.1f, %.1f, %.1f", "XYZ: %.1f, %.1f, %.1f"},
         {"Enter", "Enter"},
         {"Esc", "Esc"},
+        // Level crossings (server and Track Control).
+        {"%s: crossing %u command %u", "%s: переезд %u, команда %u"},
+        {"Protect train signals", "Защищать поездные светофоры"},
+        {"CLOSED", "ЗАКРЫТ"},
+        {"WARNING", "ВНИМАНИЕ"},
+        {"OPEN", "ОТКРЫТ"},
+        {"Crossing %u: %s, barriers %.0f%%", "Переезд %u: %s, шлагбаумы %.0f%%"},
+        {"OCCUPIED", "ЗАНЯТ"},
+        {"Dispatcher route reserved", "Маршрут зарезервирован диспетчером"},
+        {"Even direction approaching", "Приближение по чётному направлению"},
+        {"Odd direction approaching", "Приближение по нечётному направлению"},
+        {"Protecting signals: STOP", "Защитные светофоры: КРАСНЫЙ"},
+        {"EMERGENCY MODE", "АВАРИЙНЫЙ РЕЖИМ"},
+        {"Emergency open", "Аварийное открытие"},
+        {"Reset emergency", "Сброс аварийного режима"},
+        {"ZG ON", "ЗГ ВКЛ"},
+        {"ZG OFF", "ЗГ ВЫКЛ"},
     };
     // The server's messages and log (text_server.cpp, text_console.cpp), the
     // game's log (text_log_*.cpp) and the described types' labels
