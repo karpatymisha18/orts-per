@@ -161,6 +161,9 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
 
     if (crossings_sim_) {
         if (server_states) {
+            // Link nearby signal heads for the inspector only; state decisions
+            // remain exclusively on the server.
+            crossings_sim_->refresh_signal_links(signals);
             for (const auto& [uid, state] : *server_states)
                 crossings_sim_->apply_server_state(uid, state.state, state.flags, state.barrier_position,
                                                    state.close_remaining, state.directions);
