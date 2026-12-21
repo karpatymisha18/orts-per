@@ -520,7 +520,7 @@ struct GameServer::Impl {
     std::unique_ptr<simulation::Dispatcher> dispatcher;
     std::unique_ptr<simulation::CrossingSystem> crossings;
     double crossing_step = 0.0;
-    std::map<std::uint32_t, net::Bytes> crossing_sent;
+    double crossing_broadcast = -1.0;
     // The line for them on a route without sections (as a client's openRTS
     // has it: Electrification::load), else the dispatcher's (electro).
     std::unique_ptr<simulation::Electrification> own_line;
@@ -3062,6 +3062,30 @@ void GameServer::handle_package(const ConnectionId connection, const std::uint16
         }
         return;
     }
+    // Crossing commands are dispatcher controls, never signal_control telemetry.
+    if (id == P(Package::crossing_command)) {
+        const auto command = net::decode_crossing_command(body);
+        if (!command || (!user->console && !user->openrts)) return;
+        if (!impl.crossings || !impl.crossings->info(command->uid)) return;
+        bool accepted = false;
+        switch (command->command) {
+        case net::CrossingCommandKind::automatic: accepted = impl.crossings->set_manual_mode(command->uid, false); break;
+        case net::CrossingCommandKind::manual_close: accepted = impl.crossings->manual_close(command->uid); break;
+        case net::CrossingCommandKind::manual_open: accepted = impl.crossings->manual_open(command->uid); break;
+        case net::CrossingCommandKind::emergency_open: accepted = impl.crossings->emergency_open(command->uid); break;
+        case net::CrossingCommandKind::reset_emergency: accepted = impl.crossings->reset_emergency_mode(command->uid); break;
+        case net::CrossingCommandKind::zg_enable: accepted = impl.crossings->set_zg_enabled(command->uid, true); break;
+        case net::CrossingCommandKind::zg_disable: accepted = impl.crossings->set_zg_enabled(command->uid, false); break;
+        case net::CrossingCommandKind::protect_signals: accepted = impl.crossings->block_protecting_signals(command->uid); break;
+        }
+        if (accepted) {
+            impl.note(trf("%s: crossing %u command %u", utf8(user->nick).c_str(), command->uid,
+                          static_cast<unsigned>(command->command)));
+            impl.crossing_broadcast = -1.0;
+        }
+        return;
+    }
+
     // A console's RTS packages (Legacy): its hand route and its junctions.
     if (user->console && id == P(Package::route_left)) {
         net::WireReader r(body);
@@ -4403,6 +4427,48 @@ void GameServer::tick(const double now) {
                                          .value_92 = 0.0f, .mode = s.mode, .speed = s.speed}));
             }
             ring_approaches();
+        }
+    }
+
+    // The server owns crossing decisions. Use the same route placements and
+    // signal/dispatcher state as the rest of the server, then replicate them.
+    if (impl.crossings) {
+        impl.crossing_step += dt;
+        int steps = 0;
+        while (impl.crossing_step >= simulation::train_step && steps++ < 4) {
+            std::vector<const simulation::Train*> placed;
+            for (const auto& [_, train] : impl.trains)
+                if (train.run.train && train.run.train->placed()) placed.push_back(train.run.train.get());
+            impl.crossings->update(placed, simulation::train_step, impl.signals, impl.dispatcher.get());
+            impl.crossing_step -= simulation::train_step;
+        }
+        impl.crossing_step = std::min(impl.crossing_step, simulation::train_step);
+        if (impl.crossing_broadcast < 0.0 || now - impl.crossing_broadcast >= 0.1) {
+            impl.crossing_broadcast = now;
+            for (const auto uid : impl.crossings->ids()) {
+                const auto* info = impl.crossings->info(uid);
+                if (!info) continue;
+                std::uint8_t flags = 0;
+                if (info->warned) flags |= net::crossing_warned;
+                if (info->closed) flags |= net::crossing_closed;
+                if (info->occupied) flags |= net::crossing_occupied;
+                if (info->manual) flags |= net::crossing_manual;
+                if (info->emergency_open) flags |= net::crossing_emergency;
+                if (info->zg_enabled) flags |= net::crossing_zg_enabled;
+                if (info->signal_blocked) flags |= net::crossing_signal_blocked;
+                if (info->barriers_fully_closed) flags |= net::crossing_barriers_fully_closed;
+                const auto state = net::encode_crossing_state({
+                    .uid = uid,
+                    .state = static_cast<std::uint8_t>(info->state),
+                    .flags = flags,
+                    .directions = static_cast<std::uint8_t>((info->approach_even ? 1u : 0u) | (info->approach_odd ? 2u : 0u)),
+                    .barrier_position = static_cast<float>(std::clamp(info->barrier_position, 0.0, 1.0)),
+                    .close_remaining = static_cast<float>((std::max)(0.0, info->close_remaining)),
+                });
+                const auto bytes = framed(P(Package::crossing_state), state);
+                for (const auto& [_, user] : impl.users)
+                    if ((user.playing || user.console) && user.connection) transport_.send(user.connection, bytes);
+            }
         }
     }
 }
