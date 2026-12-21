@@ -1867,7 +1867,9 @@ struct GameServer::Impl {
         // sigcfg.dat's through-signal family (e.g. proh3L, proh3LT,
         // proh3L_AB3). Do not infer the role from SignalFnType=NORMAL:
         // entry and exit heads use NORMAL too.
-        if (!type.starts_with("proh")) return false;
+        // Pre-entry signals (PredVhod*) belong to the same direction as
+        // the through signals and must go dark facing the opposing way too.
+        if (!type.starts_with("proh") && !type.starts_with("PredVhod")) return false;
         const auto opposes = [&](const HeldRoute& route) {
             if (route.shunting || route.invitation) return false;
             for (const auto& span : route.leg.spans) {
