@@ -36,6 +36,7 @@
 #include <openrts/simulation/car_data.hpp>
 #include <openrts/core/json5.hpp>
 #include <openrts/simulation/dispatcher.hpp>
+#include <openrts/simulation/crossings.hpp>
 #include <openrts/simulation/speed_limits.hpp>
 #include <openrts/simulation/train_run.hpp>
 #include <openrts/simulation/train_lights.hpp>
@@ -517,6 +518,9 @@ struct GameServer::Impl {
     std::optional<net::RouteHash> route_hash;
     std::unique_ptr<simulation::SpeedLimits> limits;
     std::unique_ptr<simulation::Dispatcher> dispatcher;
+    std::unique_ptr<simulation::CrossingSystem> crossings;
+    double crossing_step = 0.0;
+    std::map<std::uint32_t, net::Bytes> crossing_sent;
     // The line for them on a route without sections (as a client's openRTS
     // has it: Electrification::load), else the dispatcher's (electro).
     std::unique_ptr<simulation::Electrification> own_line;
@@ -4409,6 +4413,19 @@ void GameServer::set_content(const core::Vfs* vfs, core::VirtualPath route, cons
     impl_->vfs = vfs;
     impl_->route = std::move(route);
     impl_->route_database = database;
+    impl_->crossings = std::make_unique<simulation::CrossingSystem>(impl_->network);
+    impl_->crossing_sent.clear();
+    impl_->crossing_step = 0.0;
+    if (vfs) {
+        const auto content = assets::RouteContent::open(*vfs, impl_->route);
+        for (const auto& [_, file] : content->world_tiles()) {
+            const auto tile = content->read_world_tile(file);
+            if (!tile.ok()) continue;
+            for (const auto& object : tile.objects)
+                if (object.kind == formats::WorldObjectKind::level_crossing) impl_->crossings->add(object);
+        }
+        if (impl_->limits) impl_->crossings->set_speed_limits(impl_->limits.get());
+    }
     impl_->route_hash.reset();
     // openRTS's own cargo kinds (their codes from 1000 as the players' openRTS numbers them).
     impl_->cargo_kinds = vfs ? formats::load_cargo_kinds(*vfs) : formats::CargoKinds{};
