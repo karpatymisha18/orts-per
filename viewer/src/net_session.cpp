@@ -174,7 +174,8 @@ void NetSession::send_train_names(const std::uint32_t server_train, const std::u
 }
 
 bool NetSession::send_crossing_command(const std::uint32_t uid, const net::CrossingCommandKind command) {
-    if (!connection_ || uid == 0) return false;
+    const bool global_mode = command == net::CrossingCommandKind::mode_approach || command == net::CrossingCommandKind::mode_rts;
+    if (!connection_ || (uid == 0 && !global_mode)) return false;
     const auto body = net::encode_crossing_command({.uid = uid, .command = command});
     connection_->send(net::id(net::Package::crossing_command), body);
     return true;
