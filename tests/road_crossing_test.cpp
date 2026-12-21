@@ -130,6 +130,21 @@ void test_approach_mode() {
     }
 }
 
+
+void test_closed_crossing_overrides_pass_decision() {
+    // A vehicle may have elected to pass while the lights were only warning.
+    // If it is still approaching when the barriers are fully closed, that
+    // permission must be revoked, regardless of which end its spawner uses.
+    for (const double along : {250.0, 380.0}) {
+        RoadCrossingChoice choice{.passes = item};
+        const auto hold = road_crossing_hold(
+            {.along = along, .length = car_length, .speed = 20.0f, .deceleration = 1.0f},
+            choice, {.item = item, .at = crossing_at, .half_width = half_width, .state = 2}, false);
+        check(hold.hold, "closed crossing holds a car approaching from either road end");
+        check(choice.passes == 0, "closed crossing cancels the earlier pass decision");
+    }
+}
+
 void test_rts_mode() {
     for (const float fps : {30.0f, 60.0f, 144.0f}) {
         // RTS's cars look 100 m ahead and brake at 1 m/s²: from 72 km/h they
@@ -155,6 +170,7 @@ void test_rts_mode() {
 
 int main() {
     test_approach_mode();
+    test_closed_crossing_overrides_pass_decision();
     test_rts_mode();
     if (failures != 0) {
         std::cerr << failures << " failure(s)\n";
