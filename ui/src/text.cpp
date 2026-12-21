@@ -3512,6 +3512,22 @@ const std::unordered_map<std::string_view, const char*>& russian() {
         {"Reset emergency", "Сброс аварийного режима"},
         {"ZG ON", "ЗГ ВКЛ"},
         {"ZG OFF", "ЗГ ВЫКЛ"},
+        {"No level crossings on this route", "На цьому маршруті немає переїздів"},
+        {"Barrier position", "Положення шлагбаумів"},
+        {"Train approaching", "Поїзд наближається"},
+        {"Train on crossing", "Поїзд на переїзді"},
+        {"Route reserved", "Маршрут зарезервовано"},
+        {"Automatic control", "Автоматичне керування"},
+        {"Close crossing", "Закрити переїзд"},
+        {"Open crossing", "Відкрити переїзд"},
+        {"Emergency road release", "Аварійно відкрити переїзд"},
+        {"Reset emergency mode", "Скинути аварійний режим"},
+        {"Enable ZG", "Увімкнути ЗГ"},
+        {"Disable ZG", "Вимкнути ЗГ"},
+        {"Protecting signals: normal", "Захисні світлофори: нормальний режим"},
+        {"ZG", "ЗГ"},
+        {"ON", "УВІМКНЕНО"},
+        {"OFF", "ВИМКНЕНО"},
     };
     // The server's messages and log (text_server.cpp, text_console.cpp), the
     // game's log (text_log_*.cpp) and the described types' labels
