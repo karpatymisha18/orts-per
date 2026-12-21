@@ -258,7 +258,7 @@ void CrossingView::draw_panel(bool* open, std::function<bool(std::uint32_t, net:
 
     ImGui::Text("%s: %zu    %s: %zu", ui::tr("Crossings"), crossings_sim_->size(),
                 ui::tr("Closed"), crossings_sim_->closed_count());
-    ImGui::TextDisabled("%s", ui::tr("Local crossing control"));
+    ImGui::TextDisabled("%s", ui::tr(send_command ? "Server-authoritative crossing control" : "Local crossing control"));
     ImGui::Separator();
 
     for (const auto& [key, crossing] : crossings_) {
