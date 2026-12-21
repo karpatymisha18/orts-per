@@ -3077,6 +3077,7 @@ void GameServer::handle_package(const ConnectionId connection, const std::uint16
         case net::CrossingCommandKind::zg_enable: accepted = impl.crossings->set_zg_enabled(command->uid, true); break;
         case net::CrossingCommandKind::zg_disable: accepted = impl.crossings->set_zg_enabled(command->uid, false); break;
         case net::CrossingCommandKind::protect_signals: accepted = impl.crossings->block_protecting_signals(command->uid); break;
+        case net::CrossingCommandKind::manual_enable: accepted = impl.crossings->set_manual_mode(command->uid, true); break;
         }
         if (accepted) {
             impl.note(trf("%s: crossing %u command %u", utf8(user->nick).c_str(), command->uid,
