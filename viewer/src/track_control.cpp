@@ -571,11 +571,13 @@ void TrackControl::draw_map(TrainView& trains, const simulation::SignalSystem* s
     map_.lines.clear();
     map_.marks.clear();
     if (network_actions_.crossing_marks) {
-        for (const auto& [point, crossing] : network_actions_.crossing_marks()) {
-            const ImU32 colour = crossing.state == 2 ? IM_COL32(220, 45, 45, 255)
-                                 : crossing.state == 1 ? IM_COL32(245, 190, 35, 255)
-                                                       : IM_COL32(45, 190, 90, 255);
-            map_.marks.push_back({.at = point, .colour = colour, .letter = "X",
+        for (const auto& crossing : network_actions_.crossing_marks()) {
+            const ImU32 colour = crossing.state.state == 2 ? IM_COL32(220, 45, 45, 255)
+                                 : crossing.state.state == 1 ? IM_COL32(245, 190, 35, 255)
+                                                             : IM_COL32(45, 190, 90, 255);
+            const std::string label = (crossing.name.empty() ? std::string("Crossing") : crossing.name) +
+                                      " #" + std::to_string(crossing.state.uid);
+            map_.marks.push_back({.at = crossing.point, .colour = colour, .letter = "X", .label = label,
                                   .letter_colour = IM_COL32(20, 20, 20, 255), .radius = 8.0f, .ring = true});
         }
     }
