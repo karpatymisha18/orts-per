@@ -1343,6 +1343,21 @@ bool CrossingSystem::reset_emergency_mode(const std::uint32_t uid) {
     return true;
 }
 
+void CrossingSystem::set_route_reserved_items(const std::span<const std::uint32_t> rail_items) {
+    std::unordered_set<std::uint32_t> reserved;
+    for (const auto item : rail_items) {
+        const auto found = by_rail_item_.find(item);
+        if (found == by_rail_item_.end()) continue;
+        reserved.insert(found->second.begin(), found->second.end());
+    }
+    for (auto& [uid, crossing] : crossings_) {
+        const bool held = reserved.contains(uid);
+        crossing.route_reserved_now = crossing.route_reserved_now || held;
+        crossing.info.route_reserved = crossing.route_reserved_now;
+        crossing.info.protected_by_train = crossing.info.protected_by_train || crossing.route_reserved_now;
+    }
+}
+
 void CrossingSystem::set_barrier_position(const std::uint32_t uid, const double position) {
     const auto found = crossings_.find(uid);
     if (found == crossings_.end()) return;
