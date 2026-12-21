@@ -239,7 +239,7 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
     }
 }
 
-void CrossingView::draw_panel(bool* open) {
+void CrossingView::draw_panel(bool* open, std::function<bool(std::uint32_t, net::CrossingCommandKind)> send_command) {
 #ifdef OPENRTS_HAS_IMGUI
     if (!ImGui::Begin(ui::tr("Crossing control###crossing_control"), open)) {
         ImGui::End();
@@ -320,34 +320,52 @@ void CrossingView::draw_panel(bool* open) {
         }
 
         bool automatic = !info->manual;
-        if (ImGui::Checkbox(ui::tr("Automatic control"), &automatic))
-            crossings_sim_->set_manual_mode(uid, !automatic);
+        if (ImGui::Checkbox(ui::tr("Automatic control"), &automatic)) {
+            if (send_command) send_command(uid, net::CrossingCommandKind::automatic);
+            else crossings_sim_->set_manual_mode(uid, !automatic);
+        }
         ImGui::SameLine();
         ImGui::TextDisabled("%s", info->zg_enabled ? ui::tr("ZG: ON") : ui::tr("ZG: OFF"));
-        if (ImGui::Button(ui::tr("Enable ZG")))
-            crossings_sim_->set_zg_enabled(uid, true);
+        if (ImGui::Button(ui::tr("Enable ZG"))) {
+            if (send_command) send_command(uid, net::CrossingCommandKind::zg_enable);
+            else crossings_sim_->set_zg_enabled(uid, true);
+        }
         ImGui::SameLine();
-        if (ImGui::Button(ui::tr("Disable ZG")))
-            crossings_sim_->set_zg_enabled(uid, false);
+        if (ImGui::Button(ui::tr("Disable ZG"))) {
+            if (send_command) send_command(uid, net::CrossingCommandKind::zg_disable);
+            else crossings_sim_->set_zg_enabled(uid, false);
+        }
 
         const bool can_close = !info->occupied && !info->closing_pending;
         const bool can_open = !info->protected_by_train && !info->closing_pending;
         if (!can_close) ImGui::BeginDisabled();
-        if (ImGui::Button(ui::tr("Close crossing")))
-            crossings_sim_->manual_close(uid);
+        if (ImGui::Button(ui::tr("Close crossing"))) {
+            if (send_command) send_command(uid, net::CrossingCommandKind::manual_close);
+            else crossings_sim_->manual_close(uid);
+        }
         if (!can_close) ImGui::EndDisabled();
         ImGui::SameLine();
         if (!can_open) ImGui::BeginDisabled();
-        if (ImGui::Button(ui::tr("Open crossing")))
-            crossings_sim_->manual_open(uid);
+        if (ImGui::Button(ui::tr("Open crossing"))) {
+            if (send_command) send_command(uid, net::CrossingCommandKind::manual_open);
+            else crossings_sim_->manual_open(uid);
+        }
         if (!can_open) ImGui::EndDisabled();
 
-        if (ImGui::Button(ui::tr("Emergency road release")))
-            crossings_sim_->emergency_open(uid);
+        if (ImGui::Button(ui::tr("Emergency road release"))) {
+            if (send_command) send_command(uid, net::CrossingCommandKind::emergency_open);
+            else crossings_sim_->emergency_open(uid);
+        }
         if (info->emergency_open) {
             ImGui::SameLine();
-            if (ImGui::Button(ui::tr("Reset emergency mode")))
-                crossings_sim_->reset_emergency_mode(uid);
+            if (ImGui::Button(ui::tr("Reset emergency mode"))) {
+                if (send_command) send_command(uid, net::CrossingCommandKind::reset_emergency);
+                else crossings_sim_->reset_emergency_mode(uid);
+            }
+        }
+        if (ImGui::Button(ui::tr("Protect train signals"))) {
+            if (send_command) send_command(uid, net::CrossingCommandKind::protect_signals);
+            else crossings_sim_->block_protecting_signals(uid);
         }
         ImGui::Separator();
         ImGui::PopID();
