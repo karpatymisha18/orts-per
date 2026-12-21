@@ -456,7 +456,9 @@ void CrossingSystem::update_panel_signal_interlocks(SignalSystem* signals) {
         saved_panel_signal_aspects_.emplace(unit, signals->unit_aspect(unit));
     }
     for (const auto unit : desired_units)
-        signals->hold_aspect(unit, formats::SignalAspect::stop, true);
+        // STOP is dark on some route signal types; STOP_AND_PROCEED is the
+        // red-lit restrictive indication available to those heads.
+        signals->hold_aspect(unit, formats::SignalAspect::stop_and_proceed, true);
 
     for (auto it = saved_panel_signal_aspects_.begin(); it != saved_panel_signal_aspects_.end();) {
         if (!desired_units.contains(it->first)) it = saved_panel_signal_aspects_.erase(it);
