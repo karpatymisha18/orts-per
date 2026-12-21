@@ -167,7 +167,6 @@ private:
         bool signal_demand_now = false;
         bool signal_interlock_pending = false;
         bool manual_signal_block = false;
-        std::unordered_map<std::uint32_t, formats::SignalAspect> saved_panel_aspects;
         double close_elapsed = 0.0;
         double closing_flash_remaining = 0.0;
         std::vector<std::uint32_t> repeater_objects;
@@ -200,6 +199,7 @@ private:
     std::unordered_set<std::uint32_t> flashing_signal_objects_;
     std::unordered_set<std::uint32_t> interlocked_signal_heads_;
     std::unordered_map<std::uint32_t, std::optional<SignalOverride>> saved_signal_overrides_;
+    std::unordered_map<std::uint32_t, formats::SignalAspect> saved_panel_signal_aspects_;
     SignalSystem* flash_system_ = nullptr;
     double max_approach_ = 0.0;
 };
