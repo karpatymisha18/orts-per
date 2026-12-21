@@ -4449,14 +4449,14 @@ void GameServer::tick(const double now) {
                 const auto* info = impl.crossings->info(uid);
                 if (!info) continue;
                 std::uint8_t flags = 0;
-                if (info->warned) flags |= net::crossing_warned;
-                if (info->closed) flags |= net::crossing_closed;
                 if (info->occupied) flags |= net::crossing_occupied;
-                if (info->manual) flags |= net::crossing_manual;
-                if (info->emergency_open) flags |= net::crossing_emergency;
+                if (info->train_approaching) flags |= net::crossing_train_approaching;
+                if (info->train_in_signal_zone) flags |= net::crossing_train_in_signal_zone;
                 if (info->zg_enabled) flags |= net::crossing_zg_enabled;
                 if (info->signal_blocked) flags |= net::crossing_signal_blocked;
-                if (info->barriers_fully_closed) flags |= net::crossing_barriers_fully_closed;
+                if (info->emergency_open) flags |= net::crossing_emergency;
+                if (info->manual) flags |= net::crossing_manual;
+                if (info->route_reserved) flags |= net::crossing_route_reserved;
                 const auto state = net::encode_crossing_state({
                     .uid = uid,
                     .state = static_cast<std::uint8_t>(info->state),
