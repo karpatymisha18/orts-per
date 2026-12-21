@@ -13,6 +13,7 @@
 
 #include <openrts/formats/route_world.hpp>
 #include <openrts/net/connection.hpp>
+#include <openrts/net/crossings.hpp>
 #include <openrts/net/placement.hpp>
 #include <openrts/net/play.hpp>
 #include <openrts/net/snapshot.hpp>
@@ -93,6 +94,9 @@ public:
     [[nodiscard]] bool console() const noexcept { return console_; }
     // A command line for the server, as typed at its console.
     void send_command(std::string_view line);
+    // Crossing requests go to the server; the resulting state is read from its replication.
+    bool send_crossing_command(std::uint32_t uid, net::CrossingCommandKind command);
+    [[nodiscard]] const std::map<std::uint32_t, net::CrossingStatePacket>& crossing_states() const noexcept { return crossing_states_; }
     // A consist put on the track by its cars (console_place).
     void send_place(const net::ConsolePlace& place);
     // The station routes server train `train` can take next (console_next),
@@ -456,6 +460,7 @@ private:
     bool down_ = false;
     bool paused_ = false;
     std::map<std::uint32_t, Remote> remotes_;
+    std::map<std::uint32_t, net::CrossingStatePacket> crossing_states_;
     std::optional<net::SignalHeads> heads_;
     std::vector<net::SignalHeadState> waiting_heads_; // until the signals have loaded
     std::optional<double> time_of_day_;
