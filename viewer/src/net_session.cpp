@@ -173,6 +173,13 @@ void NetSession::send_train_names(const std::uint32_t server_train, const std::u
     console_log_.push_back(trf("> train %u: name \"%s\", notes %zu characters", server_train, net::to_utf8(name).c_str(), notes.size()));
 }
 
+bool NetSession::send_crossing_command(const std::uint32_t uid, const net::CrossingCommandKind command) {
+    if (!connection_ || uid == 0) return false;
+    const auto body = net::encode_crossing_command({.uid = uid, .command = command});
+    connection_->send(net::id(net::Package::crossing_command), body);
+    return true;
+}
+
 void NetSession::send_retarder(const std::uint32_t retarder, const std::uint32_t point, const float setting) {
     if (!connection_) return;
     connection_->send(net::id(net::Package::track_object_value),
@@ -923,6 +930,9 @@ void NetSession::apply(const net::ReceivedPackage& package, simulation::TrackNet
                        simulation::SignalSystem* signals, TrainView& trains, const double now) {
     const net::ByteView body = package.body;
     switch (package.id) {
+    case P(net::Package::crossing_state):
+        if (const auto state = net::decode_crossing_state(body)) crossing_states_[state->uid] = *state;
+        return;
     case P(net::Package::time):
         if (const auto time = net::decode_time(body)) time_of_day_ = *time;
         return;
