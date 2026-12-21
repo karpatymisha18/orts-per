@@ -122,6 +122,7 @@ public:
     bool set_zg_enabled(std::uint32_t uid, bool enabled);
     bool set_protecting_signal_mode(std::uint32_t uid, UnitMode mode);
     void set_barrier_position(std::uint32_t uid, double position);
+    void set_route_reserved_items(std::span<const std::uint32_t> rail_items);
     void apply_server_state(std::uint32_t uid, std::uint8_t state, std::uint8_t flags, double barrier_position,
                             double close_remaining, std::uint8_t approach_directions = 0);
     [[nodiscard]] std::vector<std::uint32_t> ids() const;
