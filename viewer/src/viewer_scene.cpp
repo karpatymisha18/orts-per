@@ -629,7 +629,15 @@ public:
                         // A player's map: the trains' numbers and names as
                         // the server keeps them, nothing sent.
                         track_control_->set_network_actions({
-                            .train_names = [net = net_.get()](const std::uint64_t train) -> std::pair<std::string, std::string> {
+                            .crossings = [net = net_.get()] {
+                                 std::vector<net::CrossingStatePacket> out;
+                                 for (const auto& [_, state] : net->crossing_states()) out.push_back(state);
+                                 return out;
+                             },
+                             .crossing_command = [net = net_.get()](const std::uint32_t uid, const net::CrossingCommandKind command) {
+                                 net->send_crossing_command(uid, command);
+                             },
+                             .train_names = [net = net_.get()](const std::uint64_t train) -> std::pair<std::string, std::string> {
                                 const auto id = net->server_train(train);
                                 if (!id) return {};
                                 const auto* names = net->train_names(id);
@@ -648,6 +656,14 @@ public:
                             .set_signal = [net = net_.get()](const std::uint32_t item, const std::optional<formats::SignalAspect> aspect) {
                                 net->send_command("signal " + std::to_string(item) + " " +
                                                   (aspect ? std::to_string(static_cast<int>(*aspect)) : std::string("auto")));
+                            },
+                            .crossings = [net = net_.get()] {
+                                std::vector<net::CrossingStatePacket> out;
+                                for (const auto& [_, state] : net->crossing_states()) out.push_back(state);
+                                return out;
+                            },
+                            .crossing_command = [net = net_.get()](const std::uint32_t uid, const net::CrossingCommandKind command) {
+                                net->send_crossing_command(uid, command);
                             },
                             .place_consist = [net = net_.get(), vfs = content_.vfs()](const std::string& consist,
                                                                                     const simulation::TrackLocation& front,
