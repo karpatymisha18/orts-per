@@ -1491,6 +1491,18 @@ public:
             world_sounds_->update(clock.elapsed, camera.eye(), audio::SoundCamera::external, *audio_, outside_gain, night);
         }
         if (crossings_) {
+            if (net_) {
+                static const NetSession* mode_session = nullptr;
+                static std::optional<simulation::CrossingMode> sent_mode;
+                const auto selected_mode = crossing_mode();
+                if (mode_session != net_.get() || !sent_mode || *sent_mode != selected_mode) {
+                    net_->send_crossing_command(0, selected_mode == simulation::CrossingMode::rts
+                                                       ? net::CrossingCommandKind::mode_rts
+                                                       : net::CrossingCommandKind::mode_approach);
+                    mode_session = net_.get();
+                    sent_mode = selected_mode;
+                }
+            }
             const auto trains = train_ ? train_->trains() : std::vector<const simulation::Train*>{};
             crossings_->update(clock.elapsed, streamer_->visible_instances(), scene_lists_.crossings(), trains, camera.eye(), audio_, outside_gain,
                                train_ ? &train_->speed_limits() : nullptr, signals_ ? signals_->system() : nullptr,
