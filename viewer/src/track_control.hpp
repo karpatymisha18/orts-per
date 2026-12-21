@@ -10,6 +10,7 @@
 
 #include <openrts/formats/route_world.hpp>
 #include <openrts/net/placement.hpp>
+#include <openrts/net/crossings.hpp>
 #include <openrts/net/play.hpp>
 #include <openrts/net/voice.hpp>
 #include <openrts/simulation/signals.hpp>
