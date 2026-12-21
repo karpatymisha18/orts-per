@@ -2631,6 +2631,19 @@ private:
             ImGui::TextDisabled("%s: %s    %s", tr("ZG"),
                                 info->zg_enabled ? tr("ON") : tr("OFF"),
                                 info->signal_blocked ? tr("Protecting signals: STOP") : tr("Protecting signals: normal"));
+            if (info->approach_even) ImGui::TextDisabled("%s", tr("Even direction approaching"));
+            if (info->approach_odd) ImGui::TextDisabled("%s", tr("Odd direction approaching"));
+            if (info->emergency_open)
+                ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.15f, 1.0f), "%s", tr("EMERGENCY MODE"));
+            if (!info->protecting_signal_items.empty()) {
+                const auto& signal_names = s_.route().signal_item_names();
+                ImGui::TextDisabled("%s:", tr("Protect train signals"));
+                for (const auto item : info->protecting_signal_items) {
+                    const auto name = signal_names.find(item);
+                    if (name == signal_names.end()) ImGui::BulletText("#%u", item);
+                    else ImGui::BulletText("%s (#%u)", name->second.c_str(), item);
+                }
+            }
             bool automatic = !info->manual;
             if (ImGui::Checkbox(tr("Automatic control"), &automatic))
                 crossings->set_manual_mode(uid, !automatic);
