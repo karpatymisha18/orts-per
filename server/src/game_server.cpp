@@ -568,6 +568,7 @@ struct GameServer::Impl {
                 if (definition.ok()) route_limit = definition.speed_limit;
             }
             limits = std::make_unique<simulation::SpeedLimits>(network, route_limit);
+            if (crossings) crossings->set_speed_limits(limits.get());
         }
         if (!dispatcher) dispatcher = std::make_unique<simulation::Dispatcher>(network);
     }
