@@ -49,7 +49,8 @@ namespace {
 [[nodiscard]] bool is_crossing_protecting_head(const SignalHead& head) {
     // Every normal train signal facing a crossing is a candidate protector;
     // the track path links it only to the next crossing before the next signal.
-    return (head.type && head.type->function == formats::SignalFunction::normal) ||
+    return (head.type && (head.type->function == formats::SignalFunction::normal ||
+                              head.type->function == formats::SignalFunction::shunting)) ||
            is_dedicated_crossing_head(head);
 }
 
