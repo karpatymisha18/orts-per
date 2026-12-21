@@ -570,6 +570,15 @@ void TrackControl::draw_map(TrainView& trains, const simulation::SignalSystem* s
     map_.trains.clear();
     map_.lines.clear();
     map_.marks.clear();
+    if (network_actions_.crossing_marks) {
+        for (const auto& [point, crossing] : network_actions_.crossing_marks()) {
+            const ImU32 colour = crossing.state == 2 ? IM_COL32(220, 45, 45, 255)
+                                 : crossing.state == 1 ? IM_COL32(245, 190, 35, 255)
+                                                       : IM_COL32(45, 190, 90, 255);
+            map_.marks.push_back({.at = point, .colour = colour, .letter = "X",
+                                  .letter_colour = IM_COL32(20, 20, 20, 255), .radius = 8.0f, .ring = true});
+        }
+    }
     map_.selected_train = selected_;
     map_.selected_signal = selected_signal_;
     // Electrification: each stretch in its supply type's colour (the
