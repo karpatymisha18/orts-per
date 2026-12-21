@@ -321,7 +321,7 @@ void CrossingView::draw_panel(bool* open, std::function<bool(std::uint32_t, net:
 
         bool automatic = !info->manual;
         if (ImGui::Checkbox(ui::tr("Automatic control"), &automatic)) {
-            if (send_command) send_command(uid, net::CrossingCommandKind::automatic);
+            if (send_command) send_command(uid, automatic ? net::CrossingCommandKind::automatic : net::CrossingCommandKind::manual_enable);
             else crossings_sim_->set_manual_mode(uid, !automatic);
         }
         ImGui::SameLine();
