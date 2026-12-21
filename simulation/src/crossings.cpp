@@ -419,6 +419,46 @@ void CrossingSystem::update_rts(std::span<const Train* const> trains, const doub
     }
 }
 
+void CrossingSystem::update_panel_signal_interlocks(SignalSystem* signals) {
+    if (!signals || !signals->dispatched()) return;
+
+    for (auto& [uid, crossing] : crossings_) {
+        glm::dvec2 sum{0.0, 0.0};
+        std::size_t count = 0;
+        for (const auto rail : crossing.rail_items) {
+            const auto place = item_place_.find(rail);
+            if (place == item_place_.end()) continue;
+            const auto point = network_.point(place->second.node, place->second.offset);
+            if (!point) continue;
+            sum += world_xz(*point);
+            ++count;
+        }
+
+        if (crossing.info.closed && count != 0) {
+            const auto centre = sum / static_cast<double>(count);
+            for (const auto& head : signals->heads()) {
+                if (!head.placed || !head.type ||
+                    head.type->function != formats::SignalFunction::normal) continue;
+                const auto point = network_.point(head.node, head.offset);
+                if (!point || glm::distance(world_xz(*point), centre) > 500.0) continue;
+                const auto unit = signals->unit_of_item(head.track_item);
+                if (!unit || !signals->unit_pinned(*unit)) continue;
+
+                if (!crossing.saved_panel_aspects.contains(*unit)) {
+                    crossing.saved_panel_aspects.emplace(*unit, signals->unit_aspect(*unit));
+                    signals->hold_aspect(*unit, formats::SignalAspect::stop, true);
+                }
+            }
+        }
+
+        if (!crossing.info.closed && !crossing.saved_panel_aspects.empty()) {
+            for (const auto& [unit, aspect] : crossing.saved_panel_aspects)
+                signals->hold_aspect(unit, aspect, true);
+            crossing.saved_panel_aspects.clear();
+        }
+    }
+}
+
 void CrossingSystem::set_signal_namer(std::function<std::string(std::uint32_t)> namer) {
     signal_namer_ = std::move(namer);
 }
@@ -662,6 +702,7 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
         update_rts(trains, elapsed);
         update_rts_zg_interlocking(signals);
         update_repeater_flashing(signals);
+        update_panel_signal_interlocks(signals);
         return;
     }
     for (auto& [_, crossing] : crossings_) {
@@ -1167,6 +1208,7 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
 
         update_repeater_flashing(signals);
     }
+    update_panel_signal_interlocks(signals);
 }
 
 void CrossingSystem::apply_server_state(const std::uint32_t uid, const std::uint8_t state, const std::uint8_t flags,
