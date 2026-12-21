@@ -1857,12 +1857,44 @@ struct GameServer::Impl {
         return out;
     }
 
+    // A set train route establishes the direction over the track it uses.
+    // Opposing through heads on that same interstation track are dark while
+    // the route (or its approach-locking release) is still held. Entry/exit,
+    // distance, shunting and route-indicator heads are not classified here.
+    [[nodiscard]] bool direction_dark(const simulation::SignalHead& head) const {
+        if (!signals || !head.placed || !head.type) return false;
+        const auto& type = head.type->name;
+        // sigcfg.dat's through-signal family (e.g. proh3L, proh3LT,
+        // proh3L_AB3). Do not infer the role from SignalFnType=NORMAL:
+        // entry and exit heads use NORMAL too.
+        if (!type.starts_with("proh")) return false;
+        const auto opposes = [&](const HeldRoute& route) {
+            if (route.shunting || route.invitation) return false;
+            for (const auto& span : route.leg.spans) {
+                if (span.node != head.node || span.forward == head.forward) continue;
+                const double low = (std::min)(span.from, span.to) - 0.5;
+                const double high = (std::max)(span.from, span.to) + 0.5;
+                if (head.offset >= low && head.offset <= high) return true;
+            }
+            return false;
+        };
+        for (const auto& [_, route] : routes) {
+            if (opposes(route)) return true;
+        }
+        // A cancelled route may still hold its approach section. Keep its
+        // direction until the same release logic lets the section go.
+        for (const auto& release : releasing) {
+            if (opposes(release.route)) return true;
+        }
+        return false;
+    }
+
     [[nodiscard]] Shown shown_of(const simulation::SignalHead& head) const {
         // The field +96 is the head's `enabled`, which rts_server.exe sets to
         // its object's mode before each run: 0 manual, 1 open, 2 automatic
         // block (live capture 2026-11-05).
         const float mode = signals && signals->dispatched() ? head.enabled : manual.contains(head.track_item) ? 0.0f : 1.0f;
-        return {.state = head.state, .draw_state = head.draw_state, .speed = head.speed, .mode = mode};
+        return {.state = head.state, .draw_state = direction_dark(head) ? -1.0f : head.draw_state, .speed = head.speed, .mode = mode};
     }
 
     [[nodiscard]] std::vector<net::SignalHeadState> head_states() const {
