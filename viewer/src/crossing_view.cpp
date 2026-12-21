@@ -191,10 +191,15 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
         // A real barrier takes 7..9 s; the lights swing to and fro in 2 s
         // while warned (0x420E7C, PROBABLE times). RTS mode takes the
         // route's own LevelCrTiming value instead.
-        const float gate_time = info && info->barrier_time > 0.0 ? static_cast<float>(info->barrier_time) : 8.0f;
-        const float target = closed ? 1.0f : 0.0f;
-        const float step = elapsed / gate_time;
-        crossing.gates = crossing.gates < target ? (std::min)(target, crossing.gates + step) : (std::max)(target, crossing.gates - step);
+        if (server_states && info) {
+            crossing.gates = static_cast<float>(std::clamp(info->barrier_position, 0.0, 1.0));
+        } else {
+            const float gate_time = info && info->barrier_time > 0.0 ? static_cast<float>(info->barrier_time) : 8.0f;
+            const float target = closed ? 1.0f : 0.0f;
+            const float step = elapsed / gate_time;
+            crossing.gates = crossing.gates < target ? (std::min)(target, crossing.gates + step)
+                                                       : (std::max)(target, crossing.gates - step);
+        }
         if (crossings_sim_) crossings_sim_->set_barrier_position(object.uid, crossing.gates);
         // Match 0.71: smoothly sweep the light animation over two seconds
         // while warning, and return it to the dark frame when the crossing opens.
