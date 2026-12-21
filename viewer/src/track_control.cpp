@@ -2036,6 +2036,38 @@ void TrackControl::draw_panel(TrainView& trains, simulation::SignalSystem* signa
         }
         if (ImGui::Button(tr("More..."))) signal_window_ = *selected_signal_;
     }
+    if (network_actions_.crossings) {
+        const auto crossings = network_actions_.crossings();
+        if (ImGui::TreeNode(tr("Level crossings"))) {
+            for (const auto& crossing : crossings) {
+                ImGui::PushID(static_cast<int>(crossing.uid));
+                const char* state = crossing.state == 2 ? tr("CLOSED") : crossing.state == 1 ? tr("WARNING") : tr("OPEN");
+                ImGui::Text(tr("Crossing %u: %s, barriers %.0f%%"), crossing.uid, state, crossing.barrier_position * 100.0f);
+                if (crossing.flags & net::crossing_occupied) ImGui::SameLine(), ImGui::TextColored(ImVec4(0.9f, 0.2f, 0.2f, 1.0f), "%s", tr("OCCUPIED"));
+                if (crossing.flags & net::crossing_zg_enabled) ImGui::TextDisabled("%s", tr("ZG: ON"));
+                else ImGui::TextDisabled("%s", tr("ZG: OFF"));
+                if (network_actions_.crossing_command) {
+                    if (ImGui::SmallButton(tr("Automatic"))) network_actions_.crossing_command(crossing.uid, net::CrossingCommandKind::automatic);
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton(tr("Manual"))) network_actions_.crossing_command(crossing.uid, net::CrossingCommandKind::manual_enable);
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton(tr("Close"))) network_actions_.crossing_command(crossing.uid, net::CrossingCommandKind::manual_close);
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton(tr("Open"))) network_actions_.crossing_command(crossing.uid, net::CrossingCommandKind::manual_open);
+                    if (ImGui::SmallButton(tr("Emergency open"))) network_actions_.crossing_command(crossing.uid, net::CrossingCommandKind::emergency_open);
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton(tr("Reset emergency"))) network_actions_.crossing_command(crossing.uid, net::CrossingCommandKind::reset_emergency);
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton(tr("ZG ON"))) network_actions_.crossing_command(crossing.uid, net::CrossingCommandKind::zg_enable);
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton(tr("ZG OFF"))) network_actions_.crossing_command(crossing.uid, net::CrossingCommandKind::zg_disable);
+                }
+                ImGui::Separator();
+                ImGui::PopID();
+            }
+            ImGui::TreePop();
+        }
+    }
     ImGui::SeparatorText(tr("Show"));
     // Two columns: the labels are long in Russian.
     if (ImGui::BeginTable("##show", 2)) {
