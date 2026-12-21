@@ -19,6 +19,8 @@ enum class CrossingCommandKind : std::uint8_t {
     zg_disable = 6,
     protect_signals = 7,
     manual_enable = 8,
+    mode_approach = 9,
+    mode_rts = 10,
 };
 
 struct CrossingCommand {
@@ -58,8 +60,10 @@ struct CrossingStatePacket {
     CrossingCommand out;
     out.uid = r.u32();
     const auto command = r.u8();
-    if (!r.ok() || !r.at_end() || out.uid == 0 ||
-        command > static_cast<std::uint8_t>(CrossingCommandKind::manual_enable)) return std::nullopt;
+    const bool global_mode = command == static_cast<std::uint8_t>(CrossingCommandKind::mode_approach) ||
+                             command == static_cast<std::uint8_t>(CrossingCommandKind::mode_rts);
+    if (!r.ok() || !r.at_end() || (out.uid == 0 && !global_mode) ||
+        command > static_cast<std::uint8_t>(CrossingCommandKind::mode_rts)) return std::nullopt;
     out.command = static_cast<CrossingCommandKind>(command);
     return out;
 }
