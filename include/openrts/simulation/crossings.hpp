@@ -167,6 +167,7 @@ private:
         bool signal_demand_now = false;
         bool signal_interlock_pending = false;
         bool manual_signal_block = false;
+        std::unordered_map<std::uint32_t, formats::SignalAspect> saved_panel_aspects;
         double close_elapsed = 0.0;
         double closing_flash_remaining = 0.0;
         std::vector<std::uint32_t> repeater_objects;
@@ -179,6 +180,7 @@ private:
     };
 
     void restore_manual_signal_block(Crossing& crossing);
+    void update_panel_signal_interlocks(SignalSystem* signals);
     void recompute(Crossing& crossing);
     void rebuild_max_approach();
     void update_approach(std::span<const Train* const> trains, double elapsed);
