@@ -626,7 +626,7 @@ public:
                     train_->set_console(content_.console());
                     track_->network().set_switches_stay(true);
                     auto crossing_positions = std::make_shared<std::map<std::uint32_t, simulation::TrackPoint>>();
-                    if (const auto world = assets::RouteContent::open(content_.vfs(), route_)) {
+                    if (const auto world = assets::RouteContent::open(*content_.vfs(), route_)) {
                         for (const auto& [_, file] : world->world_tiles()) {
                             const auto tile = world->read_world_tile(file);
                             if (!tile.ok()) continue;
