@@ -2154,7 +2154,11 @@ struct GameServer::Impl {
         // its object's mode before each run: 0 manual, 1 open, 2 automatic
         // block (live capture 2026-11-05).
         const float mode = signals && signals->dispatched() ? head.enabled : manual.contains(head.track_item) ? 0.0f : 1.0f;
-        return {.state = head.state, .draw_state = direction_dark(head) ? -1.0f : head.draw_state, .speed = head.speed, .mode = mode};
+        const bool opposing_direction = direction_dark(head);
+        // Do not merely hide an opposing head while transmitting its old
+        // permissive aspect: clients use this state for their signal/ALSN view.
+        return {.state = opposing_direction ? static_cast<float>(formats::SignalAspect::stop) : head.state,
+                .draw_state = opposing_direction ? -1.0f : head.draw_state, .speed = head.speed, .mode = mode};
     }
 
     [[nodiscard]] std::vector<net::SignalHeadState> head_states() const {
