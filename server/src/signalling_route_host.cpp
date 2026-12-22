@@ -212,13 +212,13 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
                     }
                 }
                 if ((s.kind == sg::SignalKind::block || script_block) && s.stretch != sg::StretchId::none) {
+                    std::set<std::uint32_t> bound_units;
                     for (const auto item : b.signal_items[i]) {
-                        if (const auto unit = signals->unit_of_item(item)) {
-                            block_lamps.push_back({static_cast<sg::SignalId>(i), *unit});
-                            block_items.insert(item);
-                            block_signal_by_item.emplace(item, static_cast<sg::SignalId>(i));
-                            break;
-                        }
+                        const auto unit = signals->unit_of_item(item);
+                        if (!unit) continue;
+                        block_items.insert(item);
+                        block_signal_by_item.emplace(item, static_cast<sg::SignalId>(i));
+                        if (bound_units.insert(*unit).second) block_lamps.push_back({static_cast<sg::SignalId>(i), *unit});
                     }
                 }
                 if (s.kind == sg::SignalKind::block || s.als_only || s.station == sg::StationId::none) continue;
