@@ -2448,7 +2448,7 @@ void TrackControl::draw_panel(TrainView& trains, simulation::SignalSystem* signa
             const char* block_label = block_system == formats::SignalBlockSystem::automatic ? tr("АБ")
                                       : block_system == formats::SignalBlockSystem::semi_automatic ? tr("НАБ") : nullptr;
             if (block_label) ImGui::TextColored(ImVec4(0.25f, 0.85f, 0.95f, 1.0f), tr("Block system: %s"), block_label);
-            if (block_label && !read_only_ && network_actions_.block_direction) {
+            if (block_label && network_actions_.block_direction) {
                 ImGui::SameLine();
                 if (ImGui::SmallButton(tr("Change direction"))) network_actions_.block_direction(head.track_item);
             }
