@@ -173,8 +173,22 @@ bool roman_or_digit(const std::string_view letter) {
            letter == "І";
 }
 
-SignalFunction classify(const std::string& raw, const std::uint32_t flags, const std::string& lenses, bool& wrong_track) {
+SignalFunction classify(const std::string& raw, const std::uint32_t flags, const std::string& lenses,
+                        const std::vector<std::string>& types, bool& wrong_track) {
     wrong_track = false;
+    // Signal type names in sigcfg/TDB differ between routes. Use semantic
+    // prefixes before the route-database flags and signal-letter heuristics:
+    // proh3L, proh3LT, proh3L_AB3 -> through/block; PredVhod* -> pre-entry.
+    // Do not treat generic "vhod" or "predupr" warning types as pre-entry.
+    for (const auto& type : types) {
+        const auto key = core::fold_case(trim(type));
+        if (starts(key, "predvhod") || starts(key, "предвход") || starts(key, "pred_vhod") ||
+            starts(key, "предвхід")) return SignalFunction::pre_entry;
+    }
+    for (const auto& type : types) {
+        const auto key = core::fold_case(trim(type));
+        if (starts(key, "proh") || starts(key, "prohod") || starts(key, "проход")) return SignalFunction::block;
+    }
     const std::string name = cyrillic_lookalikes(raw);
     const auto l = letters(name);
     const bool train_lenses = lenses.find("Ж") != std::string::npos || lenses.find("З") != std::string::npos;
@@ -304,6 +318,7 @@ std::optional<Parsed> parse_label(const std::string_view text) {
 const char* to_string(const SignalFunction function) noexcept {
     switch (function) {
     case SignalFunction::entry: return "entry";
+    case SignalFunction::pre_entry: return "pre-entry";
     case SignalFunction::exit: return "exit";
     case SignalFunction::route: return "route";
     case SignalFunction::shunt: return "shunt";
@@ -508,7 +523,7 @@ RouteTrack route_track(const simulation::TrackNetwork& network, const formats::R
                 s.unit_flags = database.signal_units[static_cast<std::size_t>(it->second)].flags;
         }
         s.lenses = lenses_of(types);
-        s.function = classify(s.name, s.unit_flags, s.lenses, s.wrong_track);
+        s.function = classify(s.name, s.unit_flags, s.lenses, types, s.wrong_track);
         t.signals.push_back(std::move(s));
     }
     std::sort(t.signals.begin(), t.signals.end(), [](const auto& a, const auto& b) {
