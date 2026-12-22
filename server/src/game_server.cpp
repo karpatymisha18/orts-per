@@ -2194,12 +2194,15 @@ GameServer::GameServer(Transport& transport, ServerOptions options, simulation::
             }
             return false;
         });
+        signals->set_direction_guard([this](const simulation::SignalHead& head) { return impl_->direction_dark(head); });
         signals->update({}, simulation::train_step);
         for (const auto& head : signals->heads()) impl_->shown.push_back(impl_->shown_of(head));
     }
 }
 
-GameServer::~GameServer() = default;
+GameServer::~GameServer() {
+    if (impl_->signals) impl_->signals->set_direction_guard({});
+}
 
 // ---- sending -----------------------------------------------------------------
 
