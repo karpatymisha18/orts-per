@@ -2085,7 +2085,7 @@ struct GameServer::Impl {
         // SignalUnit name alone misses them. The script is resolved from
         // sigcfg/sigscr for this exact head, keeping the opposite head on
         // the same mast independent.
-        const auto& script = head.script ? head.script->name : std::string{};
+        const std::string_view script = head.script ? std::string_view(head.script->name) : std::string_view{};
         const bool named_through = script == "proh3l" || script == "proh3lt" || script == "proh3l_ab3";
         // Generic numbered automatic-block signals remain supported too.
         const auto numbered = [](const std::string_view name) {
