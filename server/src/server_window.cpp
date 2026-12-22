@@ -53,6 +53,7 @@
 #include <openrts/server/signalling_route_host.hpp>
 #include <openrts/formats/signal_config.hpp>
 #include <openrts/signalling/infrastructure.hpp>
+#include <openrts/signalling/route_line.hpp>
 #include <openrts/signalling/state.hpp>
 #include <openrts/signalling/world.hpp>
 #include <openrts/simulation/crossings.hpp>
