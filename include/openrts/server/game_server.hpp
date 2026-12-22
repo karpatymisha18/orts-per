@@ -901,6 +901,8 @@ public:
         virtual ~RouteSystem() = default;
         [[nodiscard]] virtual bool owns_junction(std::uint32_t node) const = 0;
         [[nodiscard]] virtual bool owns_unit(std::uint32_t unit) const = 0;
+        // A signal head whose reversible block direction is owned by this interlocking.
+        [[nodiscard]] virtual bool owns_block_head(std::uint32_t) const { return false; }
         struct Answer {
             bool ok = false;     // it can be asked (set_way: it was)
             bool waits = false;  // some of it stands in the interlocking's queue

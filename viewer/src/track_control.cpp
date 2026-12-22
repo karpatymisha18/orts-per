@@ -16,6 +16,7 @@
 #include <utility>
 
 #include <openrts/core/core.hpp>
+#include <openrts/formats/signal_config.hpp>
 #include <openrts/simulation/track_traveller.hpp>
 #include <openrts/ui/game_view.hpp>
 #include <openrts/ui/layout.hpp>
@@ -2225,6 +2226,10 @@ void TrackControl::draw_signal_window(simulation::SignalSystem* signals) {
             char limit[48];
             if (head.speed >= 0.0f) std::snprintf(limit, sizeof limit, tr("%.0f km/h"), head.speed * 3.6f);
             else std::snprintf(limit, sizeof limit, "%s", tr("no limit"));
+            const auto block_system = head.script ? formats::signal_block_system(head.script->name) : formats::SignalBlockSystem::unknown;
+            if (block_system != formats::SignalBlockSystem::unknown)
+                ImGui::TextColored(ImVec4(0.25f, 0.85f, 0.95f, 1.0f), tr("Block system: %s"),
+                                   block_system == formats::SignalBlockSystem::automatic ? tr("АБ") : tr("НАБ"));
             ImGui::TextWrapped(tr("Aspect %s, lights %s (%.0f), speed limit %s"), formats::to_string(head.aspect()), draw_name,
                                head.draw_state, limit);
             ImGui::TextWrapped(tr("Enabled %.0f, mode %s, block_state %d, route_set %d"), head.enabled,
@@ -2439,6 +2444,10 @@ void TrackControl::draw_panel(TrainView& trains, simulation::SignalSystem* signa
             const int mode = std::clamp(static_cast<int>(head.mode), 0, 3);
             // Wrapped: the panel is narrow and the lines are long.
             ImGui::Bullet();
+            const auto block_system = head.script ? formats::signal_block_system(head.script->name) : formats::SignalBlockSystem::unknown;
+            const char* block_label = block_system == formats::SignalBlockSystem::automatic ? tr("АБ")
+                                      : block_system == formats::SignalBlockSystem::semi_automatic ? tr("НАБ") : nullptr;
+            if (block_label) ImGui::TextColored(ImVec4(0.25f, 0.85f, 0.95f, 1.0f), tr("Block system: %s"), block_label);
             ImGui::TextWrapped(tr("%s: aspect %s, draw state %.0f, enabled %.0f, block %d, route %d, mode %s%s"),
                                head.type ? head.type->name.c_str() : "?", formats::to_string(head.aspect()), head.draw_state,
                                head.enabled, signals->block_state(h), signals->route_set(h), mode_names[mode],

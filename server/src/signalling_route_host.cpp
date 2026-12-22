@@ -110,6 +110,7 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
         std::uint32_t unit = 0;
     };
     std::vector<BlockLamp> block_lamps;
+    std::set<std::uint32_t> block_items;
     std::set<std::uint32_t> direction_excluded_heads;
 
     std::map<std::uint64_t, std::string> asked; // the server's console's commands not yet answered: what they were
@@ -192,6 +193,33 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
                 for (const auto item : b.signal_items[i]) by_item.emplace(item, static_cast<sg::SignalId>(i));
         if (signals && signals->dispatched()) {
             for (std::size_t i = 0; i < in.signals.size() && i < b.signal_items.size(); ++i) {
+                const auto& s = in.signals[i];
+                // A game signal's script family is authoritative when the route
+                // line did not explicitly call it a block signal. This lets the
+                // same stretch interlocking govern the real AB and НАБ heads.
+                bool script_block = false;
+                if (s.stretch != sg::StretchId::none) {
+                    for (const auto item : b.signal_items[i]) {
+                        for (const auto& head : signals->heads()) {
+                            if (head.track_item != item || !head.script) continue;
+                            const auto system = formats::signal_block_system(head.script->name);
+                            if (system != formats::SignalBlockSystem::unknown) {
+                                script_block = true;
+                                block_items.insert(item);
+                            }
+                        }
+                    }
+                }
+                if ((s.kind == sg::SignalKind::block || script_block) && s.stretch != sg::StretchId::none) {
+                    for (const auto item : b.signal_items[i]) {
+                        if (const auto unit = signals->unit_of_item(item)) {
+                            block_lamps.push_back({static_cast<sg::SignalId>(i), *unit});
+                            block_items.insert(item);
+                            break;
+                        }
+                    }
+                }
+                if (s.kind == sg::SignalKind::block || s.als_only || s.station == sg::StationId::none) continue;
                 const auto& s = in.signals[i];
                 // The automatic block is not opened by station routes: its
                 // own scripts govern it, but its direction is governed by

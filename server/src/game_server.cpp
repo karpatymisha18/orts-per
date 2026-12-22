@@ -2087,6 +2087,9 @@ struct GameServer::Impl {
         // the same mast independent.
         const std::string_view script = head.script ? std::string_view(head.script->name) : std::string_view{};
         const auto block_system = formats::signal_block_system(script);
+        // The route interlocking owns the direction of its bound block heads;
+        // do not apply the older route/segment guard over its EXCL indication.
+        if (route_system && route_system->owns_block_head(head.track_item)) return false;
         const bool semi_automatic = block_system == formats::SignalBlockSystem::semi_automatic;
         const bool automatic = block_system == formats::SignalBlockSystem::automatic;
         // Generic numbered automatic-block signals remain supported too.
