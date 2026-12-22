@@ -92,6 +92,11 @@ struct JunctionWrite {
     double metres{};
 };
 
+struct LevelCrossing {
+    std::uint32_t uid{};
+    std::vector<std::uint32_t> rail_items;
+};
+
 struct NetworkIssue {
     std::uint32_t node{};
     std::string message;
@@ -117,7 +122,8 @@ struct JointStatistics {
 
 class TrackNetwork {
 public:
-    TrackNetwork(formats::TrackDatabase database, formats::TrackSectionLibrary sections);
+    TrackNetwork(formats::TrackDatabase database, formats::TrackSectionLibrary sections,
+                 std::vector<LevelCrossing> crossings = {});
     // Nodes point into the owned database and section library.
     TrackNetwork(const TrackNetwork&) = delete;
     TrackNetwork& operator=(const TrackNetwork&) = delete;
@@ -126,6 +132,7 @@ public:
                                                             std::string* error = nullptr);
 
     [[nodiscard]] const formats::TrackDatabase& database() const noexcept { return database_; }
+    [[nodiscard]] const std::vector<LevelCrossing>& level_crossings() const noexcept { return crossings_; }
     [[nodiscard]] const formats::TrackSectionLibrary& sections() const noexcept { return sections_; }
     [[nodiscard]] const NetworkNode* node(std::uint32_t index) const;
     [[nodiscard]] std::size_t node_count() const noexcept { return nodes_.size(); }
@@ -230,6 +237,7 @@ private:
     std::uint64_t stray_writes_ = 0;
     std::vector<WantedSwitch> wanted_;
     formats::TrackDatabase database_;
+    std::vector<LevelCrossing> crossings_;
     formats::TrackSectionLibrary sections_;
     std::vector<NetworkNode> nodes_; // by node index; [0] unused
     std::map<std::uint32_t, JunctionState> junctions_;
