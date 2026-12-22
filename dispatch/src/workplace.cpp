@@ -2684,6 +2684,10 @@ struct Workplace::Impl {
             // or its key (asked for by the dispatcher among the testers).
             const bool from_line = line_desk != nullptr;
             desk->console.back = from_line ? tr("← The line (Backspace)") : "";
+            std::map<std::uint32_t, std::uint8_t> crossing_lamps;
+            if (server && server->state() == ServerConnection::State::up)
+                for (const auto& crossing : server->crossings()) crossing_lamps[crossing.uid] = std::min<std::uint8_t>(crossing.state, 2);
+            desk->set_crossing_states(std::move(crossing_lamps));
             desk->draw(fonts, time, !line_bar);
             const bool key = from_line && !line_bar && !ImGui::GetIO().WantTextInput && key_pressed(ImGuiKey_Backspace);
             if (desk->console.back_asked || key) {
