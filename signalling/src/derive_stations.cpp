@@ -189,6 +189,10 @@ SignalFunction classify(const std::string& raw, const std::uint32_t flags, const
         const auto key = core::fold_case(trim(type));
         if (starts(key, "proh") || starts(key, "prohod") || starts(key, "проход")) return SignalFunction::block;
     }
+    for (const auto& type : types) {
+        const auto key = core::fold_case(trim(type));
+        if (starts(key, "vhod") || starts(key, "вход")) return SignalFunction::entry;
+    }
     const std::string name = cyrillic_lookalikes(raw);
     const auto l = letters(name);
     const bool train_lenses = lenses.find("Ж") != std::string::npos || lenses.find("З") != std::string::npos;
@@ -890,7 +894,8 @@ RouteStations derive_stations(const RouteTrack& t, const simulation::TrackNetwor
     for (std::uint32_t si = 0; si < t.signals.size(); ++si) {
         const auto f = t.signals[si].function;
         if (f == SignalFunction::entry || f == SignalFunction::block) entries[t.signals[si].piece].emplace_back(t.signals[si].offset, si);
-        if (f == SignalFunction::entry || f == SignalFunction::exit || f == SignalFunction::route || f == SignalFunction::block)
+        if (f == SignalFunction::entry || f == SignalFunction::pre_entry || f == SignalFunction::exit ||
+            f == SignalFunction::route || f == SignalFunction::block)
             train_signals[t.signals[si].piece].emplace_back(t.signals[si].offset, si);
     }
     for (auto& e : entries) std::sort(e.begin(), e.end());
