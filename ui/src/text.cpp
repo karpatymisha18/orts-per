@@ -3668,6 +3668,11 @@ const std::unordered_map<std::string_view, const char*>& russian() {
         {"ZG", "ЗГ"},
         {"ON", "УВІМКНЕНО"},
         {"OFF", "ВИМКНЕНО"},
+        {"Block direction", "Направление перегона"},
+        {"The route interlocking is not enabled. Start the server with --signalling-route.", "Маршрутная блокировка не включена. Запустите сервер с --signalling-route."},
+        {"Direction is kept by the server interlocking. A change is accepted only when its block is free and there is no conflicting route; a one-way AB track cannot be reversed.", "Направление задаётся серверной блокировкой. Переключение разрешено только при свободном перегоне и отсутствии встречного маршрута; одностороннюю АБ переключить нельзя."},
+        {"one-way АБ", "односторонняя АБ"},
+        {"waiting for neighbouring consent", "ожидание согласия соседней станции"},
         {"Closed", "Закрыт"},
         {"Crossing", "Переезд"},
     };
