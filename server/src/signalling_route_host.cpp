@@ -1007,7 +1007,7 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
             const auto found = block_signal_by_item.find(static_cast<std::uint32_t>(item));
             if (found == block_signal_by_item.end()) return tr("this signal is not bound to a reversible block track");
             const auto& signal = in.at(found->second);
-            if (signal.stretch == sg::StretchId::none || signal.stretch >= in.stretches.size() ||
+            if (signal.stretch == sg::StretchId::none || ix(signal.stretch) >= in.stretches.size() ||
                 signal.stretch_track >= in.at(signal.stretch).tracks.size())
                 return tr("this signal has no block direction in the route interlocking");
             const auto& track = in.at(signal.stretch).tracks[signal.stretch_track];
