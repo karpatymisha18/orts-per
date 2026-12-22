@@ -223,6 +223,8 @@ public:
     // stands (0x508520: the front pass and the rear pass). Other trains: the
     // end they last moved towards. No function: no player train.
     void set_player(std::function<bool(const Train&)> is_player);
+    // Server-side block direction interlock, applied before train ALSN chains are built.
+    void set_direction_guard(std::function<bool(const SignalHead&)> guard);
     // Flash repeater heads on a signal object while a nearby crossing warns and its barriers move.
     void set_crossing_repeater_flash(std::uint32_t signal_object, bool on);
     // Overrides by head; the head runs again at the next step.
