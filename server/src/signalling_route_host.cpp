@@ -963,7 +963,7 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
         const auto word = words.size() > 1 ? core::fold_case(words[1]) : std::string();
         const auto help = [] {
             return std::string(tr("signalling [stations | trains | routes <station> [<signal>] | route <station> <signal> <end> [shunt] | cancel <station> "
-                                  "<signal> | switch <station> <number> plus|minus | seats | free <name> | auto <station>|all on|off | snapshot]: "
+                                  "<signal> | switch <station> <number> plus|minus | direction <stretch-index> <track-index> | consent <stretch-index> <track-index> on|off | seats | free <name> | auto <station>|all on|off | snapshot]: "
                                   "the interlocking on the route; a station by its name, its beginning or its number in `signalling stations`"));
         };
         if (word.empty()) return status();
@@ -995,7 +995,7 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
         const auto index_of = [](const std::string& value, std::size_t& out) {
             char* end = nullptr;
             const auto parsed = std::strtoul(value.c_str(), &end, 10);
-            if (!end || *end != '\\0' || parsed > 0xFFFFFFFFu) return false;
+            if (!end || *end != '\0' || parsed > 0xFFFFFFFFu) return false;
             out = static_cast<std::size_t>(parsed);
             return true;
         };

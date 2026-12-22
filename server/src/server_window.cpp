@@ -623,7 +623,7 @@ public:
         ImGuiID bottom = 0;
         ImGuiID map = 0;
         ImGui::DockBuilderSplitNode(right, ImGuiDir_Down, 0.32f, &bottom, &map);
-        for (const char* id : {"trains", "routes", "signals", "crossings", "players"}) ImGui::DockBuilderDockWindow(window_name(id).c_str(), left);
+        for (const char* id : {"trains", "routes", "signals", "block_direction", "crossings", "players"}) ImGui::DockBuilderDockWindow(window_name(id).c_str(), left);
         for (const char* id : {"log", "clock", "industry", "power", "retarders", "mods"}) ImGui::DockBuilderDockWindow(window_name(id).c_str(), bottom);
         ImGui::DockBuilderDockWindow(window_name("map").c_str(), map);
         if (auto* node = ImGui::DockBuilderGetNode(map))
@@ -637,6 +637,7 @@ public:
         const char* title = id == "trains"      ? tr("Trains")
                             : id == "routes"    ? tr("Station routes")
                             : id == "signals"   ? tr("Signals")
+                            : id == "block_direction" ? tr("Block direction")
                             : id == "crossings" ? tr("Level crossings")
                             : id == "players"   ? tr("Players")
                             : id == "industry"  ? tr("Industry")
