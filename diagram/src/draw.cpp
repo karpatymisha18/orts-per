@@ -916,6 +916,19 @@ Geometry draw(ImDrawList* list, const ImRect& rect, const Layout& layout, const 
             text(list, f_sec, {a.x, nb.Max.y + 4}, e.right ? "rt" : "lt", rgb(140, 148, 160), e.info);
         }
     }
+    for (const auto& crossing : layout.crossings) {
+        const ImVec2 p = G(crossing.at);
+        const auto state = st.crossings.find(crossing.uid);
+        const std::uint8_t value = state == st.crossings.end() ? 0 : state->second;
+        const ImU32 lamp = value == 2 ? rgb(235, 55, 55) : value == 1 ? rgb(245, 190, 45) : rgb(55, 205, 105);
+        const float radius = std::max(4.0f, U * 0.28f);
+        list->AddCircleFilled(p, radius + 2.0f, rgb(18, 20, 24), 20);
+        list->AddCircleFilled(p, radius, lamp, 20);
+        list->AddCircle(p, radius, rgb(235, 235, 235), 20, 1.2f);
+        char uid[24]{};
+        std::snprintf(uid, sizeof(uid), "%u", crossing.uid);
+        text(list, f_sec, {p.x + radius + 3.0f, p.y - radius - 2.0f}, "lt", rgb(235, 235, 235), uid);
+    }
     for (const auto& m : layout.direction_marks) {
         int d = m.normal_dir;
         if (const auto side = st.stretch_dir.find(m.stretch); side != st.stretch_dir.end())
