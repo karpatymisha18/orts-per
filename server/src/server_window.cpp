@@ -51,6 +51,10 @@
 #include <openrts/server/packet_dump.hpp>
 #include <openrts/server/server_log.hpp>
 #include <openrts/server/signalling_route_host.hpp>
+#include <openrts/formats/signal_config.hpp>
+#include <openrts/signalling/infrastructure.hpp>
+#include <openrts/signalling/state.hpp>
+#include <openrts/signalling/world.hpp>
 #include <openrts/simulation/crossings.hpp>
 #include <openrts/simulation/electrification.hpp>
 #include <openrts/simulation/track_traveller.hpp>
@@ -572,6 +576,7 @@ public:
         panel(tr("Trains"), "trains", [&] { trains_tab(); });
         panel(tr("Station routes"), "routes", [&] { routes_tab(); });
         panel(tr("Signals"), "signals", [&] { signals_tab(); });
+        panel(tr("Block direction"), "block_direction", [&] { block_directions_tab(); });
         panel(tr("Level crossings"), "crossings", [&] { crossings_tab(); });
         panel(tr("Players"), "players", [&] { players_tab(); });
         panel(tr("Industry"), "industry", [&] { industry_tab(); });
@@ -2856,10 +2861,68 @@ private:
         }
     }
 
+    void block_directions_tab() {
+        auto* host = s_.signalling_route();
+        if (!host) {
+            ImGui::TextDisabled("%s", tr("The route interlocking is not enabled. Start the server with --signalling-route."));
+            return;
+        }
+        const auto& in = *host->line().infra;
+        const auto& state = host->world().state();
+        ImGui::TextWrapped("%s", tr("Direction is kept by the server interlocking. A change is accepted only when its block is free and there is no conflicting route; a one-way AB track cannot be reversed."));
+        for (std::size_t i = 0; i < in.stretches.size() && i < state.stretches.size(); ++i) {
+            const auto& stretch = in.stretches[i];
+            ImGui::SeparatorText(stretch.name.c_str());
+            for (std::size_t k = 0; k < stretch.tracks.size() && k < state.stretches[i].size(); ++k) {
+                const auto& track = stretch.tracks[k];
+                const auto& live = state.stretches[i][k];
+                bool occupied = false;
+                for (const auto section : track.sections)
+                    if (section != signalling::SectionId::none && static_cast<std::size_t>(section) < state.sections.size() &&
+                        state.sections[static_cast<std::size_t>(section)].occupancy != signalling::Occupancy::free)
+                        occupied = true;
+                ImGui::PushID(static_cast<int>(i * 256 + k));
+                ImGui::Text("%s: %s", track.name.c_str(), live.dir > 0 ? tr("odd direction") : tr("even direction"));
+                if (track.one_way) ImGui::SameLine(), ImGui::TextDisabled("%s", tr("one-way АБ"));
+                if (occupied) ImGui::SameLine(), ImGui::TextColored(ImVec4(0.95f, 0.25f, 0.2f, 1.0f), "%s", tr("OCCUPIED"));
+                if (live.changing_until > state.tick) ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.2f, 1.0f), "%s", tr("direction changing"));
+                else if (live.asked != 0) ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.2f, 1.0f), "%s", tr("waiting for neighbouring consent"));
+                ImGui::BeginDisabled(track.one_way || live.asked != 0 || live.changing_until > state.tick);
+                if (ImGui::SmallButton(tr("Change direction"))) {
+                    const auto answer = host->command({"signalling", "direction", std::to_string(i), std::to_string(k)});
+                    ImGui::TextWrapped("%s", answer.c_str());
+                }
+                ImGui::EndDisabled();
+                if (live.asked != 0) {
+                    if (ImGui::SmallButton(tr("Give consent"))) {
+                        const auto answer = host->command({"signalling", "consent", std::to_string(i), std::to_string(k), "on"});
+                        ImGui::TextWrapped("%s", answer.c_str());
+                    }
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton(tr("Refuse"))) {
+                        const auto answer = host->command({"signalling", "consent", std::to_string(i), std::to_string(k), "off"});
+                        ImGui::TextWrapped("%s", answer.c_str());
+                    }
+                }
+                ImGui::PopID();
+            }
+        }
+    }
+
     void signals_tab() {
         auto& game = s_.game();
         std::string error;
         ImGui::TextWrapped("%s", tr("A signal's own actions: right-click it on the map. Here: every signal of a type, and the defaults."));
+        if (const auto* live = s_.route().signals()) {
+            std::size_t ab = 0, nab = 0;
+            for (const auto& head : live->heads()) {
+                if (!head.script) continue;
+                const auto system = formats::signal_block_system(head.script->name);
+                if (system == formats::SignalBlockSystem::automatic) ++ab;
+                else if (system == formats::SignalBlockSystem::semi_automatic) ++nab;
+            }
+            ImGui::TextColored(ImVec4(0.25f, 0.85f, 0.95f, 1.0f), "%s", trf("Detected block signals: АБ %zu, НАБ %zu", ab, nab).c_str());
+        }
         ImGui::InputTextWithHint("##signal_filter", tr("Search signal type"), signal_filter_, sizeof signal_filter_);
         const auto signal_filter = ui::search_form(signal_filter_);
         const char* type = type_ >= 0 && type_ < static_cast<int>(types_.size()) ? types_[static_cast<std::size_t>(type_)].c_str() : tr("a type...");

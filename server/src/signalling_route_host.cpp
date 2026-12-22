@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <ctime>
 #include <fstream>
 #include <map>
@@ -205,7 +206,6 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
                             const auto system = formats::signal_block_system(head.script->name);
                             if (system != formats::SignalBlockSystem::unknown) {
                                 script_block = true;
-                                block_items.insert(item);
                             }
                         }
                     }
@@ -991,6 +991,34 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
             room->simulator().set_automation(id, on);
             return on ? trf("station %s: the automation sets its routes while nobody holds it", in.at(id).name.c_str())
                       : trf("station %s: the automation sets no routes", in.at(id).name.c_str());
+        }
+        const auto index_of = [](const std::string& value, std::size_t& out) {
+            char* end = nullptr;
+            const auto parsed = std::strtoul(value.c_str(), &end, 10);
+            if (!end || *end != '\\0' || parsed > 0xFFFFFFFFu) return false;
+            out = static_cast<std::size_t>(parsed);
+            return true;
+        };
+        if ((word == "direction" || word == "consent") && words.size() >= (word == "direction" ? 4u : 5u)) {
+            std::size_t stretch = 0, track = 0;
+            if (!index_of(words[2], stretch) || !index_of(words[3], track) || stretch >= in.stretches.size() ||
+                track >= in.stretches[stretch].tracks.size())
+                return tr("no such stretch track");
+            if (word == "direction") {
+                if (in.stretches[stretch].tracks[track].one_way) return tr("this is a one-way automatic-block track: its direction does not change");
+                (void)submit(sg::ChangeDirection{static_cast<sg::StretchId>(stretch), static_cast<std::uint8_t>(track)},
+                             trf("the server changes the direction of %s, track %s", in.stretches[stretch].name.c_str(),
+                                 in.stretches[stretch].tracks[track].name.c_str()));
+                return trf("%s, track %s: direction change asked; the interlocking checks occupancy and opposing routes",
+                           in.stretches[stretch].name.c_str(), in.stretches[stretch].tracks[track].name.c_str());
+            }
+            const auto choice = core::fold_case(words[4]);
+            if (choice != "on" && choice != "off") return help();
+            (void)submit(sg::GiveConsent{static_cast<sg::StretchId>(stretch), static_cast<std::uint8_t>(track), choice == "on"},
+                         trf("the server %s the direction change on %s, track %s", choice == "on" ? tr("gives consent to") : tr("refuses"),
+                             in.stretches[stretch].name.c_str(), in.stretches[stretch].tracks[track].name.c_str()));
+            return trf("%s, track %s: %s", in.stretches[stretch].name.c_str(), in.stretches[stretch].tracks[track].name.c_str(),
+                       choice == "on" ? tr("consent sent") : tr("consent refusal sent"));
         }
         if (word == "stations") {
             std::string answer;
