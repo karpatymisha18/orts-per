@@ -1862,12 +1862,24 @@ struct GameServer::Impl {
     // the route (or its approach-locking release) is still held. Entry/exit,
     // distance, shunting and route-indicator heads are not classified here.
     [[nodiscard]] bool direction_dark(const simulation::SignalHead& head) const {
-        if (!signals || !head.placed || !head.type) return false;
-        const auto& type = head.type->name;
-        // Through signals and pre-entry signals (PredVhod*) face the
-        // same direction: both must go dark when a route is held against
-        // their direction, rather than showing a red STOP aspect.
-        if (!type.starts_with("proh") && !type.starts_with("PredVhod")) return false;
+        if (!signals || !route_database || !head.placed || head.track_item >= item_unit.size()) return false;
+        const auto unit = item_unit[head.track_item];
+        if (unit < 0 || static_cast<std::size_t>(unit) >= route_database->signal_units.size()) return false;
+        const auto& signal_unit = route_database->signal_units[static_cast<std::size_t>(unit)];
+        // Numbered automatic-block signals are identified by the route
+        // database, not by sigcfg type names. Station letters (Ч, Н, Н1,
+        // ПН, etc.) are not through signals. Keep pure numeric and Roman
+        // numerals (2, 3, V, IV, ...) whose UnitFlags mark automatic block.
+        const auto numbered = [](const std::string_view name) {
+            if (name.empty()) return false;
+            const bool digits = std::all_of(name.begin(), name.end(), [](const unsigned char c) { return std::isdigit(c) != 0; });
+            const bool roman = std::all_of(name.begin(), name.end(), [](const unsigned char c) {
+                const auto upper = static_cast<char>(std::toupper(c));
+                return upper == 'I' || upper == 'V' || upper == 'X' || upper == 'L' || upper == 'C' || upper == 'D' || upper == 'M';
+            });
+            return digits || roman;
+        };
+        if ((signal_unit.flags & 4u) == 0 || !numbered(signal_unit.name)) return false;
         const auto opposes_leg = [&](const simulation::RouteLeg& leg) {
             for (const auto& span : leg.spans) {
                 if (span.node != head.node || span.forward == head.forward) continue;
@@ -4554,6 +4566,9 @@ void GameServer::set_content(const core::Vfs* vfs, core::VirtualPath route, cons
     impl_->vfs = vfs;
     impl_->route = std::move(route);
     impl_->route_database = database;
+    // Keep the route database's SignalUnit index for every TDB signal item:
+    // numbered automatic-block signals are classified from UnitFlags/name.
+    impl_->item_unit = database ? simulation::signal_units_by_item(impl_->network, *database) : std::vector<std::int32_t>{};
     impl_->crossings = std::make_unique<simulation::CrossingSystem>(impl_->network);
     impl_->crossing_step = 0.0;
     if (vfs) {
