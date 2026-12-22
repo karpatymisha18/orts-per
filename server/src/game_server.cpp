@@ -2086,7 +2086,14 @@ struct GameServer::Impl {
         // sigcfg/sigscr for this exact head, keeping the opposite head on
         // the same mast independent.
         const std::string_view script = head.script ? std::string_view(head.script->name) : std::string_view{};
-        const bool named_through = script == "proh3l" || script == "proh3lt" || script == "proh3l_ab3";
+        // The route's sigscr.dat names distinguish the two single-track
+        // block systems. SignalScript::name is already case-folded by the
+        // compiler, so these comparisons are independent of source casing.
+        // Keep T_Head_YG exact: T_Head_YGR is a different (AB) script family.
+        const bool semi_automatic = script.starts_with("predup") || script == "t_head_yg";
+        const bool automatic = script.starts_with("predvhod") || script.starts_with("prod") ||
+                               script == "t_head_yrg" || script == "t_head_ygr" ||
+                               script == "proh3l" || script == "proh3lt" || script == "proh3l_ab3";
         // Generic numbered automatic-block signals remain supported too.
         const auto numbered = [](const std::string_view name) {
             if (name.empty()) return false;
@@ -2097,7 +2104,8 @@ struct GameServer::Impl {
             });
             return digits || roman;
         };
-        if (!named_through && ((signal_unit.flags & 4u) == 0 || !numbered(signal_unit.name))) return false;
+        const bool numbered_automatic = (signal_unit.flags & 4u) != 0 && numbered(signal_unit.name);
+        if (!semi_automatic && !automatic && !numbered_automatic) return false;
         const auto opposes_leg = [&](const simulation::RouteLeg& leg) {
             for (const auto& span : leg.spans) {
                 if (span.node != head.node || span.forward == head.forward) continue;
@@ -2107,6 +2115,19 @@ struct GameServer::Impl {
             }
             return false;
         };
+        // НАБ takes its direction from the dispatcher station section:
+        // an ordinary train route alone must not act as the station's
+        // consent. The segment remains directional while set, partly set,
+        // or occupied (states 1, 2, 3), and is released only by the station
+        // route lifecycle.
+        if (semi_automatic) {
+            for (const auto& segment : segments) {
+                if (segment.state != 1 && segment.state != 2 && segment.state != 3) continue;
+                const auto* leg = leg_of(segment.path, segment.reverse);
+                if (leg && opposes_leg(*leg)) return true;
+            }
+            return false;
+        }
         for (const auto& [_, route] : routes) {
             if (!route.shunting && !route.invitation && opposes_leg(route.leg)) return true;
         }
