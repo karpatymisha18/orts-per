@@ -2086,14 +2086,9 @@ struct GameServer::Impl {
         // sigcfg/sigscr for this exact head, keeping the opposite head on
         // the same mast independent.
         const std::string_view script = head.script ? std::string_view(head.script->name) : std::string_view{};
-        // The route's sigscr.dat names distinguish the two single-track
-        // block systems. SignalScript::name is already case-folded by the
-        // compiler, so these comparisons are independent of source casing.
-        // Keep T_Head_YG exact: T_Head_YGR is a different (AB) script family.
-        const bool semi_automatic = script.starts_with("predup") || script == "t_head_yg";
-        const bool automatic = script.starts_with("predvhod") || script.starts_with("prod") ||
-                               script == "t_head_yrg" || script == "t_head_ygr" ||
-                               script == "proh3l" || script == "proh3lt" || script == "proh3l_ab3";
+        const auto block_system = formats::signal_block_system(script);
+        const bool semi_automatic = block_system == formats::SignalBlockSystem::semi_automatic;
+        const bool automatic = block_system == formats::SignalBlockSystem::automatic;
         // Generic numbered automatic-block signals remain supported too.
         const auto numbered = [](const std::string_view name) {
             if (name.empty()) return false;
