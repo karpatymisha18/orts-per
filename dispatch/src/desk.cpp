@@ -1928,6 +1928,7 @@ void Desk::perform(const std::string& action) {
 
 void Desk::draw(const Fonts& fonts, const double time, const bool bar) {
     build(time);
+    console.state.crossings = crossing_states_;
     console.actions.clear();
     const Directive before = directive_;
     if (bar) {
