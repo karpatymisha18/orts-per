@@ -1142,6 +1142,10 @@ void SignalSystem::set_player(std::function<bool(const Train&)> is_player) {
 
 void SignalSystem::set_direction_guard(std::function<bool(const SignalHead&)> guard) {
     impl_->direction_guard = std::move(guard);
+    // Direction is owned by the server's live routes, not only by signal
+    // track dependencies. Re-evaluate automatic/open units every signal
+    // step so a newly reserved or released opposing route takes effect now.
+    full_evaluation_ = static_cast<bool>(impl_->direction_guard);
 }
 
 void SignalSystem::set_crossing_repeater_flash(const std::uint32_t signal_object, const bool on) {
