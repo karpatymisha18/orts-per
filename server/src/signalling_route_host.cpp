@@ -220,19 +220,6 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
                     }
                 }
                 if (s.kind == sg::SignalKind::block || s.als_only || s.station == sg::StationId::none) continue;
-                const auto& s = in.signals[i];
-                // The automatic block is not opened by station routes: its
-                // own scripts govern it, but its direction is governed by
-                // the stretch's direction.
-                if (s.kind == sg::SignalKind::block && !s.als_only && s.stretch != sg::StretchId::none) {
-                    for (const auto item : b.signal_items[i]) {
-                        if (const auto unit = signals->unit_of_item(item)) {
-                            block_lamps.push_back({static_cast<sg::SignalId>(i), *unit});
-                            break;
-                        }
-                    }
-                }
-                if (s.kind == sg::SignalKind::block || s.als_only || s.station == sg::StationId::none) continue;
                 for (const auto item : b.signal_items[i]) {
                     if (const auto unit = signals->unit_of_item(item)) {
                         lamps[i].unit = unit;
@@ -487,6 +474,7 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
 
     [[nodiscard]] bool owns_junction(const std::uint32_t node) const override { return by_junction.contains(node); }
     [[nodiscard]] bool owns_unit(const std::uint32_t unit) const override { return units_owned.contains(unit); }
+    [[nodiscard]] bool owns_block_head(const std::uint32_t item) const override { return block_items.contains(item); }
 
     [[nodiscard]] std::string way_label(const std::uint32_t way) const {
         return way >= 0xF0000000u ? trf("route No. %u (no train)", static_cast<unsigned>(way - 0xF0000000u)) : trf("train %u", static_cast<unsigned>(way));
