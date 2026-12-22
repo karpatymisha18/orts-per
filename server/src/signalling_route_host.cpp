@@ -103,6 +103,14 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
     std::map<std::uint32_t, sg::SwitchId> by_junction;
     std::vector<char> edge_taken, section_taken;
     std::vector<sg::SignalId> signals_changed;
+    // Automatic block signal units bound to the route's stretch tracks. Their
+    // facing direction must agree with the track's current direction.
+    struct BlockLamp {
+        sg::SignalId signal = sg::SignalId::none;
+        std::uint32_t unit = 0;
+    };
+    std::vector<BlockLamp> block_lamps;
+    std::set<std::uint32_t> direction_excluded_heads;
 
     std::map<std::uint64_t, std::string> asked; // the server's console's commands not yet answered: what they were
 
@@ -185,7 +193,17 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
         if (signals && signals->dispatched()) {
             for (std::size_t i = 0; i < in.signals.size() && i < b.signal_items.size(); ++i) {
                 const auto& s = in.signals[i];
-                // The automatic block's stay their scripts'.
+                // The automatic block is not opened by station routes: its
+                // own scripts govern it, but its direction is governed by
+                // the stretch's direction.
+                if (s.kind == sg::SignalKind::block && !s.als_only && s.stretch != sg::StretchId::none) {
+                    for (const auto item : b.signal_items[i]) {
+                        if (const auto unit = signals->unit_of_item(item)) {
+                            block_lamps.push_back({static_cast<sg::SignalId>(i), *unit});
+                            break;
+                        }
+                    }
+                }
                 if (s.kind == sg::SignalKind::block || s.als_only || s.station == sg::StationId::none) continue;
                 for (const auto item : b.signal_items[i]) {
                     if (const auto unit = signals->unit_of_item(item)) {
@@ -298,6 +316,42 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
         }
     }
 
+    // Keep only the block signals facing the currently selected direction
+    // lit. This is independent of station routes and level crossings: on a
+    // reversible stretch the opposite-facing automatic block heads are EXCL
+    // (no draw state), and are restored when the direction changes back.
+    void sync_block_directions() {
+        if (!signals || !signals->dispatched()) return;
+        const auto& in = infra();
+        const auto& st = state();
+        std::set<std::uint32_t> excluded;
+        for (const auto& binding : block_lamps) {
+            if (binding.signal == sg::SignalId::none || ix(binding.signal) >= in.signals.size()) continue;
+            const auto& signal = in.at(binding.signal);
+            if (signal.stretch == sg::StretchId::none || ix(signal.stretch) >= st.stretches.size()) continue;
+            const auto& tracks = in.at(signal.stretch).tracks;
+            const auto track = static_cast<std::size_t>(signal.stretch_track);
+            if (track >= tracks.size() || track >= st.stretches[ix(signal.stretch)].size()) continue;
+            if (signal.dir == st.stretches[ix(signal.stretch)][track].dir) continue;
+            if (signals->unit_mode(binding.unit) != simulation::UnitMode::automatic) continue;
+            for (const auto head : signals->unit_heads(binding.unit)) {
+                // Do not take over a head already controlled by another
+                // explicit override (e.g. a diagnostic or an activity).
+                if (!signals->override_of(head)) excluded.insert(head);
+            }
+        }
+        for (const auto head : direction_excluded_heads) {
+            if (!excluded.contains(head)) signals->clear_override(head);
+        }
+        for (const auto head : excluded) {
+            if (direction_excluded_heads.contains(head)) continue;
+            simulation::SignalOverride dark;
+            dark.mode = simulation::SignalMode::excluded;
+            signals->set_override(head, dark);
+        }
+        direction_excluded_heads = std::move(excluded);
+    }
+
     // 3: the game follows the interlocking.
     void write_game() {
         const auto& in = infra();
@@ -328,6 +382,7 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
                                                 in.switches[i].number.c_str(), static_cast<unsigned>(p.junction)));
         }
         if (!signals) return;
+        sync_block_directions();
         std::sort(signals_changed.begin(), signals_changed.end());
         signals_changed.erase(std::unique(signals_changed.begin(), signals_changed.end()), signals_changed.end());
         for (const auto id : signals_changed) {
