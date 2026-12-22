@@ -4854,6 +4854,7 @@ private:
     std::unique_ptr<MissingModels> missing_models_;
     bool snapshot_signals_ = false; // the snapshot's aspects wait for the signals to load
     std::unique_ptr<CrossingView> crossings_;
+    mutable bool crossing_panel_open_ = false; // Crossing control panel
     std::unique_ptr<RetarderSounds> retarder_sounds_;
     std::unique_ptr<CouplerSounds> coupler_sounds_; // openRTS's couplers' jerks
     std::unique_ptr<CargoView> cargo_; // pickups and the cars' cargo (docs/cargo.md)
