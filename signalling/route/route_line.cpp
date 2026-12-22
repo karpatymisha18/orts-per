@@ -53,6 +53,19 @@ diagram::Layout console_layout(const RouteLine& line, const std::size_t station,
     const auto& built = line.diagrams[station].built;
     const auto& source = built.source;
     out = built.layout;
+    out.crossings.clear();
+    for (const auto& [uid, node, distance] : line.level_crossings) {
+        for (std::size_t k = 0; k < built.layout.tracks.size() && k < source.pieces.size(); ++k) {
+            const auto& src = source.pieces[k];
+            if (src.edge == diagram::no_edge || src.tdb != node || std::abs(src.to - src.from) < 1e-6) continue;
+            const double t = (distance - src.from) / (src.to - src.from);
+            if (t < -1e-5 || t > 1.00001) continue;
+            const auto& piece = built.layout.tracks[k];
+            out.crossings.push_back({uid, {piece.a.x + (piece.b.x - piece.a.x) * t,
+                                           piece.a.y + (piece.b.y - piece.a.y) * t}});
+            break;
+        }
+    }
     out.station = in.at(sid).name;
     out.routes.clear();
     const std::string prefix = in.at(sid).name + ":";
@@ -284,6 +297,18 @@ RouteLineResult build_route_line(const simulation::TrackNetwork& network, const 
     auto line = std::make_shared<RouteLine>();
     auto t0 = std::chrono::steady_clock::now();
     line->track = route_track(network, database);
+    const auto& tdb = network.database();
+    for (const auto& crossing : network.level_crossings()) {
+        for (const auto item_id : crossing.rail_items) {
+            if (item_id >= tdb.items.size()) continue;
+            for (const auto& node : tdb.nodes) {
+                if (node.kind != formats::TrackNodeKind::vector) continue;
+                if (std::find(node.items.begin(), node.items.end(), item_id) == node.items.end()) continue;
+                line->level_crossings.emplace_back(crossing.uid, node.index, tdb.items[item_id].distance);
+                break;
+            }
+        }
+    }
     line->stations = derive_stations(line->track, network, database);
     line->derive_ms = since(t0);
     t0 = std::chrono::steady_clock::now();
