@@ -160,9 +160,7 @@ SignalSystem::SignalSystem(TrackNetwork& network, std::shared_ptr<const formats:
                 const auto& item = items[unit.track_item];
                 head.type = config_->find_type(item.name);
                 if (head.type) head.script = scripts_->find(head.type->name);
-                // TrSignalType direction 0 faces against the vector; direction 1 faces along it.
-                // Keep this aligned with rts_moved_place(), which walks false for 0 and true for 1.
-                head.forward = item.signal_direction != 0;
+                head.forward = item.signal_direction == 0;
                 for (const auto& link : item.signal_directions) head.links.emplace_back(link.junction, link.values[1]);
                 if (const auto it = item_place.find(unit.track_item); it != item_place.end()) {
                     head.placed = true;
