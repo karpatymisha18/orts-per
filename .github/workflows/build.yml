@@ -7,7 +7,7 @@ name: Build
 
 on:
   push:
-    branches: [master, migration/openrts-v0.76.1-crossings]
+    branches: [master, migration/openrts-v0.76.1-crossings, port/crossings-v0761-integrated]
     tags: ['v*']
   pull_request:
   workflow_dispatch:
