@@ -22,6 +22,7 @@
 
 #include <openrts/dispatch/console.hpp>
 #include <openrts/dispatch/sounds.hpp>
+#include <openrts/net/crossings.hpp>
 #include <openrts/signalling/sim/line.hpp>
 #include <openrts/signalling/sim/remote.hpp>
 
@@ -54,6 +55,9 @@ public:
     [[nodiscard]] virtual std::unique_ptr<signalling::sim::Wire> wire() = 0;
     // The server's answer time, ms (below zero: not measured).
     [[nodiscard]] virtual double round_trip_ms() const = 0;
+    // Live level-crossing state and commands from the connected game server.
+    [[nodiscard]] virtual std::vector<net::CrossingStatePacket> crossings() const { return {}; }
+    virtual bool send_crossing_command(std::uint32_t, net::CrossingCommandKind) { return false; }
     // The selector's voice (dispatch/sounds.hpp): a frame of this console's
     // talk to the server, and the frames of the others' talks it relayed
     // here. A connection that carries none sends nothing and has nothing.

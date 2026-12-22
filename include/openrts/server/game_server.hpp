@@ -30,6 +30,7 @@ struct WagonDefinition;
 } // namespace openrts::formats
 
 namespace openrts::simulation {
+class CrossingSystem;
 class Electrification;
 class SignalSystem;
 class TrackNetwork;
@@ -336,6 +337,9 @@ public:
         float target_speed{}; // what it may run at now, m/s (driven)
     };
     [[nodiscard]] std::optional<TrafficSummary> traffic_of(std::uint32_t train) const;
+    // The server-authoritative level crossings, shared with the server window.
+    [[nodiscard]] simulation::CrossingSystem* crossings() noexcept;
+    [[nodiscard]] const simulation::CrossingSystem* crossings() const noexcept;
     // A train's head and its way, apart (2026-11-29). `head_at_rear`: its
     // head at its last car's end (true), its first car's (false), or none
     // (as its driver's cab says: RTS's ТЧД "Голова сзади" set or not).

@@ -187,6 +187,7 @@ struct Workplace::Impl {
     char connect_address[96] = "127.0.0.1";
     char connect_nick[32] = "";
     char connect_password[64] = "";
+    char crossing_filter[96] = "";
     bool picker_open = false;         // the seats' window over a seat already taken
     std::vector<char> pick_sections;  // its ДНЦ's sections ticked
     double rate_at = 0.0;             // the status line's traffic
@@ -2073,6 +2074,64 @@ struct Workplace::Impl {
         ImGui::EndDisabled();
     }
 
+    // The real line's road crossings: the server's state, commands sent back to it.
+    void crossings_part() {
+        if (!server || server->state() != ServerConnection::State::up) {
+            ui::wrapped_hint(tr("No live crossing data: connect to an openRTS server."));
+            return;
+        }
+        ImGui::InputTextWithHint("##arm_crossing_filter", tr("Search crossing by UID or state"), crossing_filter, sizeof crossing_filter);
+        const auto filter = ui::search_form(crossing_filter);
+        const auto states = server->crossings();
+        if (states.empty()) {
+            ui::wrapped_hint(tr("No level-crossing state has been received from the server."));
+            return;
+        }
+        for (const auto& crossing : states) {
+            const char* state = crossing.state == 2 ? tr("CLOSED") : crossing.state == 1 ? tr("WARNING") : tr("OPEN");
+            const std::string searchable = std::to_string(crossing.uid) + " " + state;
+            if (!filter.empty() && ui::search_form(searchable).find(filter) == std::string::npos) continue;
+            ImGui::PushID(static_cast<int>(crossing.uid));
+            ImGui::Text("%s #%u", tr("Crossing"), crossing.uid);
+            ImGui::SameLine();
+            ImGui::TextColored(crossing.state == 2 ? ImVec4(1.0f, 0.25f, 0.20f, 1.0f)
+                                                   : crossing.state == 1 ? ImVec4(1.0f, 0.72f, 0.20f, 1.0f)
+                                                                         : ImVec4(0.35f, 0.85f, 0.45f, 1.0f), "%s", state);
+            ImGui::Text("%s: %.0f%%", tr("Barrier position"), crossing.barrier_position * 100.0f);
+            if (crossing.flags & net::crossing_occupied) ImGui::TextColored(ImVec4(1.0f, 0.25f, 0.20f, 1.0f), "%s", tr("OCCUPIED"));
+            if (crossing.flags & net::crossing_train_approaching) ImGui::TextDisabled("%s", tr("Train approaching"));
+            if (crossing.flags & net::crossing_train_in_signal_zone) ImGui::TextDisabled("%s", tr("Train in signal zone"));
+            if (crossing.flags & net::crossing_route_reserved) ImGui::TextDisabled("%s", tr("Dispatcher route reserved"));
+            if (crossing.directions & 1u) ImGui::TextDisabled("%s", tr("Even direction approaching"));
+            if (crossing.directions & 2u) ImGui::TextDisabled("%s", tr("Odd direction approaching"));
+            ImGui::TextDisabled("%s: %s", tr("ZG"), crossing.flags & net::crossing_zg_enabled ? tr("ON") : tr("OFF"));
+            if (crossing.flags & net::crossing_signal_blocked)
+                ImGui::TextColored(ImVec4(1.0f, 0.25f, 0.20f, 1.0f), "%s", tr("Protecting signals: STOP"));
+            if (crossing.flags & net::crossing_emergency)
+                ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.15f, 1.0f), "%s", tr("EMERGENCY MODE"));
+            const auto command = [&](const char* label, const net::CrossingCommandKind kind) {
+                if (ImGui::SmallButton(label)) (void)server->send_crossing_command(crossing.uid, kind);
+            };
+            command(tr("Automatic"), net::CrossingCommandKind::automatic);
+            ImGui::SameLine();
+            command(tr("Manual"), net::CrossingCommandKind::manual_enable);
+            ImGui::SameLine();
+            command(tr("Close"), net::CrossingCommandKind::manual_close);
+            ImGui::SameLine();
+            command(tr("Open"), net::CrossingCommandKind::manual_open);
+            command(tr("Emergency open"), net::CrossingCommandKind::emergency_open);
+            ImGui::SameLine();
+            command(tr("Reset emergency"), net::CrossingCommandKind::reset_emergency);
+            command(tr("ZG ON"), net::CrossingCommandKind::zg_enable);
+            ImGui::SameLine();
+            command(tr("ZG OFF"), net::CrossingCommandKind::zg_disable);
+            ImGui::SameLine();
+            command(tr("Protect train signals"), net::CrossingCommandKind::protect_signals);
+            ImGui::Separator();
+            ImGui::PopID();
+        }
+    }
+
     // A real line's trains: whose each is and where. Nothing here moves one.
     void real_trains_part() {
         const auto& in = infra();
@@ -2271,6 +2330,7 @@ struct Workplace::Impl {
             ImGui::PopStyleColor();
             ui::wrapped_hint(tr("The time is the server's game time: no console runs it."));
             if (part("trains", tr("Trains"), true)) real_trains_part();
+            if (part("crossings", tr("Level crossings"), true)) crossings_part();
             if (part("faults", tr("Faults"), true)) real_faults_part();
             if (part("seats", tr("Seats: who holds what"), true)) seats_part();
             if (part("files", tr("Snapshot (a part)"), false)) files_part(time);

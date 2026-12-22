@@ -770,9 +770,15 @@ void SignalSystem::update(const std::span<const Train* const> trains, const doub
     // Flash timers.
     const auto flash = [&] {
         for (auto& head : heads_) {
-            if (!head.type || head.type->flash_on <= 0.0f) continue;
-            head.flash_timer += static_cast<float>(dt);
-            if (head.flash_timer > head.type->flash_on + head.type->flash_off) head.flash_timer = 0.0f;
+            if (head.type && head.type->flash_on > 0.0f) {
+                head.flash_timer += static_cast<float>(dt);
+                if (head.flash_timer > head.type->flash_on + head.type->flash_off) head.flash_timer = 0.0f;
+            }
+            if (head.crossing_repeater_flash) {
+                head.crossing_repeater_timer = std::fmod(head.crossing_repeater_timer + static_cast<float>(dt), 1.0f);
+            } else {
+                head.crossing_repeater_timer = 0.0f;
+            }
         }
     };
     if (dispatched_) {
@@ -1121,6 +1127,15 @@ void SignalSystem::set_authority(std::function<std::optional<double>(const Train
 
 void SignalSystem::set_player(std::function<bool(const Train&)> is_player) {
     impl_->player = std::move(is_player);
+}
+
+void SignalSystem::set_crossing_repeater_flash(const std::uint32_t signal_object, const bool on) {
+    for (auto& head : heads_) {
+        if (head.object != signal_object || !head.type) continue;
+        if (head.type->function != formats::SignalFunction::repeater) continue;
+        head.crossing_repeater_flash = on;
+        if (!on) head.crossing_repeater_timer = 0.0f;
+    }
 }
 
 void SignalSystem::set_override(const std::uint32_t head, const SignalOverride& value) {

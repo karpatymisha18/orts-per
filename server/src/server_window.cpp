@@ -37,6 +37,7 @@
 #include <imgui_impl_glfw.h>
 #include <imgui_impl_wgpu.h>
 
+#include <openrts/assets/route_content.hpp>
 #include <openrts/net/placement.hpp>
 #include <openrts/core/core.hpp>
 #include <openrts/core/installation.hpp>
@@ -50,6 +51,7 @@
 #include <openrts/server/packet_dump.hpp>
 #include <openrts/server/server_log.hpp>
 #include <openrts/server/signalling_route_host.hpp>
+#include <openrts/simulation/crossings.hpp>
 #include <openrts/simulation/electrification.hpp>
 #include <openrts/simulation/track_traveller.hpp>
 #include <openrts/trackmap/track_map.hpp>
@@ -463,6 +465,28 @@ public:
             if (const auto* node = route.network().node(1)) at = route.network().point(1, node->length * 0.5);
         }
         if (at) map_.centre_on(*at, 0.5);
+        // The server's own scheme uses the same world-object UIDs as its
+        // authoritative CrossingSystem; locate each crossing on its rail item.
+        if (const auto world = assets::RouteContent::open(route.vfs(), route.route_path())) {
+            for (const auto& [_, file] : world->world_tiles()) {
+                const auto tile = world->read_world_tile(file);
+                if (!tile.ok()) continue;
+                for (const auto& object : tile.objects) {
+                    if (object.kind != formats::WorldObjectKind::level_crossing || object.rail_items.empty()) continue;
+                    const auto item = object.rail_items.front();
+                    for (std::uint32_t node_id = 1; node_id < route.network().node_count(); ++node_id) {
+                        const auto* node = route.network().node(node_id);
+                        if (!node) continue;
+                        const auto found = std::find_if(node->items.begin(), node->items.end(),
+                                                        [item](const simulation::NetworkItem& entry) { return entry.item == item; });
+                        if (found == node->items.end()) continue;
+                        if (const auto point = route.network().point(node_id, found->offset))
+                            crossing_positions_[object.uid] = *point;
+                        break;
+                    }
+                }
+            }
+        }
         std::snprintf(time_, sizeof time_, "%s", clock_text(s_.game().time_of_day()).substr(0, 5).c_str());
     }
 
@@ -548,6 +572,7 @@ public:
         panel(tr("Trains"), "trains", [&] { trains_tab(); });
         panel(tr("Station routes"), "routes", [&] { routes_tab(); });
         panel(tr("Signals"), "signals", [&] { signals_tab(); });
+        panel(tr("Level crossings"), "crossings", [&] { crossings_tab(); });
         panel(tr("Players"), "players", [&] { players_tab(); });
         panel(tr("Industry"), "industry", [&] { industry_tab(); });
         panel(tr("Time and weather"), "clock", [&] { clock_tab(); });
@@ -593,7 +618,7 @@ public:
         ImGuiID bottom = 0;
         ImGuiID map = 0;
         ImGui::DockBuilderSplitNode(right, ImGuiDir_Down, 0.32f, &bottom, &map);
-        for (const char* id : {"trains", "routes", "signals", "players"}) ImGui::DockBuilderDockWindow(window_name(id).c_str(), left);
+        for (const char* id : {"trains", "routes", "signals", "crossings", "players"}) ImGui::DockBuilderDockWindow(window_name(id).c_str(), left);
         for (const char* id : {"log", "clock", "industry", "power", "retarders", "mods"}) ImGui::DockBuilderDockWindow(window_name(id).c_str(), bottom);
         ImGui::DockBuilderDockWindow(window_name("map").c_str(), map);
         if (auto* node = ImGui::DockBuilderGetNode(map))
@@ -607,6 +632,7 @@ public:
         const char* title = id == "trains"      ? tr("Trains")
                             : id == "routes"    ? tr("Station routes")
                             : id == "signals"   ? tr("Signals")
+                            : id == "crossings" ? tr("Level crossings")
                             : id == "players"   ? tr("Players")
                             : id == "industry"  ? tr("Industry")
                             : id == "clock"     ? tr("Time and weather")
@@ -820,6 +846,18 @@ private:
         map_.lines.clear();
         map_.marks.clear();
         map_.selected_train = selected_train_;
+        if (const auto* crossings = game.crossings()) {
+            for (const auto uid : crossings->ids()) {
+                const auto position = crossing_positions_.find(uid);
+                const auto* info = crossings->info(uid);
+                if (position == crossing_positions_.end() || !info) continue;
+                const ImU32 colour = info->closed ? IM_COL32(235, 45, 40, 255)
+                                      : info->warned ? IM_COL32(255, 190, 35, 255)
+                                                     : IM_COL32(45, 190, 90, 255);
+                map_.marks.push_back({.at = position->second, .colour = colour, .letter = "X",
+                                      .letter_colour = IM_COL32(255, 255, 255, 255), .radius = 8.0f});
+            }
+        }
         // The line (the Power supply tab's "on the map"): each stretch in
         // its supply type's colour (the .electrotype's), dead wire grey;
         // track without wire as it is. Read again every second (a section
@@ -1981,6 +2019,8 @@ private:
         auto& route = s_.route();
         std::string error;
         static constexpr const char* kinds[] = {"STATIC", "PLAYER", "TRAFFIC", "LOOSE"};
+        ImGui::InputTextWithHint("##train_filter", tr("Search by number, name, ID or driver"), train_filter_, sizeof train_filter_);
+        const auto train_filter = ui::search_form(train_filter_);
         // Its name as the map writes it, the columns sorted by a click on
         // their heads (the user 2026-12-19: the map had the name, the table
         // not; the heads did not sort).
@@ -2008,6 +2048,8 @@ private:
                 std::string who = t.owner.empty() ? (t.by_server ? std::string(tr("the server")) : std::string("-")) : t.owner;
                 for (const auto& o : t.owners) who += " + " + o;
                 std::string name = net::to_utf8(game.names(t.id).first);
+                const std::string searchable = std::to_string(t.number) + " " + std::to_string(t.id) + " " + name + " " + who;
+                if (!train_filter.empty() && ui::search_form(searchable).find(train_filter) == std::string::npos) continue;
                 rows.push_back({.t = std::move(t), .name = std::move(name), .who = std::move(who)});
             }
             if (const ImGuiTableSortSpecs* sort = ImGui::TableGetSortSpecs(); sort && sort->SpecsCount > 0) {
@@ -2751,13 +2793,79 @@ private:
         }
     }
 
+    void crossings_tab() {
+        auto* crossings = s_.game().crossings();
+        if (!crossings || crossings->size() == 0) {
+            ImGui::TextDisabled("%s", tr("No level crossings on this route"));
+            return;
+        }
+        ImGui::Text("%s: %zu    %s: %zu", tr("Level crossings"), crossings->size(), tr("Closed"), crossings->closed_count());
+        ImGui::InputTextWithHint("##crossing_filter", tr("Search by UID or state"), crossing_filter_, sizeof crossing_filter_);
+        const auto crossing_filter = ui::search_form(crossing_filter_);
+        ImGui::Separator();
+        for (const auto uid : crossings->ids()) {
+            const auto* info = crossings->info(uid);
+            if (!info) continue;
+            const std::string searchable = std::to_string(uid) + " " + (info->closed ? "CLOSED" : info->warned ? "WARNING" : "OPEN");
+            if (!crossing_filter.empty() && ui::search_form(searchable).find(crossing_filter) == std::string::npos) continue;
+            ImGui::PushID(static_cast<int>(uid));
+            ImGui::Text("%s #%u", tr("Crossing"), uid);
+            const char* state = info->closed ? tr("CLOSED") : info->warned ? tr("WARNING") : tr("OPEN");
+            ImGui::SameLine();
+            ImGui::TextColored(info->closed ? ImVec4(1.0f, 0.25f, 0.20f, 1.0f)
+                                            : info->warned ? ImVec4(1.0f, 0.72f, 0.20f, 1.0f)
+                                                           : ImVec4(0.35f, 0.85f, 0.45f, 1.0f), "%s", state);
+            ImGui::Text("%s: %.0f%%", tr("Barrier position"), info->barrier_position * 100.0);
+            ImGui::TextDisabled("%s: %s    %s: %s    %s: %s",
+                                tr("Train approaching"), info->train_approaching ? tr("Yes") : tr("No"),
+                                tr("Train on crossing"), info->occupied ? tr("Yes") : tr("No"),
+                                tr("Route reserved"), info->route_reserved ? tr("Yes") : tr("No"));
+            ImGui::TextDisabled("%s: %s    %s", tr("ZG"),
+                                info->zg_enabled ? tr("ON") : tr("OFF"),
+                                info->signal_blocked ? tr("Protecting signals: STOP") : tr("Protecting signals: normal"));
+            if (info->approach_even) ImGui::TextDisabled("%s", tr("Even direction approaching"));
+            if (info->approach_odd) ImGui::TextDisabled("%s", tr("Odd direction approaching"));
+            if (info->emergency_open)
+                ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.15f, 1.0f), "%s", tr("EMERGENCY MODE"));
+            if (!info->protecting_signal_items.empty()) {
+                const auto& signal_names = s_.route().signal_item_names();
+                ImGui::TextDisabled("%s:", tr("Protect train signals"));
+                for (const auto item : info->protecting_signal_items) {
+                    const auto name = signal_names.find(item);
+                    if (name == signal_names.end()) ImGui::BulletText("#%u", item);
+                    else ImGui::BulletText("%s (#%u)", name->second.c_str(), item);
+                }
+            }
+            bool automatic = !info->manual;
+            if (ImGui::Checkbox(tr("Automatic control"), &automatic))
+                crossings->set_manual_mode(uid, !automatic);
+            ImGui::SameLine();
+            if (ImGui::SmallButton(tr("Close crossing"))) crossings->manual_close(uid);
+            ImGui::SameLine();
+            if (ImGui::SmallButton(tr("Open crossing"))) crossings->manual_open(uid);
+            if (ImGui::SmallButton(tr("Emergency road release"))) crossings->emergency_open(uid);
+            ImGui::SameLine();
+            if (ImGui::SmallButton(tr("Reset emergency mode"))) crossings->reset_emergency_mode(uid);
+            if (ImGui::SmallButton(tr("Enable ZG"))) crossings->set_zg_enabled(uid, true);
+            ImGui::SameLine();
+            if (ImGui::SmallButton(tr("Disable ZG"))) crossings->set_zg_enabled(uid, false);
+            ImGui::SameLine();
+            if (ImGui::SmallButton(tr("Protect train signals"))) crossings->block_protecting_signals(uid);
+            ImGui::Separator();
+            ImGui::PopID();
+        }
+    }
+
     void signals_tab() {
         auto& game = s_.game();
         std::string error;
         ImGui::TextWrapped("%s", tr("A signal's own actions: right-click it on the map. Here: every signal of a type, and the defaults."));
+        ImGui::InputTextWithHint("##signal_filter", tr("Search signal type"), signal_filter_, sizeof signal_filter_);
+        const auto signal_filter = ui::search_form(signal_filter_);
         const char* type = type_ >= 0 && type_ < static_cast<int>(types_.size()) ? types_[static_cast<std::size_t>(type_)].c_str() : tr("a type...");
         if (ImGui::BeginCombo(tr("Signal type"), type)) {
             for (std::size_t i = 0; i < types_.size(); ++i) {
+                if (!signal_filter.empty() && ui::search_form(types_[i]).find(signal_filter) == std::string::npos) continue;
                 if (ImGui::Selectable(types_[i].c_str(), type_ == static_cast<int>(i))) type_ = static_cast<int>(i);
             }
             ImGui::EndCombo();
@@ -3259,11 +3367,15 @@ private:
 
     ServerSession& s_;
     trackmap::TrackMap map_;
+    std::map<std::uint32_t, simulation::TrackPoint> crossing_positions_;
     double retarder_sent_at_ = -1.0;
     std::map<std::uint32_t, std::string> names_; // signal object -> its name
     std::deque<std::string> log_;
     bool log_scroll_ = false;
     char command_[512]{};
+    char train_filter_[96]{};
+    char signal_filter_[96]{};
+    char crossing_filter_[96]{};
     char time_[16] = "12:00";
     float time_hours_ = 12.0f; // the Time and weather tab's slider
     // Its rain's and snow's strength and wind as being set (a slider held).

@@ -12,6 +12,7 @@
 
 #include <openrts/formats/route_world.hpp>
 #include <openrts/net/placement.hpp>
+#include <openrts/net/crossings.hpp>
 #include <openrts/net/play.hpp>
 #include <openrts/net/voice.hpp>
 #include <openrts/simulation/signals.hpp>
@@ -69,6 +70,10 @@ public:
     struct NetworkActions {
         std::function<void(std::uint32_t node, std::uint32_t branch)> throw_junction;
         std::function<void(std::uint32_t item, std::optional<formats::SignalAspect> aspect)> set_signal;
+        std::function<std::vector<net::CrossingStatePacket>()> crossings;
+        std::function<void(std::uint32_t uid, net::CrossingCommandKind command)> crossing_command;
+        struct CrossingMark { simulation::TrackPoint point; net::CrossingStatePacket state; std::string name; };
+        std::function<std::vector<CrossingMark>()> crossing_marks;
         // The console: a consist placed on the map goes to the server (it
         // stands there, nobody's, until given to a player); a train removed.
         // Empty: a player, who cannot.
@@ -343,6 +348,8 @@ private:
     // Its turning handle on the screen: beyond its end ahead.
     [[nodiscard]] ImVec2 radio_turn_handle(const net::RadioRectangle& rectangle) const;
     char consist_filter_[64]{};
+    char train_filter_[96]{};
+    char crossing_filter_[96]{};
     int consist_choice_ = -1;
     bool spawn_ai_ = true;
     // The consist put down (as the ТЧД console's train form): its type, 0

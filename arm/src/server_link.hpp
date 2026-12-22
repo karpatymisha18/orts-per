@@ -32,6 +32,8 @@ public:
     [[nodiscard]] std::unique_ptr<signalling::sim::Wire> wire() override;
     // The server's answer time, ms (below zero: not measured yet).
     [[nodiscard]] double round_trip_ms() const override;
+    [[nodiscard]] std::vector<net::CrossingStatePacket> crossings() const override;
+    bool send_crossing_command(std::uint32_t uid, net::CrossingCommandKind command) override;
     // The selector's voice: the game's voice package (net/voice.hpp) with
     // its selector's mark, by UDP when the connection has it, else TCP.
     void send_voice(const dispatch::VoicePacket& packet) override;

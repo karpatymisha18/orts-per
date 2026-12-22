@@ -8,6 +8,7 @@
 #include <openrts/server/voice_recorder.hpp>
 
 #include <openrts/net/datagram.hpp>
+#include <openrts/net/crossings.hpp>
 #include <openrts/net/v2/clock.hpp>
 #include <openrts/net/v2/messages.hpp>
 #include <openrts/net/v2/signalling.hpp>
@@ -37,6 +38,7 @@
 #include <openrts/simulation/car_data.hpp>
 #include <openrts/core/json5.hpp>
 #include <openrts/simulation/dispatcher.hpp>
+#include <openrts/simulation/crossings.hpp>
 #include <openrts/simulation/speed_limits.hpp>
 #include <openrts/simulation/train_run.hpp>
 #include <openrts/simulation/train_lights.hpp>
@@ -574,6 +576,9 @@ struct GameServer::Impl {
     std::optional<net::RouteHash> route_hash;
     std::unique_ptr<simulation::SpeedLimits> limits;
     std::unique_ptr<simulation::Dispatcher> dispatcher;
+    std::unique_ptr<simulation::CrossingSystem> crossings;
+    double crossing_step = 0.0;
+    double crossing_broadcast = -1.0;
     // The line for them on a route without sections (as a client's openRTS
     // has it: Electrification::load), else the dispatcher's (electro).
     std::unique_ptr<simulation::Electrification> own_line;
@@ -621,6 +626,7 @@ struct GameServer::Impl {
                 if (definition.ok()) route_limit = definition.speed_limit;
             }
             limits = std::make_unique<simulation::SpeedLimits>(network, route_limit);
+            if (crossings) crossings->set_speed_limits(limits.get());
         }
         if (!dispatcher) dispatcher = std::make_unique<simulation::Dispatcher>(network);
     }
@@ -2064,12 +2070,65 @@ struct GameServer::Impl {
         return out;
     }
 
+    // A set train route establishes the direction over the track it uses.
+    // Opposing numbered automatic-block heads on that track are dark while
+    // the route (or its approach-locking release) is still held. Their role
+    // comes from the route database's SignalUnit name and UnitFlags.
+    [[nodiscard]] bool direction_dark(const simulation::SignalHead& head) const {
+        if (!signals || !route_database || !head.placed || head.track_item >= item_unit.size()) return false;
+        const auto unit = item_unit[head.track_item];
+        if (unit < 0 || static_cast<std::size_t>(unit) >= route_database->signal_units.size()) return false;
+        const auto& signal_unit = route_database->signal_units[static_cast<std::size_t>(unit)];
+        // Numbered automatic-block signals are identified by the route
+        // database, not by sigcfg type names. Station letters (Ч, Н, Н1,
+        // ПН, etc.) are not through signals. Keep pure numeric and Roman
+        // numerals (2, 3, V, IV, ...) whose UnitFlags mark automatic block.
+        const auto numbered = [](const std::string_view name) {
+            if (name.empty()) return false;
+            const bool digits = std::all_of(name.begin(), name.end(), [](const unsigned char c) { return std::isdigit(c) != 0; });
+            const bool roman = std::all_of(name.begin(), name.end(), [](const unsigned char c) {
+                const auto upper = static_cast<char>(std::toupper(c));
+                return upper == 'I' || upper == 'V' || upper == 'X' || upper == 'L' || upper == 'C' || upper == 'D' || upper == 'M';
+            });
+            return digits || roman;
+        };
+        if ((signal_unit.flags & 4u) == 0 || !numbered(signal_unit.name)) return false;
+        const auto opposes_leg = [&](const simulation::RouteLeg& leg) {
+            for (const auto& span : leg.spans) {
+                if (span.node != head.node || span.forward == head.forward) continue;
+                const double low = (std::min)(span.from, span.to) - 0.5;
+                const double high = (std::max)(span.from, span.to) + 0.5;
+                if (head.offset >= low && head.offset <= high) return true;
+            }
+            return false;
+        };
+        for (const auto& [_, route] : routes) {
+            if (!route.shunting && !route.invitation && opposes_leg(route.leg)) return true;
+        }
+        // A cancelled route may still hold its approach section. Keep its
+        // direction until the same release logic lets the section go.
+        for (const auto& release : releasing) {
+            if (!release.route.shunting && !release.route.invitation && opposes_leg(release.route.leg)) return true;
+        }
+        // Routes set from the dispatcher's station-route list (0x450B) also
+        // establish a direction. They are tracked as Segments, not in the
+        // routes map alone: state 1 is set, 2 is partly set, and 3 is occupied
+        // by its train. Use the exact path chosen for that segment, including
+        // its reverse direction, so the opposing through signals go dark too.
+        for (const auto& segment : segments) {
+            if (segment.state != 1 && segment.state != 2 && segment.state != 3) continue;
+            const auto* leg = leg_of(segment.path, segment.reverse);
+            if (leg && opposes_leg(*leg)) return true;
+        }
+        return false;
+    }
+
     [[nodiscard]] Shown shown_of(const simulation::SignalHead& head) const {
         // The field +96 is the head's `enabled`, which rts_server.exe sets to
         // its object's mode before each run: 0 manual, 1 open, 2 automatic
         // block (live capture 2026-11-05).
         const float mode = signals && signals->dispatched() ? head.enabled : manual.contains(head.track_item) ? 0.0f : 1.0f;
-        return {.state = head.state, .draw_state = head.draw_state, .speed = head.speed, .mode = mode};
+        return {.state = head.state, .draw_state = direction_dark(head) ? -1.0f : head.draw_state, .speed = head.speed, .mode = mode};
     }
 
     [[nodiscard]] std::vector<net::SignalHeadState> head_states() const {
@@ -3318,6 +3377,44 @@ void GameServer::handle_package(const ConnectionId connection, const std::uint16
         }
         return;
     }
+    // Crossing commands are dispatcher controls, never signal_control telemetry.
+    if (id == P(Package::crossing_command)) {
+        const auto command = net::decode_crossing_command(body);
+        if (!command || (!user->console && !user->openrts)) return;
+        if (!impl.crossings) return;
+        if (command->uid == 0) {
+            if (command->command == net::CrossingCommandKind::mode_approach) {
+                impl.crossings->set_mode(simulation::CrossingMode::approach);
+                impl.crossing_broadcast = -1.0;
+            } else if (command->command == net::CrossingCommandKind::mode_rts) {
+                impl.crossings->set_mode(simulation::CrossingMode::rts);
+                impl.crossing_broadcast = -1.0;
+            }
+            return;
+        }
+        if (!impl.crossings->info(command->uid)) return;
+        bool accepted = false;
+        switch (command->command) {
+        case net::CrossingCommandKind::automatic: accepted = impl.crossings->set_manual_mode(command->uid, false); break;
+        case net::CrossingCommandKind::manual_close: accepted = impl.crossings->manual_close(command->uid); break;
+        case net::CrossingCommandKind::manual_open: accepted = impl.crossings->manual_open(command->uid); break;
+        case net::CrossingCommandKind::emergency_open: accepted = impl.crossings->emergency_open(command->uid); break;
+        case net::CrossingCommandKind::reset_emergency: accepted = impl.crossings->reset_emergency_mode(command->uid); break;
+        case net::CrossingCommandKind::zg_enable: accepted = impl.crossings->set_zg_enabled(command->uid, true); break;
+        case net::CrossingCommandKind::zg_disable: accepted = impl.crossings->set_zg_enabled(command->uid, false); break;
+        case net::CrossingCommandKind::protect_signals: accepted = impl.crossings->block_protecting_signals(command->uid); break;
+        case net::CrossingCommandKind::manual_enable: accepted = impl.crossings->set_manual_mode(command->uid, true); break;
+        case net::CrossingCommandKind::mode_approach:
+        case net::CrossingCommandKind::mode_rts: break; // Global modes require UID 0, handled above.
+        }
+        if (accepted) {
+            impl.note(trf("%s: crossing %u command %u", utf8(user->nick).c_str(), command->uid,
+                          static_cast<unsigned>(command->command)));
+            impl.crossing_broadcast = -1.0;
+        }
+        return;
+    }
+
     // A console's RTS packages (Legacy): its hand route and its junctions.
     if (user->console && id == P(Package::route_left)) {
         net::WireReader r(body);
@@ -4694,6 +4791,66 @@ void GameServer::tick(const double now) {
             ring_approaches();
         }
     }
+
+    // The server owns crossing decisions. Use the same route placements and
+    // signal/dispatcher state as the rest of the server, then replicate them.
+    if (impl.crossings) {
+        impl.crossing_step += dt;
+        int steps = 0;
+        while (impl.crossing_step >= simulation::train_step && steps++ < 4) {
+            std::vector<const simulation::Train*> placed;
+            for (const auto& [_, train] : impl.trains)
+                if (train.run.train && train.run.train->placed()) placed.push_back(train.run.train.get());
+            impl.crossings->update(placed, simulation::train_step, impl.signals, impl.dispatcher.get());
+            // The dispatcher's held routes are authoritative here; include
+            // every LevelCr rail item lying on one of their reserved spans.
+            std::vector<std::uint32_t> reserved_crossing_items;
+            const auto& track_items = impl.network.database().items;
+            for (const auto& [_, route] : impl.routes) {
+                for (const auto& span : route.leg.spans) {
+                    const auto* node = impl.network.node(span.node);
+                    if (!node) continue;
+                    const double low = (std::min)(span.from, span.to) - 0.5;
+                    const double high = (std::max)(span.from, span.to) + 0.5;
+                    for (const auto& item : node->items) {
+                        if (item.offset < low || item.offset > high || item.item >= track_items.size()) continue;
+                        if (track_items[item.item].kind == formats::TrackItemKind::level_crossing)
+                            reserved_crossing_items.push_back(item.item);
+                    }
+                }
+            }
+            impl.crossings->set_route_reserved_items(reserved_crossing_items);
+            impl.crossing_step -= simulation::train_step;
+        }
+        impl.crossing_step = std::min(impl.crossing_step, simulation::train_step);
+        if (impl.crossing_broadcast < 0.0 || now - impl.crossing_broadcast >= 0.1) {
+            impl.crossing_broadcast = now;
+            for (const auto uid : impl.crossings->ids()) {
+                const auto* info = impl.crossings->info(uid);
+                if (!info) continue;
+                std::uint8_t flags = 0;
+                if (info->occupied) flags |= net::crossing_occupied;
+                if (info->train_approaching) flags |= net::crossing_train_approaching;
+                if (info->train_in_signal_zone) flags |= net::crossing_train_in_signal_zone;
+                if (info->zg_enabled) flags |= net::crossing_zg_enabled;
+                if (info->signal_blocked) flags |= net::crossing_signal_blocked;
+                if (info->emergency_open) flags |= net::crossing_emergency;
+                if (info->manual) flags |= net::crossing_manual;
+                if (info->route_reserved) flags |= net::crossing_route_reserved;
+                const auto state = net::encode_crossing_state({
+                    .uid = uid,
+                    .state = static_cast<std::uint8_t>(info->state),
+                    .flags = flags,
+                    .directions = static_cast<std::uint8_t>((info->approach_even ? 1u : 0u) | (info->approach_odd ? 2u : 0u)),
+                    .barrier_position = static_cast<float>(std::clamp(info->barrier_position, 0.0, 1.0)),
+                    .close_remaining = static_cast<float>((std::max)(0.0, info->close_remaining)),
+                });
+                const auto bytes = framed(P(Package::crossing_state), state);
+                for (const auto& [_, user] : impl.users)
+                    if ((user.playing || user.console) && user.connection) transport_.send(user.connection, bytes);
+            }
+        }
+    }
 }
 
 // ---- the trains the server runs (docs/car-architecture.md step 5 part 6) ----------------
@@ -4702,6 +4859,25 @@ void GameServer::set_content(const core::Vfs* vfs, core::VirtualPath route, cons
     impl_->vfs = vfs;
     impl_->route = std::move(route);
     impl_->route_database = database;
+    // Keep the route database's SignalUnit index for every TDB signal item:
+    // numbered automatic-block signals are classified from UnitFlags/name.
+    impl_->item_unit = database ? simulation::signal_units_by_item(impl_->network, *database) : std::vector<std::int32_t>{};
+    impl_->crossings = std::make_unique<simulation::CrossingSystem>(impl_->network);
+    impl_->crossing_step = 0.0;
+    if (vfs) {
+        const auto content = assets::RouteContent::open(*vfs, impl_->route);
+        for (const auto& [_, file] : content->world_tiles()) {
+            const auto tile = content->read_world_tile(file);
+            if (!tile.ok()) continue;
+            for (const auto& object : tile.objects)
+                if (object.kind == formats::WorldObjectKind::level_crossing) impl_->crossings->add(object);
+        }
+        float route_limit = 0.0f;
+        const auto definition = formats::load_route_definition(*vfs, impl_->route);
+        if (definition.ok()) route_limit = definition.speed_limit;
+        if (!impl_->limits) impl_->limits = std::make_unique<simulation::SpeedLimits>(impl_->network, route_limit);
+        impl_->crossings->set_speed_limits(impl_->limits.get());
+    }
     impl_->route_hash.reset();
     // openRTS's own cargo kinds (their codes from 1000 as the players' openRTS numbers them).
     impl_->cargo_kinds = vfs ? formats::load_cargo_kinds(*vfs) : formats::CargoKinds{};
@@ -6515,6 +6691,10 @@ std::optional<GameServer::TrafficSummary> GameServer::traffic_of(const std::uint
     s.own_speeds = t->traffic_top <= 0.0f && t->traffic_acceleration <= 0.0f && t->traffic_deceleration <= 0.0f;
     return s;
 }
+
+simulation::CrossingSystem* GameServer::crossings() noexcept { return impl_->crossings.get(); }
+
+const simulation::CrossingSystem* GameServer::crossings() const noexcept { return impl_->crossings.get(); }
 
 std::vector<GameServer::WaitingSummary> GameServer::waiting_routes() const {
     std::vector<WaitingSummary> out;
