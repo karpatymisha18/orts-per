@@ -1858,9 +1858,9 @@ struct GameServer::Impl {
     }
 
     // A set train route establishes the direction over the track it uses.
-    // Opposing through heads on that same interstation track are dark while
-    // the route (or its approach-locking release) is still held. Entry/exit,
-    // distance, shunting and route-indicator heads are not classified here.
+    // Opposing numbered automatic-block heads on that track are dark while
+    // the route (or its approach-locking release) is still held. Their role
+    // comes from the route database's SignalUnit name and UnitFlags.
     [[nodiscard]] bool direction_dark(const simulation::SignalHead& head) const {
         if (!signals || !route_database || !head.placed || head.track_item >= item_unit.size()) return false;
         const auto unit = item_unit[head.track_item];
