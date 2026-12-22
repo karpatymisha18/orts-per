@@ -80,6 +80,19 @@ const std::string yg_assembly =
     "MOV AX,next_state\r\nMOV BX,5\r\nCMPE AX,BX\r\nMOV BX,next_state\r\nMOV CX,6\r\nCMPE BX,CX\r\nOR AX,BX\r\n"
     "JZ if2\r\nMOV BX,4\r\nMOV draw_state,BX\r\nJMP else2\r\n:if2\r\n:else2\r\n:else1\r\nJMP else0\r\n:if0\r\n:else0\r\n";
 
+void test_signal_block_system() {
+    using formats::SignalBlockSystem;
+    check(formats::signal_block_system("predupr") == SignalBlockSystem::semi_automatic, "НАБ: predupr");
+    check(formats::signal_block_system("PREDUP_ABC") == SignalBlockSystem::semi_automatic, "НАБ: predup* is case-insensitive");
+    check(formats::signal_block_system("T_Head_YG") == SignalBlockSystem::semi_automatic, "НАБ: T_Head_YG");
+    check(formats::signal_block_system("PredVhod") == SignalBlockSystem::automatic, "АБ: PredVhod");
+    check(formats::signal_block_system("prodABC") == SignalBlockSystem::automatic, "АБ: prod*");
+    check(formats::signal_block_system("t_head_yrg") == SignalBlockSystem::automatic, "АБ: t_head_yrg");
+    check(formats::signal_block_system("T_HEAD_YGR") == SignalBlockSystem::automatic, "АБ: t_head_ygr");
+    check(formats::signal_block_system("proh3L_AB3") == SignalBlockSystem::automatic, "АБ: proh3L family");
+    check(formats::signal_block_system("some_other_signal") == SignalBlockSystem::unknown, "unlisted script is not guessed");
+}
+
 void test_compiler() {
     const auto file = formats::compile_signal_scripts(yg_source);
     check(file.scripts.size() == 1, "one script");
@@ -875,6 +888,7 @@ void test_uspensk_names(const std::filesystem::path& root) {
 } // namespace
 
 int main(int argc, char* argv[]) {
+    test_signal_block_system();
     test_compiler();
     test_system();
     test_other_train();
