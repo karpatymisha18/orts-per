@@ -2079,10 +2079,15 @@ struct GameServer::Impl {
         const auto unit = item_unit[head.track_item];
         if (unit < 0 || static_cast<std::size_t>(unit) >= route_database->signal_units.size()) return false;
         const auto& signal_unit = route_database->signal_units[static_cast<std::size_t>(unit)];
-        // Numbered automatic-block signals are identified by the route
-        // database, not by sigcfg type names. Station letters (Ч, Н, Н1,
-        // ПН, etc.) are not through signals. Keep pure numeric and Roman
-        // numerals (2, 3, V, IV, ...) whose UnitFlags mark automatic block.
+        // Through-signal script families used by MSTS routes. Some routes
+        // store these units with a descriptive name (or without the
+        // automatic-block UnitFlags bit), so requiring a numeric/Roman
+        // SignalUnit name alone misses them. The script is resolved from
+        // sigcfg/sigscr for this exact head, keeping the opposite head on
+        // the same mast independent.
+        const auto& script = head.script ? head.script->name : std::string{};
+        const bool named_through = script == "proh3l" || script == "proh3lt" || script == "proh3l_ab3";
+        // Generic numbered automatic-block signals remain supported too.
         const auto numbered = [](const std::string_view name) {
             if (name.empty()) return false;
             const bool digits = std::all_of(name.begin(), name.end(), [](const unsigned char c) { return std::isdigit(c) != 0; });
@@ -2092,7 +2097,7 @@ struct GameServer::Impl {
             });
             return digits || roman;
         };
-        if ((signal_unit.flags & 4u) == 0 || !numbered(signal_unit.name)) return false;
+        if (!named_through && ((signal_unit.flags & 4u) == 0 || !numbered(signal_unit.name))) return false;
         const auto opposes_leg = [&](const simulation::RouteLeg& leg) {
             for (const auto& span : leg.spans) {
                 if (span.node != head.node || span.forward == head.forward) continue;
