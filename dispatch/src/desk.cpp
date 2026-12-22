@@ -1461,6 +1461,18 @@ void Desk::build_object() {
                      : open ? Chip{trf("open: %s", aspect_text(s.shown)), s.shown == sg::Aspect::green ? Tone::ok : Tone::warn, ""}
                             : Chip{tr("closed (a signal)"), Tone::neutral, ""};
         prop(tr("Kind"), trf("%s, %s", signal_kind_text(g), g.dir > 0 ? tr("odd (a direction)") : tr("even (a direction)")));
+        if (g.kind == sg::SignalKind::block && g.stretch != sg::StretchId::none &&
+            ix(g.stretch) < in.stretches.size() && g.stretch_track < in.at(g.stretch).tracks.size() &&
+            ix(g.stretch) < st.stretches.size() && g.stretch_track < st.stretches[ix(g.stretch)].size()) {
+            const auto& track = in.at(g.stretch).tracks[g.stretch_track];
+            const auto& direction = st.stretches[ix(g.stretch)][g.stretch_track];
+            prop(tr("Block system"), track.one_way ? "АБ" : "НАБ");
+            prop(tr("Block direction"), direction.dir > 0 ? tr("odd direction") : tr("even direction"));
+            if (direction.changing_until > client_.clock.tick)
+                prop(tr("Direction change"), tr("changing"), Tone::warn);
+            else if (direction.asked != 0)
+                prop(tr("Direction change"), tr("waiting for neighbouring consent"), Tone::warn);
+        }
         prop(tr("Aspect"), aspect_text(s.shown), open ? Tone::warn : Tone::normal);
         if (const auto* inst = instance_from(id, true)) {
             const auto& r = in.at(inst->route);
