@@ -1,4 +1,5 @@
 #include <openrts/simulation/track_network.hpp>
+#include <openrts/formats/route_world.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -22,8 +23,9 @@ void TrackNetwork::set_rail_joint_layout(const RailJointLayout layout) {
     rail_joints_.set_layout(layout, lengths);
 }
 
-TrackNetwork::TrackNetwork(formats::TrackDatabase database, formats::TrackSectionLibrary sections)
-    : database_(std::move(database)), sections_(std::move(sections)) {
+TrackNetwork::TrackNetwork(formats::TrackDatabase database, formats::TrackSectionLibrary sections,
+                           std::vector<LevelCrossing> crossings)
+    : database_(std::move(database)), sections_(std::move(sections)), crossings_(std::move(crossings)) {
     nodes_.resize(database_.nodes.size());
     for (const auto& source : database_.nodes) {
         if (source.index == 0) continue;
@@ -99,7 +101,19 @@ std::unique_ptr<TrackNetwork> TrackNetwork::load(const core::Vfs& vfs, const cor
         if (error) *error = "track database: " + database.error;
         return nullptr;
     }
-    return std::make_unique<TrackNetwork>(std::move(database), std::move(sections));
+    std::vector<LevelCrossing> crossings;
+    if (const auto world = route.resolve("WORLD")) {
+        for (const auto& entry : vfs.list(*world)) {
+            if (entry.directory || core::fold_case(entry.path.extension()) != ".w") continue;
+            auto tile = formats::load_world_tile(vfs, entry.path);
+            if (!tile.ok()) continue;
+            for (const auto& object : tile.objects) {
+                if (object.kind != formats::WorldObjectKind::level_crossing || object.rail_items.empty()) continue;
+                crossings.push_back({object.uid, object.rail_items});
+            }
+        }
+    }
+    return std::make_unique<TrackNetwork>(std::move(database), std::move(sections), std::move(crossings));
 }
 
 const NetworkNode* TrackNetwork::node(const std::uint32_t index) const {
