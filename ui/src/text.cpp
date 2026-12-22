@@ -3646,6 +3646,7 @@ const std::unordered_map<std::string_view, const char*>& russian() {
         {"ZG OFF", "ЗГ ВЫКЛ"},
         {"No level crossings on this route", "На цьому маршруті немає переїздів"},
         {"Search by number, name, ID or driver", "Пошук за номером, назвою, ID або машиністом"},
+        {"Search by number, name or ID", "Поиск по номеру, имени или ID"},
         {"Search by UID or state", "Пошук за UID або станом"},
         {"Search signal type", "Пошук типу світлофора"},
         {"Search crossing by UID or state", "Пошук переїзду за UID або станом"},
