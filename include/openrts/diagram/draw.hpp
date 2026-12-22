@@ -98,6 +98,7 @@ struct Pick {
 struct LiveState {
     std::map<std::string, SwitchState, std::less<>> switches; // missing: plus, or as its route sets it
     std::map<std::string, SignalState, std::less<>> signals;
+    std::map<std::uint32_t, std::uint8_t> crossings; // server state: 0 open, 1 warning, 2 closed
     std::set<std::string, std::less<>> occupied;
     std::set<std::string, std::less<>> nodata;
     bool nodata_all = false;
