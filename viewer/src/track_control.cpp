@@ -2448,6 +2448,10 @@ void TrackControl::draw_panel(TrainView& trains, simulation::SignalSystem* signa
             const char* block_label = block_system == formats::SignalBlockSystem::automatic ? tr("АБ")
                                       : block_system == formats::SignalBlockSystem::semi_automatic ? tr("НАБ") : nullptr;
             if (block_label) ImGui::TextColored(ImVec4(0.25f, 0.85f, 0.95f, 1.0f), tr("Block system: %s"), block_label);
+            if (block_label && !read_only_ && network_actions_.block_direction) {
+                ImGui::SameLine();
+                if (ImGui::SmallButton(tr("Change direction"))) network_actions_.block_direction(head.track_item);
+            }
             ImGui::TextWrapped(tr("%s: aspect %s, draw state %.0f, enabled %.0f, block %d, route %d, mode %s%s"),
                                head.type ? head.type->name.c_str() : "?", formats::to_string(head.aspect()), head.draw_state,
                                head.enabled, signals->block_state(h), signals->route_set(h), mode_names[mode],

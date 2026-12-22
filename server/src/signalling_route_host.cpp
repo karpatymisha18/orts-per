@@ -112,6 +112,7 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
     };
     std::vector<BlockLamp> block_lamps;
     std::set<std::uint32_t> block_items;
+    std::map<std::uint32_t, sg::SignalId> block_signal_by_item;
     std::set<std::uint32_t> direction_excluded_heads;
 
     std::map<std::uint64_t, std::string> asked; // the server's console's commands not yet answered: what they were
@@ -215,6 +216,7 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
                         if (const auto unit = signals->unit_of_item(item)) {
                             block_lamps.push_back({static_cast<sg::SignalId>(i), *unit});
                             block_items.insert(item);
+                            block_signal_by_item.emplace(item, static_cast<sg::SignalId>(i));
                             break;
                         }
                     }
@@ -963,7 +965,7 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
         const auto word = words.size() > 1 ? core::fold_case(words[1]) : std::string();
         const auto help = [] {
             return std::string(tr("signalling [stations | trains | routes <station> [<signal>] | route <station> <signal> <end> [shunt] | cancel <station> "
-                                  "<signal> | switch <station> <number> plus|minus | direction <stretch-index> <track-index> | consent <stretch-index> <track-index> on|off | seats | free <name> | auto <station>|all on|off | snapshot]: "
+                                  "<signal> | switch <station> <number> plus|minus | direction <stretch-index> <track-index> | direction-item <signal-item> | consent <stretch-index> <track-index> on|off | seats | free <name> | auto <station>|all on|off | snapshot]: "
                                   "the interlocking on the route; a station by its name, its beginning or its number in `signalling stations`"));
         };
         if (word.empty()) return status();
@@ -999,6 +1001,22 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
             out = static_cast<std::size_t>(parsed);
             return true;
         };
+        if (word == "direction-item" && words.size() >= 3) {
+            std::size_t item = 0;
+            if (!index_of(words[2], item) || item > 0xFFFFFFFFu) return tr("invalid signal item");
+            const auto found = block_signal_by_item.find(static_cast<std::uint32_t>(item));
+            if (found == block_signal_by_item.end()) return tr("this signal is not bound to a reversible block track");
+            const auto& signal = in.at(found->second);
+            if (signal.stretch == sg::StretchId::none || signal.stretch >= in.stretches.size() ||
+                signal.stretch_track >= in.at(signal.stretch).tracks.size())
+                return tr("this signal has no block direction in the route interlocking");
+            const auto& track = in.at(signal.stretch).tracks[signal.stretch_track];
+            if (track.one_way) return tr("this is a one-way АБ track: its direction does not change");
+            (void)submit(sg::ChangeDirection{signal.stretch, signal.stretch_track},
+                         trf("the dispatcher changes direction from signal item %u", static_cast<unsigned>(item)));
+            return trf("%s, track %s: direction change asked; occupancy and opposing routes are checked",
+                       in.at(signal.stretch).name.c_str(), track.name.c_str());
+        }
         if ((word == "direction" || word == "consent") && words.size() >= (word == "direction" ? 4u : 5u)) {
             std::size_t stretch = 0, track = 0;
             if (!index_of(words[2], stretch) || !index_of(words[3], track) || stretch >= in.stretches.size() ||

@@ -419,6 +419,9 @@ void ConsolePanel::placements(NetSession& net, TrainView& trains) {
 }
 
 void ConsolePanel::draw(NetSession& net, TrainView& trains, TrackControl* map, const core::Vfs& vfs) {
+    if (map) map->set_block_direction_action([&net](const std::uint32_t item) {
+        net.send_command("signalling direction-item " + std::to_string(item));
+    });
     ImGui::SetNextWindowSize(ImVec2(520.0f, 640.0f), ImGuiCond_FirstUseEver);
     // Room for the dispatching tab's two columns at the first opening.
     ImGui::SetNextWindowSize(ImVec2(900.0f, 620.0f), ImGuiCond_FirstUseEver);

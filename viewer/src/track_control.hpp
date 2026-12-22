@@ -72,6 +72,7 @@ public:
         std::function<void(std::uint32_t item, std::optional<formats::SignalAspect> aspect)> set_signal;
         std::function<std::vector<net::CrossingStatePacket>()> crossings;
         std::function<void(std::uint32_t uid, net::CrossingCommandKind command)> crossing_command;
+        std::function<void(std::uint32_t item)> block_direction;
         struct CrossingMark { simulation::TrackPoint point; net::CrossingStatePacket state; std::string name; };
         std::function<std::vector<CrossingMark>()> crossing_marks;
         // The console: a consist placed on the map goes to the server (it
@@ -180,6 +181,7 @@ public:
     // The train picked on the map (as drawn here, 0 none).
     [[nodiscard]] std::uint64_t selected() const noexcept { return selected_; }
     void set_network_actions(NetworkActions actions) { network_actions_ = std::move(actions); }
+    void set_block_direction_action(std::function<void(std::uint32_t item)> action) { network_actions_.block_direction = std::move(action); }
     // The console's hand on the line (NetworkActions' set_section_source,
     // set_substation, power_loads), after set_network_actions.
     void set_power_actions(std::function<void(std::uint32_t, int)> section, std::function<void(std::uint32_t, bool)> substation,
