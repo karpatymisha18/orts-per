@@ -337,7 +337,7 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
             for (const auto head : signals->unit_heads(binding.unit)) {
                 // Do not take over a head already controlled by another
                 // explicit override (e.g. a diagnostic or an activity).
-                if (!signals->override_of(head)) excluded.insert(head);
+                if (!signals->override_of(head) || direction_excluded_heads.contains(head)) excluded.insert(head);
             }
         }
         for (const auto head : direction_excluded_heads) {
