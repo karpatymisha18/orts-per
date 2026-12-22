@@ -49,7 +49,8 @@ namespace {
 [[nodiscard]] bool is_crossing_protecting_head(const SignalHead& head) {
     // Every normal train signal facing a crossing is a candidate protector;
     // the track path links it only to the next crossing before the next signal.
-    return (head.type && head.type->function == formats::SignalFunction::normal) ||
+    return (head.type && (head.type->function == formats::SignalFunction::normal ||
+                              head.type->function == formats::SignalFunction::shunting)) ||
            is_dedicated_crossing_head(head);
 }
 
@@ -107,6 +108,7 @@ void CrossingSystem::remove(const std::uint32_t uid) {
 
 void CrossingSystem::clear() {
     for (auto& [_, crossing] : crossings_) restore_manual_signal_block(crossing);
+    saved_panel_signal_aspects_.clear();
     if (flash_system_) {
         for (const auto object : flashing_signal_objects_) flash_system_->set_crossing_repeater_flash(object, false);
         for (const auto head : interlocked_signal_heads_) {
@@ -418,19 +420,70 @@ void CrossingSystem::update_rts(std::span<const Train* const> trains, const doub
     }
 }
 
+void CrossingSystem::update_panel_signal_interlocks(SignalSystem* signals) {
+    if (!signals || !signals->dispatched()) return;
+
+    std::unordered_set<std::uint32_t> desired_units;
+    for (const auto& [_, crossing] : crossings_) {
+        if (!crossing.info.closed) continue;
+        glm::dvec2 sum{0.0, 0.0};
+        std::size_t count = 0;
+        for (const auto rail : crossing.rail_items) {
+            const auto place = item_place_.find(rail);
+            if (place == item_place_.end()) continue;
+            const auto point = network_.point(place->second.node, place->second.offset);
+            if (!point) continue;
+            sum += world_xz(*point);
+            ++count;
+        }
+        if (count == 0) continue;
+        const auto centre = sum / static_cast<double>(count);
+        for (const auto& head : signals->heads()) {
+            if (!head.placed || !head.type ||
+                head.type->function != formats::SignalFunction::normal) continue;
+            const auto point = network_.point(head.node, head.offset);
+            if (!point || glm::distance(world_xz(*point), centre) > 500.0) continue;
+            const auto unit = signals->unit_of_item(head.track_item);
+            if (unit && signals->unit_pinned(*unit)) desired_units.insert(*unit);
+        }
+    }
+
+    for (const auto& [unit, aspect] : saved_panel_signal_aspects_) {
+        if (!desired_units.contains(unit)) signals->hold_aspect(unit, aspect, true);
+    }
+    for (const auto unit : desired_units) {
+        if (saved_panel_signal_aspects_.contains(unit)) continue;
+        saved_panel_signal_aspects_.emplace(unit, signals->unit_aspect(unit));
+    }
+    for (const auto unit : desired_units)
+        // STOP is dark on some route signal types; STOP_AND_PROCEED is the
+        // red-lit restrictive indication available to those heads.
+        signals->hold_aspect(unit, formats::SignalAspect::stop_and_proceed, true);
+
+    for (auto it = saved_panel_signal_aspects_.begin(); it != saved_panel_signal_aspects_.end();) {
+        if (!desired_units.contains(it->first)) it = saved_panel_signal_aspects_.erase(it);
+        else ++it;
+    }
+}
+
 void CrossingSystem::set_signal_namer(std::function<std::string(std::uint32_t)> namer) {
     signal_namer_ = std::move(namer);
 }
 
 void CrossingSystem::restore_manual_signal_block(Crossing& crossing) {
-    if (!crossing.manual_signal_block) return;
     if (flash_system_ && flash_system_->dispatched()) {
-        refresh_signal_links(flash_system_);
-        std::unordered_set<std::uint32_t> units;
-        for (const auto item : crossing.info.protecting_signal_items) {
-            if (const auto unit = flash_system_->unit_of_item(item)) units.insert(*unit);
+        for (const auto& [unit, aspect] : saved_panel_signal_aspects_)
+            flash_system_->hold_aspect(unit, aspect, true);
+        saved_panel_signal_aspects_.clear();
+
+        if (crossing.manual_signal_block) {
+            refresh_signal_links(flash_system_);
+            std::unordered_set<std::uint32_t> units;
+            for (const auto item : crossing.info.protecting_signal_items) {
+                if (const auto unit = flash_system_->unit_of_item(item)) units.insert(*unit);
+            }
+            for (const auto unit : units) flash_system_->restore_defaults(unit);
         }
-        for (const auto unit : units) flash_system_->restore_defaults(unit);
     }
     crossing.manual_signal_block = false;
     crossing.info.signal_blocked = false;
@@ -642,6 +695,11 @@ void CrossingSystem::update_rts_zg_interlocking(SignalSystem* signals) {
 void CrossingSystem::update(const std::span<const Train* const> trains, const double elapsed, SignalSystem* signals, const Dispatcher* dispatcher) {
     if (signals != flash_system_) {
         if (flash_system_) {
+            if (flash_system_->dispatched()) {
+                for (const auto& [unit, aspect] : saved_panel_signal_aspects_)
+                    flash_system_->hold_aspect(unit, aspect, true);
+            }
+            saved_panel_signal_aspects_.clear();
             for (const auto object : flashing_signal_objects_) flash_system_->set_crossing_repeater_flash(object, false);
             for (const auto head : interlocked_signal_heads_) {
                 const auto saved = saved_signal_overrides_.find(head);
@@ -661,6 +719,7 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
         update_rts(trains, elapsed);
         update_rts_zg_interlocking(signals);
         update_repeater_flashing(signals);
+        update_panel_signal_interlocks(signals);
         return;
     }
     for (auto& [_, crossing] : crossings_) {
@@ -1166,6 +1225,7 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
 
         update_repeater_flashing(signals);
     }
+    update_panel_signal_interlocks(signals);
 }
 
 void CrossingSystem::apply_server_state(const std::uint32_t uid, const std::uint8_t state, const std::uint8_t flags,
@@ -1340,6 +1400,21 @@ bool CrossingSystem::reset_emergency_mode(const std::uint32_t uid) {
     crossing.held = false;
     crossing.release = 0.0;
     return true;
+}
+
+void CrossingSystem::set_route_reserved_items(const std::span<const std::uint32_t> rail_items) {
+    std::unordered_set<std::uint32_t> reserved;
+    for (const auto item : rail_items) {
+        const auto found = by_rail_item_.find(item);
+        if (found == by_rail_item_.end()) continue;
+        reserved.insert(found->second.begin(), found->second.end());
+    }
+    for (auto& [uid, crossing] : crossings_) {
+        const bool held = reserved.contains(uid);
+        crossing.route_reserved_now = crossing.route_reserved_now || held;
+        crossing.info.route_reserved = crossing.route_reserved_now;
+        crossing.info.protected_by_train = crossing.info.protected_by_train || crossing.route_reserved_now;
+    }
 }
 
 void CrossingSystem::set_barrier_position(const std::uint32_t uid, const double position) {

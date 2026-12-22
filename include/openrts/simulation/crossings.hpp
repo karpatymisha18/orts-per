@@ -122,6 +122,7 @@ public:
     bool set_zg_enabled(std::uint32_t uid, bool enabled);
     bool set_protecting_signal_mode(std::uint32_t uid, UnitMode mode);
     void set_barrier_position(std::uint32_t uid, double position);
+    void set_route_reserved_items(std::span<const std::uint32_t> rail_items);
     void apply_server_state(std::uint32_t uid, std::uint8_t state, std::uint8_t flags, double barrier_position,
                             double close_remaining, std::uint8_t approach_directions = 0);
     [[nodiscard]] std::vector<std::uint32_t> ids() const;
@@ -178,6 +179,7 @@ private:
     };
 
     void restore_manual_signal_block(Crossing& crossing);
+    void update_panel_signal_interlocks(SignalSystem* signals);
     void recompute(Crossing& crossing);
     void rebuild_max_approach();
     void update_approach(std::span<const Train* const> trains, double elapsed);
@@ -197,6 +199,7 @@ private:
     std::unordered_set<std::uint32_t> flashing_signal_objects_;
     std::unordered_set<std::uint32_t> interlocked_signal_heads_;
     std::unordered_map<std::uint32_t, std::optional<SignalOverride>> saved_signal_overrides_;
+    std::unordered_map<std::uint32_t, formats::SignalAspect> saved_panel_signal_aspects_;
     SignalSystem* flash_system_ = nullptr;
     double max_approach_ = 0.0;
 };

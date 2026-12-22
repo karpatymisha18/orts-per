@@ -10,6 +10,7 @@
 
 #include <openrts/formats/route_world.hpp>
 #include <openrts/net/placement.hpp>
+#include <openrts/net/crossings.hpp>
 #include <openrts/net/play.hpp>
 #include <openrts/net/voice.hpp>
 #include <openrts/simulation/signals.hpp>
@@ -67,6 +68,10 @@ public:
     struct NetworkActions {
         std::function<void(std::uint32_t node, std::uint32_t branch)> throw_junction;
         std::function<void(std::uint32_t item, std::optional<formats::SignalAspect> aspect)> set_signal;
+        std::function<std::vector<net::CrossingStatePacket>()> crossings;
+        std::function<void(std::uint32_t uid, net::CrossingCommandKind command)> crossing_command;
+        struct CrossingMark { simulation::TrackPoint point; net::CrossingStatePacket state; std::string name; };
+        std::function<std::vector<CrossingMark>()> crossing_marks;
         // The console: a consist placed on the map goes to the server (it
         // stands there, nobody's, until given to a player); a train removed.
         // Empty: a player, who cannot.

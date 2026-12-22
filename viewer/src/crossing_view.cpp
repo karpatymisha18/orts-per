@@ -68,6 +68,26 @@ namespace {
 CrossingView::CrossingView(std::shared_ptr<const core::Vfs> vfs, core::VirtualPath route, const simulation::TrackNetwork* network)
     : vfs_(std::move(vfs)), route_(std::move(route)), network_(network), bank_(vfs_) {
     if (network_) crossings_sim_ = std::make_unique<simulation::CrossingSystem>(*network_);
+
+    // Register every crossing in the route at startup, not only the ones
+    // whose 3D models happen to be streamed near the camera. Otherwise the
+    // single-player control panel and the server state mirror omit remote
+    // crossings until the player drives close to them.
+    if (crossings_sim_) {
+        if (const auto world = assets::RouteContent::open(*vfs_, route_)) {
+            for (const auto& [_, file] : world->world_tiles()) {
+                const auto tile = world->read_world_tile(file);
+                if (!tile.ok()) continue;
+                for (const auto& object : tile.objects) {
+                    if (object.kind != formats::WorldObjectKind::level_crossing) continue;
+                    const Key key{object.position.tile_x, object.position.tile_z, object.uid};
+                    if (crossings_.contains(key)) continue;
+                    crossings_.emplace(key, Crossing{.object = object});
+                    crossings_sim_->add(object);
+                }
+            }
+        }
+    }
 }
 
 CrossingView::~CrossingView() {
@@ -130,7 +150,8 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
                           const std::span<const SceneLists::Entry> entries, const std::vector<const simulation::Train*>& trains, const glm::vec3& listener, audio::VoiceSink* sink,
                           const float gain, const simulation::SpeedLimits* limits, simulation::SignalSystem* signals,
                           const simulation::Dispatcher* dispatcher,
-                          const std::map<std::uint32_t, std::string>* signal_names) {
+                          const std::map<std::uint32_t, std::string>* signal_names,
+                          const std::map<std::uint32_t, net::CrossingStatePacket>* server_states) {
     for (auto& [_, crossing] : crossings_) crossing.seen = false;
     for (const auto& entry : entries) {
         if (entry.index >= visible.size()) break;
@@ -159,15 +180,24 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
     if (signal_names) signal_designations_ = *signal_names;
 
     if (crossings_sim_) {
-        crossings_sim_->set_mode(crossing_mode());
-        crossings_sim_->set_speed_limits(limits);
-        if (signal_names) {
-            crossings_sim_->set_signal_namer([signal_names](const std::uint32_t item) {
-                const auto found = signal_names->find(item);
-                return found == signal_names->end() ? std::string{} : found->second;
-            });
+        if (server_states) {
+            // Link nearby signal heads for the inspector only; state decisions
+            // remain exclusively on the server.
+            crossings_sim_->refresh_signal_links(signals);
+            for (const auto& [uid, state] : *server_states)
+                crossings_sim_->apply_server_state(uid, state.state, state.flags, state.barrier_position,
+                                                   state.close_remaining, state.directions);
+        } else {
+            crossings_sim_->set_mode(crossing_mode());
+            crossings_sim_->set_speed_limits(limits);
+            if (signal_names) {
+                crossings_sim_->set_signal_namer([signal_names](const std::uint32_t item) {
+                    const auto found = signal_names->find(item);
+                    return found == signal_names->end() ? std::string{} : found->second;
+                });
+            }
+            crossings_sim_->update(trains, elapsed, signals, dispatcher);
         }
-        crossings_sim_->update(trains, elapsed, signals, dispatcher);
     }
     for (auto& [_, crossing] : crossings_) {
         const auto& object = crossing.object;
@@ -184,10 +214,15 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
         // A real barrier takes 7..9 s; the lights swing to and fro in 2 s
         // while warned (0x420E7C, PROBABLE times). RTS mode takes the
         // route's own LevelCrTiming value instead.
-        const float gate_time = info && info->barrier_time > 0.0 ? static_cast<float>(info->barrier_time) : 8.0f;
-        const float target = closed ? 1.0f : 0.0f;
-        const float step = elapsed / gate_time;
-        crossing.gates = crossing.gates < target ? (std::min)(target, crossing.gates + step) : (std::max)(target, crossing.gates - step);
+        if (server_states && info) {
+            crossing.gates = static_cast<float>(std::clamp(info->barrier_position, 0.0, 1.0));
+        } else {
+            const float gate_time = info && info->barrier_time > 0.0 ? static_cast<float>(info->barrier_time) : 8.0f;
+            const float target = closed ? 1.0f : 0.0f;
+            const float step = elapsed / gate_time;
+            crossing.gates = crossing.gates < target ? (std::min)(target, crossing.gates + step)
+                                                       : (std::max)(target, crossing.gates - step);
+        }
         if (crossings_sim_) crossings_sim_->set_barrier_position(object.uid, crossing.gates);
         // Match 0.71: smoothly sweep the light animation over two seconds
         // while warning, and return it to the dark frame when the crossing opens.
@@ -232,7 +267,7 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
     }
 }
 
-void CrossingView::draw_panel(bool* open) {
+void CrossingView::draw_panel(bool* open, std::function<bool(std::uint32_t, net::CrossingCommandKind)> send_command) {
 #ifdef OPENRTS_HAS_IMGUI
     if (!ImGui::Begin(ui::tr("Crossing control###crossing_control"), open)) {
         ImGui::End();
@@ -246,7 +281,7 @@ void CrossingView::draw_panel(bool* open) {
 
     ImGui::Text("%s: %zu    %s: %zu", ui::tr("Crossings"), crossings_sim_->size(),
                 ui::tr("Closed"), crossings_sim_->closed_count());
-    ImGui::TextDisabled("%s", ui::tr("Local crossing control"));
+    ImGui::TextDisabled("%s", ui::tr(send_command ? "Server-authoritative crossing control" : "Local crossing control"));
     ImGui::Separator();
 
     for (const auto& [key, crossing] : crossings_) {
@@ -313,34 +348,52 @@ void CrossingView::draw_panel(bool* open) {
         }
 
         bool automatic = !info->manual;
-        if (ImGui::Checkbox(ui::tr("Automatic control"), &automatic))
-            crossings_sim_->set_manual_mode(uid, !automatic);
+        if (ImGui::Checkbox(ui::tr("Automatic control"), &automatic)) {
+            if (send_command) send_command(uid, automatic ? net::CrossingCommandKind::automatic : net::CrossingCommandKind::manual_enable);
+            else crossings_sim_->set_manual_mode(uid, !automatic);
+        }
         ImGui::SameLine();
         ImGui::TextDisabled("%s", info->zg_enabled ? ui::tr("ZG: ON") : ui::tr("ZG: OFF"));
-        if (ImGui::Button(ui::tr("Enable ZG")))
-            crossings_sim_->set_zg_enabled(uid, true);
+        if (ImGui::Button(ui::tr("Enable ZG"))) {
+            if (send_command) send_command(uid, net::CrossingCommandKind::zg_enable);
+            else crossings_sim_->set_zg_enabled(uid, true);
+        }
         ImGui::SameLine();
-        if (ImGui::Button(ui::tr("Disable ZG")))
-            crossings_sim_->set_zg_enabled(uid, false);
+        if (ImGui::Button(ui::tr("Disable ZG"))) {
+            if (send_command) send_command(uid, net::CrossingCommandKind::zg_disable);
+            else crossings_sim_->set_zg_enabled(uid, false);
+        }
 
         const bool can_close = !info->occupied && !info->closing_pending;
         const bool can_open = !info->protected_by_train && !info->closing_pending;
         if (!can_close) ImGui::BeginDisabled();
-        if (ImGui::Button(ui::tr("Close crossing")))
-            crossings_sim_->manual_close(uid);
+        if (ImGui::Button(ui::tr("Close crossing"))) {
+            if (send_command) send_command(uid, net::CrossingCommandKind::manual_close);
+            else crossings_sim_->manual_close(uid);
+        }
         if (!can_close) ImGui::EndDisabled();
         ImGui::SameLine();
         if (!can_open) ImGui::BeginDisabled();
-        if (ImGui::Button(ui::tr("Open crossing")))
-            crossings_sim_->manual_open(uid);
+        if (ImGui::Button(ui::tr("Open crossing"))) {
+            if (send_command) send_command(uid, net::CrossingCommandKind::manual_open);
+            else crossings_sim_->manual_open(uid);
+        }
         if (!can_open) ImGui::EndDisabled();
 
-        if (ImGui::Button(ui::tr("Emergency road release")))
-            crossings_sim_->emergency_open(uid);
+        if (ImGui::Button(ui::tr("Emergency road release"))) {
+            if (send_command) send_command(uid, net::CrossingCommandKind::emergency_open);
+            else crossings_sim_->emergency_open(uid);
+        }
         if (info->emergency_open) {
             ImGui::SameLine();
-            if (ImGui::Button(ui::tr("Reset emergency mode")))
-                crossings_sim_->reset_emergency_mode(uid);
+            if (ImGui::Button(ui::tr("Reset emergency mode"))) {
+                if (send_command) send_command(uid, net::CrossingCommandKind::reset_emergency);
+                else crossings_sim_->reset_emergency_mode(uid);
+            }
+        }
+        if (ImGui::Button(ui::tr("Protect train signals"))) {
+            if (send_command) send_command(uid, net::CrossingCommandKind::protect_signals);
+            else crossings_sim_->block_protecting_signals(uid);
         }
         ImGui::Separator();
         ImGui::PopID();

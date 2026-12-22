@@ -191,6 +191,9 @@ enum class Package : std::uint16_t {
     // 2026-12-12). An older openRTS leaves it; the server then takes the
     // last it has.
     openrts_state_ask = 0x45D9,
+    // Crossing control requests and authoritative state.
+    crossing_command = 0x45D8, // client -> server: UID + CrossingCommandKind
+    crossing_state = 0x45D7,   // server -> clients: net::CrossingStatePacket
     // Between openRTS's server and openRTS players (docs/net.md, "Players
     // and helpers"); a player sends them only after the server's hello.
     openrts_hello = 0x45F4,   // player -> server after the snapshot, the server's answer back: both are openRTS

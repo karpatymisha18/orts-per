@@ -625,10 +625,53 @@ public:
                     train_->set_network(true);
                     train_->set_console(content_.console());
                     track_->network().set_switches_stay(true);
+                    auto crossing_positions = std::make_shared<std::map<std::uint32_t, simulation::TrackPoint>>();
+                    auto crossing_names = std::make_shared<std::map<std::uint32_t, std::string>>();
+                    if (const auto world = assets::RouteContent::open(*content_.vfs(), route_)) {
+                        for (const auto& [_, file] : world->world_tiles()) {
+                            const auto tile = world->read_world_tile(file);
+                            if (!tile.ok()) continue;
+                            for (const auto& object : tile.objects) {
+                                if (object.kind != formats::WorldObjectKind::level_crossing || object.rail_items.empty()) continue;
+                                const auto item = object.rail_items.front();
+                                for (std::uint32_t node_id = 1; node_id < track_->network().node_count(); ++node_id) {
+                                    const auto* node = track_->network().node(node_id);
+                                    if (!node) continue;
+                                    const auto found = std::find_if(node->items.begin(), node->items.end(),
+                                                                    [item](const simulation::NetworkItem& entry) { return entry.item == item; });
+                                    if (found == node->items.end()) continue;
+                                    if (const auto point = track_->network().point(node_id, found->offset)) {
+                                        (*crossing_positions)[object.uid] = *point;
+                                        const auto name = object.shape_file.stem().string();
+                                        (*crossing_names)[object.uid] = name.empty() ? "Crossing" : name;
+                                    }
+                                    break;
+                                }
+                            }
+                        }
+                    }
                     if (track_control_ && track_control_->read_only()) {
                         // A player's map: the trains' numbers and names as
                         // the server keeps them, nothing sent.
                         track_control_->set_network_actions({
+                            .crossings = [net = net_.get()] {
+                                std::vector<net::CrossingStatePacket> out;
+                                for (const auto& [_, state] : net->crossing_states()) out.push_back(state);
+                                return out;
+                            },
+                            .crossing_command = [net = net_.get()](const std::uint32_t uid, const net::CrossingCommandKind command) {
+                                net->send_crossing_command(uid, command);
+                            },
+                            .crossing_marks = [net = net_.get(), positions = crossing_positions, names = crossing_names] {
+                                std::vector<TrackControl::NetworkActions::CrossingMark> out;
+                                for (const auto& [uid, state] : net->crossing_states()) {
+                                    if (const auto at = positions->find(uid); at != positions->end()) {
+                                        const auto name = names->find(uid);
+                                        out.push_back({at->second, state, name == names->end() ? "Crossing" : name->second});
+                                    }
+                                }
+                                return out;
+                            },
                             .train_names = [net = net_.get()](const std::uint64_t train) -> std::pair<std::string, std::string> {
                                 const auto id = net->server_train(train);
                                 if (!id) return {};
@@ -648,6 +691,24 @@ public:
                             .set_signal = [net = net_.get()](const std::uint32_t item, const std::optional<formats::SignalAspect> aspect) {
                                 net->send_command("signal " + std::to_string(item) + " " +
                                                   (aspect ? std::to_string(static_cast<int>(*aspect)) : std::string("auto")));
+                            },
+                            .crossings = [net = net_.get()] {
+                                std::vector<net::CrossingStatePacket> out;
+                                for (const auto& [_, state] : net->crossing_states()) out.push_back(state);
+                                return out;
+                            },
+                            .crossing_command = [net = net_.get()](const std::uint32_t uid, const net::CrossingCommandKind command) {
+                                net->send_crossing_command(uid, command);
+                            },
+                            .crossing_marks = [net = net_.get(), positions = crossing_positions, names = crossing_names] {
+                                std::vector<TrackControl::NetworkActions::CrossingMark> out;
+                                for (const auto& [uid, state] : net->crossing_states()) {
+                                    if (const auto at = positions->find(uid); at != positions->end()) {
+                                        const auto name = names->find(uid);
+                                        out.push_back({at->second, state, name == names->end() ? "Crossing" : name->second});
+                                    }
+                                }
+                                return out;
                             },
                             .place_consist = [net = net_.get(), vfs = content_.vfs()](const std::string& consist,
                                                                                     const simulation::TrackLocation& front,
@@ -1440,10 +1501,23 @@ public:
             world_sounds_->update(clock.elapsed, camera.eye(), audio::SoundCamera::external, *audio_, outside_gain, night);
         }
         if (crossings_) {
+            if (net_) {
+                static const NetSession* mode_session = nullptr;
+                static std::optional<simulation::CrossingMode> sent_mode;
+                const auto selected_mode = crossing_mode();
+                if (mode_session != net_.get() || !sent_mode || *sent_mode != selected_mode) {
+                    net_->send_crossing_command(0, selected_mode == simulation::CrossingMode::rts
+                                                       ? net::CrossingCommandKind::mode_rts
+                                                       : net::CrossingCommandKind::mode_approach);
+                    mode_session = net_.get();
+                    sent_mode = selected_mode;
+                }
+            }
             const auto trains = train_ ? train_->trains() : std::vector<const simulation::Train*>{};
             crossings_->update(clock.elapsed, streamer_->visible_instances(), scene_lists_.crossings(), trains, camera.eye(), audio_, outside_gain,
                                train_ ? &train_->speed_limits() : nullptr, signals_ ? signals_->system() : nullptr,
-                               train_ ? &train_->dispatcher() : nullptr, signals_ ? &signals_->item_names() : nullptr);
+                               train_ ? &train_->dispatcher() : nullptr, signals_ ? &signals_->item_names() : nullptr,
+                               net_ ? &net_->crossing_states() : nullptr);
         }
         // OPENRTS_TEST_RETARDERS=<%> (automated runs): every retarder's
         // point set so at the start, each point's place on the track logged.
@@ -3044,7 +3118,10 @@ public:
         if (crossings_) {
             ImGui::SameLine();
             ImGui::Checkbox(tr("Crossing control"), &crossing_panel_open_);
-            if (crossing_panel_open_) const_cast<CrossingView*>(crossings_.get())->draw_panel(&crossing_panel_open_);
+            if (crossing_panel_open_) const_cast<CrossingView*>(crossings_.get())->draw_panel(
+                &crossing_panel_open_, [this](const std::uint32_t uid, const net::CrossingCommandKind command) {
+                    return net_ && net_->send_crossing_command(uid, command);
+                });
         }
         ImGui::Checkbox(tr("Names (F7)"), &place_names_);
         ImGui::SameLine();

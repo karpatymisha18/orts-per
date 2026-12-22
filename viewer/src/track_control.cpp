@@ -570,6 +570,17 @@ void TrackControl::draw_map(TrainView& trains, const simulation::SignalSystem* s
     map_.trains.clear();
     map_.lines.clear();
     map_.marks.clear();
+    if (network_actions_.crossing_marks) {
+        for (const auto& crossing : network_actions_.crossing_marks()) {
+            const ImU32 colour = crossing.state.state == 2 ? IM_COL32(220, 45, 45, 255)
+                                 : crossing.state.state == 1 ? IM_COL32(245, 190, 35, 255)
+                                                             : IM_COL32(45, 190, 90, 255);
+            const std::string label = (crossing.name.empty() ? std::string("Crossing") : crossing.name) +
+                                      " #" + std::to_string(crossing.state.uid);
+            map_.marks.push_back({.at = crossing.point, .colour = colour, .letter = "X", .label = label,
+                                  .letter_colour = IM_COL32(20, 20, 20, 255), .radius = 8.0f, .ring = true});
+        }
+    }
     map_.selected_train = selected_;
     map_.selected_signal = selected_signal_;
     // Electrification: each stretch in its supply type's colour (the
@@ -2035,6 +2046,46 @@ void TrackControl::draw_panel(TrainView& trains, simulation::SignalSystem* signa
                                signals->override_of(h) ? tr(", OVERRIDE") : "");
         }
         if (ImGui::Button(tr("More..."))) signal_window_ = *selected_signal_;
+    }
+    if (network_actions_.crossings) {
+        const auto crossings = network_actions_.crossings();
+        if (ImGui::TreeNode(tr("Level crossings"))) {
+            for (const auto& crossing : crossings) {
+                ImGui::PushID(static_cast<int>(crossing.uid));
+                const char* state = crossing.state == 2 ? tr("CLOSED") : crossing.state == 1 ? tr("WARNING") : tr("OPEN");
+                ImGui::Text(tr("Crossing %u: %s, barriers %.0f%%"), crossing.uid, state, crossing.barrier_position * 100.0f);
+                if (crossing.flags & net::crossing_occupied) ImGui::SameLine(), ImGui::TextColored(ImVec4(0.9f, 0.2f, 0.2f, 1.0f), "%s", tr("OCCUPIED"));
+                if (crossing.flags & net::crossing_route_reserved) ImGui::TextDisabled("%s", tr("Dispatcher route reserved"));
+                if (crossing.directions & 1u) ImGui::TextDisabled("%s", tr("Even direction approaching"));
+                if (crossing.directions & 2u) ImGui::TextDisabled("%s", tr("Odd direction approaching"));
+                if (crossing.flags & net::crossing_zg_enabled) ImGui::TextDisabled("%s", tr("ZG: ON"));
+                else ImGui::TextDisabled("%s", tr("ZG: OFF"));
+                if (crossing.flags & net::crossing_signal_blocked)
+                    ImGui::TextColored(ImVec4(0.9f, 0.2f, 0.2f, 1.0f), "%s", tr("Protecting signals: STOP"));
+                if (crossing.flags & net::crossing_emergency)
+                    ImGui::TextColored(ImVec4(0.95f, 0.55f, 0.1f, 1.0f), "%s", tr("EMERGENCY MODE"));
+                if (network_actions_.crossing_command) {
+                    if (ImGui::SmallButton(tr("Automatic"))) network_actions_.crossing_command(crossing.uid, net::CrossingCommandKind::automatic);
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton(tr("Manual"))) network_actions_.crossing_command(crossing.uid, net::CrossingCommandKind::manual_enable);
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton(tr("Close"))) network_actions_.crossing_command(crossing.uid, net::CrossingCommandKind::manual_close);
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton(tr("Open"))) network_actions_.crossing_command(crossing.uid, net::CrossingCommandKind::manual_open);
+                    if (ImGui::SmallButton(tr("Emergency open"))) network_actions_.crossing_command(crossing.uid, net::CrossingCommandKind::emergency_open);
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton(tr("Reset emergency"))) network_actions_.crossing_command(crossing.uid, net::CrossingCommandKind::reset_emergency);
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton(tr("ZG ON"))) network_actions_.crossing_command(crossing.uid, net::CrossingCommandKind::zg_enable);
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton(tr("ZG OFF"))) network_actions_.crossing_command(crossing.uid, net::CrossingCommandKind::zg_disable);
+                    if (ImGui::SmallButton(tr("Protect train signals"))) network_actions_.crossing_command(crossing.uid, net::CrossingCommandKind::protect_signals);
+                }
+                ImGui::Separator();
+                ImGui::PopID();
+            }
+            ImGui::TreePop();
+        }
     }
     ImGui::SeparatorText(tr("Show"));
     // Two columns: the labels are long in Russian.

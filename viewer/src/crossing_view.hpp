@@ -10,6 +10,7 @@
 #include <span>
 #include <cstdint>
 #include <future>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -28,6 +29,7 @@
 #include <openrts/renderer/model_renderer.hpp>
 #include <openrts/renderer/route_streamer.hpp>
 #include <openrts/simulation/crossings.hpp>
+#include <openrts/net/crossings.hpp>
 #include <openrts/simulation/dispatcher.hpp>
 #include <openrts/simulation/signals.hpp>
 #include <openrts/simulation/track_network.hpp>
@@ -50,9 +52,11 @@ public:
                 const std::vector<const simulation::Train*>& trains, const glm::vec3& listener, audio::VoiceSink* sink,
                 float gain = 1.0f, const simulation::SpeedLimits* limits = nullptr, simulation::SignalSystem* signals = nullptr,
                 const simulation::Dispatcher* dispatcher = nullptr,
-                const std::map<std::uint32_t, std::string>* signal_names = nullptr);
+                const std::map<std::uint32_t, std::string>* signal_names = nullptr,
+                const std::map<std::uint32_t, net::CrossingStatePacket>* server_states = nullptr);
     void stop_sound(audio::VoiceSink& sink);
-    void draw_panel(bool* open = nullptr);
+    void draw_panel(bool* open = nullptr,
+                    std::function<bool(std::uint32_t, net::CrossingCommandKind)> send_command = {});
     // The gates' and lights' frames of a crossing's shape (nullopt: not a crossing).
     [[nodiscard]] std::optional<std::vector<renderer::NodeAdjustment>> adjustments(const renderer::StreamedInstance& instance,
                                                                                     renderer::ModelLibrary& library);
