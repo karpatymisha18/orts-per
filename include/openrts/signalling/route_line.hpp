@@ -43,6 +43,8 @@ struct RouteLine {
         bool made = false;
     };
     std::vector<Diagram> diagrams;
+    // UID, TDB vector node and distance for every rail item of a LevelCr.
+    std::vector<std::tuple<std::uint32_t, std::uint32_t, double>> level_crossings;
     RouteNames names;
     std::shared_ptr<const Infrastructure> infra;
     RouteBinding binding;
