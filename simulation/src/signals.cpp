@@ -95,6 +95,7 @@ struct SignalSystem::Impl {
     std::vector<char> dirty, in_chain, was_in_chain, always, stale;
     std::function<std::optional<double>(const Train&)> authority;
     std::function<bool(const Train&)> player;
+    std::function<bool(const SignalHead&)> direction_guard;
     std::map<std::uint32_t, SignalOverride> overrides;            // by head
     std::map<std::uint64_t, TrainSignalSettings> train_settings;  // by train id
     std::map<std::uint64_t, TrainState> trains;
@@ -692,6 +693,16 @@ static bool run_head(SignalSystem::Impl& impl, std::vector<SignalHead>& heads, c
             if (draw >= 0) head.draw_state = static_cast<float>(draw);
         }
     }
+    // Apply the server's AB/NAB direction interlock inside the signal engine,
+    // before the train chains read this head. The network snapshot alone is
+    // too late for server-driven trains' ALSN/SAUT.
+    if (impl.direction_guard && impl.direction_guard(head)) {
+        const int stop = static_cast<int>(formats::SignalAspect::stop);
+        head.state = static_cast<float>(stop);
+        const auto [draw, speed] = aspect_entry(*head.type, stop);
+        head.draw_state = static_cast<float>(draw);
+        head.speed = speed;
+    }
     return stale;
 }
 
@@ -1127,6 +1138,10 @@ void SignalSystem::set_authority(std::function<std::optional<double>(const Train
 
 void SignalSystem::set_player(std::function<bool(const Train&)> is_player) {
     impl_->player = std::move(is_player);
+}
+
+void SignalSystem::set_direction_guard(std::function<bool(const SignalHead&)> guard) {
+    impl_->direction_guard = std::move(guard);
 }
 
 void SignalSystem::set_crossing_repeater_flash(const std::uint32_t signal_object, const bool on) {
