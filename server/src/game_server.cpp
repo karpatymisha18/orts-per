@@ -1864,11 +1864,10 @@ struct GameServer::Impl {
     [[nodiscard]] bool direction_dark(const simulation::SignalHead& head) const {
         if (!signals || !head.placed || !head.type) return false;
         const auto& type = head.type->name;
-        // Only through-signal heads (e.g. proh3L, proh3LT,
-        // proh3L_AB3) are darkened for an opposing held route. Pre-entry
-        // heads (PredVhod*) must retain their red STOP indication instead
-        // of being extinguished.
-        if (!type.starts_with("proh")) return false;
+        // Through signals and pre-entry signals (PredVhod*) face the
+        // same direction: both must go dark when a route is held against
+        // their direction, rather than showing a red STOP aspect.
+        if (!type.starts_with("proh") && !type.starts_with("PredVhod")) return false;
         const auto opposes_leg = [&](const simulation::RouteLeg& leg) {
             for (const auto& span : leg.spans) {
                 if (span.node != head.node || span.forward == head.forward) continue;
