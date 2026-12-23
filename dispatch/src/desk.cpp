@@ -1467,9 +1467,11 @@ void Desk::build_object() {
             ix(g.stretch) < st.stretches.size() && g.stretch_track < st.stretches[ix(g.stretch)].size()) {
             const auto& track = in.at(g.stretch).tracks[g.stretch_track];
             const auto& direction = st.stretches[ix(g.stretch)][g.stretch_track];
-            const auto block_system = formats::signal_block_system(g.name);
-            prop(tr("Block system"), block_system == formats::SignalBlockSystem::automatic ? "АБ"
-                 : block_system == formats::SignalBlockSystem::semi_automatic ? "НАБ" : tr("unknown"));
+            const bool has_prohodnye = std::any_of(track.signals.begin(), track.signals.end(), [&](const sg::SignalId signal_id) {
+                const auto& signal = in.at(signal_id);
+                return signal.kind == sg::SignalKind::block && !signal.als_only;
+            });
+            prop(tr("Block system"), has_prohodnye ? "АБ" : "НАБ");
             prop(tr("Block direction"), direction.dir > 0 ? tr("odd direction") : tr("even direction"));
             if (direction.changing_until > client_.clock.tick)
                 prop(tr("Direction change"), tr("changing"), Tone::warn);
