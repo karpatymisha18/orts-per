@@ -1011,7 +1011,7 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
                 signal.stretch_track >= in.at(signal.stretch).tracks.size())
                 return tr("this signal has no block direction in the route interlocking");
             const auto& track = in.at(signal.stretch).tracks[signal.stretch_track];
-            if (track.one_way) return tr("this is a one-way АБ track: its direction does not change");
+            if (track.one_way) return tr("this is a one-way track: its direction does not change");
             (void)submit(sg::ChangeDirection{signal.stretch, signal.stretch_track},
                          trf("the dispatcher changes direction from signal item %u", static_cast<unsigned>(item)));
             return trf("%s, track %s: direction change asked; occupancy and opposing routes are checked",
@@ -1023,7 +1023,7 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
                 track >= in.stretches[stretch].tracks.size())
                 return tr("no such stretch track");
             if (word == "direction") {
-                if (in.stretches[stretch].tracks[track].one_way) return tr("this is a one-way automatic-block track: its direction does not change");
+                if (in.stretches[stretch].tracks[track].one_way) return tr("this is a one-way track: its direction does not change");
                 (void)submit(sg::ChangeDirection{static_cast<sg::StretchId>(stretch), static_cast<std::uint8_t>(track)},
                              trf("the server changes the direction of %s, track %s", in.stretches[stretch].name.c_str(),
                                  in.stretches[stretch].tracks[track].name.c_str()));
