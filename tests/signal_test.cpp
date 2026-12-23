@@ -93,6 +93,18 @@ void test_signal_block_system() {
     check(formats::signal_block_system("T_HEAD_YGR") == SignalBlockSystem::automatic, "АБ: t_head_ygr");
     check(formats::signal_block_system("proh3L_AB3") == SignalBlockSystem::automatic, "АБ: proh3L family");
     check(formats::signal_block_system("some_other_signal") == SignalBlockSystem::unknown, "unlisted script is not guessed");
+    formats::SignalType route_override;
+    route_override.name = "custom_signal_family";
+    route_override.block_system = SignalBlockSystem::automatic;
+    check(formats::signal_block_system(route_override) == SignalBlockSystem::automatic,
+          "explicit route setting overrides an unrecognised signal family");
+    route_override.block_system = SignalBlockSystem::semi_automatic;
+    check(formats::signal_block_system(route_override) == SignalBlockSystem::semi_automatic,
+          "explicit НАБ route setting overrides an АБ-like name");
+    route_override.block_system = SignalBlockSystem::unknown;
+    route_override.name = "T_Head_YG";
+    check(formats::signal_block_system(route_override) == SignalBlockSystem::semi_automatic,
+          "unknown explicit setting falls back to signal-family detection");
 }
 
 void test_compiler() {
