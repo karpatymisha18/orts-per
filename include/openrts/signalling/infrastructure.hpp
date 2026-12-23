@@ -196,8 +196,8 @@ struct Station {
 struct StretchTrack {
     std::string name;                // "I", "II"
     std::int8_t normal_dir = +1;     // the way it runs by default
-    // A one-way automatic block (односторонняя АБ): the track's direction is not changed. A line's file says
-    // so of a stretch (`one_way: true`); in the hash only where set, so the lines written before keep theirs.
+    // A line's one-way restriction: the track's direction is not changed. This flag describes
+    // direction control only; it does not identify the signalling system (АБ or НАБ).
     bool one_way = false;
     std::vector<SectionId> sections; // a → b
     std::vector<SignalId> signals;   // all on it
