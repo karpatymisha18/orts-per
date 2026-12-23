@@ -3632,6 +3632,7 @@ const std::unordered_map<std::string_view, const char*>& russian() {
         {"Esc", "Esc"},
         // Level crossings (server and Track Control).
         {"%s: crossing %u command %u", "%s: переезд %u, команда %u"},
+        {"The crossing command could not be sent to the server.", "Не удалось отправить команду управления переездом на сервер."},
         {"Protect train signals", "Защищать поездные светофоры"},
         {"CLOSED", "ЗАКРЫТ"},
         {"WARNING", "ВНИМАНИЕ"},
