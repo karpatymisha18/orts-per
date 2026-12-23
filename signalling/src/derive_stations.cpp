@@ -522,7 +522,7 @@ RouteTrack route_track(const simulation::TrackNetwork& network, const formats::R
         for (const auto& ni : n->items)
             if (ni.item == first) s.offset = ni.offset;
         // TrSignalType direction 0 faces against the vector (a -> b is direction 1).
-        s.dir = first < tdb.items.size() && tdb.items[first].signal_direction != 0 ? +1 : -1;
+        s.dir = first < tdb.items.size() && tdb.items[first].signal_direction == 0 ? +1 : -1;
         std::vector<std::string> types;
         for (const auto item : object.items) {
             if (item < tdb.items.size()) types.push_back(tdb.items[item].name);
