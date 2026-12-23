@@ -319,6 +319,10 @@ void LineDesk::act(const std::string& action) {
     } else if (const auto ids = after("lined.dir:")) {
         std::size_t s = 0, t = 0;
         if (pair_of(*ids, s, t) && s < in.stretches.size()) send(sg::ChangeDirection{static_cast<sg::StretchId>(s), static_cast<std::uint8_t>(t)});
+    } else if (const auto ids_force = after("lined.force_dir:")) {
+        std::size_t s = 0, t = 0;
+        if (pair_of(*ids_force, s, t) && s < in.stretches.size())
+            send(sg::ForceChangeDirection{static_cast<sg::StretchId>(s), static_cast<std::uint8_t>(t)});
     } else if (const auto ids2 = after("lined.consent:")) {
         std::size_t s = 0, t = 0;
         int on = 1;
@@ -461,7 +465,8 @@ void LineDesk::draw(const Fonts& fonts, const double time, const bool bar) {
             const std::string ids = std::to_string(ix(t->first)) + ":" + std::to_string(t->second);
             cards.push_back(card(Tone::info, trf("Chosen: stretch %s, track %s", stretch.name.c_str(), stretch.tracks[t->second].name.c_str()),
                                  to == sg::StationId::none ? std::string(tr("Direction: to the line's end")) : trf("Direction: towards %s", in.at(to).name.c_str()),
-                                 {button_item(tr("Change its direction"), "lined.dir:" + ids)}));
+                                 {button_item(tr("Change its direction"), "lined.dir:" + ids),
+                                  button_item(tr("Force direction change (without neighbour consent)"), "lined.force_dir:" + ids)}));
         }
         for (std::size_t i = 0; i < in.stations.size(); ++i) {
             const auto& s = st.stations[i];
