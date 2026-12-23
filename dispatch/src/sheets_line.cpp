@@ -315,7 +315,6 @@ void paint(const LineView& view, Context& context, const Metrics& m, const ImVec
             if (view.block_signals) {
                 for (const auto& signal : t.signals) {
                     const float sx = signal.right ? xb - 3.0f : xa + 3.0f;
-                    const float outward = signal.right ? 1.0f : -1.0f;
                     list->AddLine({sx, yy - 7.0f}, {sx, yy + 7.0f}, diagram::colour("joint"), 2.0f);
                     if (signal.parity != 0) {
                         const char* parity = signal.parity > 0 ? "Н" : "Ч";
