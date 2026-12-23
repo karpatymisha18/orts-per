@@ -2940,7 +2940,18 @@ private:
             ImGui::EndCombo();
         }
         if (type_ >= 0) {
-            const auto system = formats::signal_block_system(types_[static_cast<std::size_t>(type_)]);
+            const auto* route_signals = s_.route().signals();
+            const formats::SignalType* selected_type = nullptr;
+            if (route_signals) {
+                for (const auto& head : route_signals->heads()) {
+                    if (head.type && head.type->name == types_[static_cast<std::size_t>(type_)]) {
+                        selected_type = head.type;
+                        break;
+                    }
+                }
+            }
+            const auto system = selected_type ? formats::signal_block_system(*selected_type)
+                                              : formats::signal_block_system(types_[static_cast<std::size_t>(type_)]);
             const char* label = system == formats::SignalBlockSystem::automatic ? "АБ"
                               : system == formats::SignalBlockSystem::semi_automatic ? "НАБ" : tr("unknown");
             ImGui::SameLine();
