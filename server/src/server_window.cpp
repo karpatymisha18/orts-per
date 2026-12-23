@@ -2921,7 +2921,7 @@ private:
                 if (!head.script) continue;
                 // Use the same route signal type name as the ARM object inspector.
                 // The script name is a fallback for legacy heads without a type.
-                auto system = head.type ? formats::signal_block_system(head.type->name) : formats::SignalBlockSystem::unknown;
+                auto system = head.type ? formats::signal_block_system(*head.type) : formats::SignalBlockSystem::unknown;
                 if (system == formats::SignalBlockSystem::unknown && head.script)
                     system = formats::signal_block_system(head.script->name);
                 if (system == formats::SignalBlockSystem::automatic) ++ab;
