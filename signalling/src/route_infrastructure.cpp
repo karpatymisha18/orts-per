@@ -1125,8 +1125,14 @@ struct Builder {
                 const auto& sec = in.sections[ix(in.edges[e].section)];
                 return sec.kind == SectionKind::block ? StationId::none : sec.station;
             };
-            const auto ahead = station_of(in.out(s.node, s.dir)[0]);
-            const auto behind = station_of(in.out(s.node, -s.dir)[0]);
+            const auto ahead_edge = in.out(s.node, s.dir)[0];
+            const auto behind_edge = in.out(s.node, -s.dir)[0];
+            // Preserve the actual adjacent sections on every signal. The ARM
+            // line diagram and block-signal placement both use these bindings.
+            s.ahead = ahead_edge == no_edge ? SectionId::none : in.edges[ahead_edge].section;
+            s.behind = behind_edge == no_edge ? SectionId::none : in.edges[behind_edge].section;
+            const auto ahead = station_of(ahead_edge);
+            const auto behind = station_of(behind_edge);
             s.station = s.kind == SignalKind::entry ? (ahead != StationId::none ? ahead : behind) : (behind != StationId::none ? behind : ahead);
             if (s.station != StationId::none) {
                 const auto base = s.name;
