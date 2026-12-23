@@ -88,6 +88,7 @@ struct LineStretchTrack {
     std::string name;                   // "I", "II"
     int dir = +1;                       // its direction now, on the screen: +1 to the right
     int normal_dir = +1;                // its usual one; set the other way, the arrow is amber
+    std::string block_system;           // АБ / НАБ from the server's infrastructure
     std::set<int> occupied;             // block sections occupied with no train known, from the left, 0…
     std::vector<LineBlockTrain> trains; // the trains on it; each occupies its block section
     // The block signals' lights at the joints 1…blocks-1 from the left: "green", "yellow", "red", "off".
