@@ -85,6 +85,8 @@ void test_signal_block_system() {
     check(formats::signal_block_system("predupr") == SignalBlockSystem::semi_automatic, "НАБ: predupr");
     check(formats::signal_block_system("PREDUP_ABC") == SignalBlockSystem::semi_automatic, "НАБ: predup* is case-insensitive");
     check(formats::signal_block_system("T_Head_YG") == SignalBlockSystem::semi_automatic, "НАБ: T_Head_YG");
+    check(formats::signal_block_system("T_Head_YG_extra") == SignalBlockSystem::semi_automatic, "НАБ: T_Head_YG variants");
+    check(formats::signal_block_system("T_Head_YGR") == SignalBlockSystem::automatic, "АБ takes precedence over T_Head_YG prefix");
     check(formats::signal_block_system("PredVhod") == SignalBlockSystem::automatic, "АБ: PredVhod");
     check(formats::signal_block_system("prodABC") == SignalBlockSystem::automatic, "АБ: prod*");
     check(formats::signal_block_system("t_head_yrg") == SignalBlockSystem::automatic, "АБ: t_head_yrg");
