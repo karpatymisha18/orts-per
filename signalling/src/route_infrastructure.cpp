@@ -69,8 +69,8 @@ int odd_even(const std::string_view name) {
     std::size_t i = 0;
     while (i < folded.size() && (folded[i] == 'i' || folded[i] == 'v' || folded[i] == 'x')) ++i;
     const auto rest = std::string_view(folded).substr(i);
-    if (rest.starts_with("н") || rest.starts_with("h")) return +1;
-    if (rest.starts_with("ч")) return -1;
+    if (rest.starts_with("n") || rest.starts_with("h")) return +1;
+    if (rest.starts_with("ch")) return -1;
     return 0;
 }
 
