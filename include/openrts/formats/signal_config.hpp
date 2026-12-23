@@ -31,6 +31,7 @@ enum class SignalFunction : std::uint8_t { normal = 1, shunting = 2, distance = 
 // the route's actual script families, not shape-file names.
 enum class SignalBlockSystem : std::uint8_t { unknown, automatic, semi_automatic };
 [[nodiscard]] SignalBlockSystem signal_block_system(std::string_view script_or_type_name);
+[[nodiscard]] SignalBlockSystem signal_block_system(const SignalType& type);
 
 [[nodiscard]] std::optional<SignalAspect> signal_aspect_from_name(std::string_view name);
 // Names of signal types and shapes are matched case-insensitively, as RTS
