@@ -312,18 +312,6 @@ void paint(const LineView& view, Context& context, const Metrics& m, const ImVec
             const float xb = bx1 - 12.0f - inset;
             const bool busy = t.occupied || !t.trains.empty();
             list->AddLine({xa, yy}, {xb, yy}, s.nodata ? nodata : busy ? occupied : track, 3.0f);
-            if (view.block_signals) {
-                for (const auto& signal : t.signals) {
-                    const float sx = signal.right ? xb - 3.0f : xa + 3.0f;
-                    list->AddLine({sx, yy - 7.0f}, {sx, yy + 7.0f}, diagram::colour("joint"), 2.0f);
-                    if (signal.parity != 0) {
-                        const char* parity = signal.parity > 0 ? "Н" : "Ч";
-                        const ImVec2 size = text_size(plain, parity);
-                        const float tx = signal.right ? sx + 4.0f : sx - size.x - 4.0f;
-                        text_at(list, plain, {tx, yy - th * 0.5f}, diagram::colour("info"), parity);
-                    }
-                }
-            }
             if (rows.out[k] != 0) {
                 // Joined to the row next to it towards the through tracks.
                 const float yn = std::floor(axis + rows.y[rows.out[k] < 0 ? k + 1 : k - 1]) + 0.5f;
@@ -414,21 +402,9 @@ void paint(const LineView& view, Context& context, const Metrics& m, const ImVec
                 const auto lamp = static_cast<std::size_t>(b - 1);
                 const ImU32 col = lamp < t.lamps.size() ? lamp_of(t.lamps[lamp]) : t.nodata ? nodata : block_lamp(b, blocks, busy, t.dir);
                 list->AddCircleFilled({xx - d * 5.0f, yy + side * 9.0f}, 3.6f, col, 12);
-                for (const auto& signal : t.signals) {
-                    if (signal.boundary != b || signal.parity == 0) continue;
-                    const char* parity = signal.parity > 0 ? "Н" : "Ч";
-                    const float sx = xx - static_cast<float>(signal.dir) * 16.0f - 3.0f;
-                    const float sy = yy + side * 11.0f - ImGui::GetTextLineHeight() * 0.5f;
-                    text_at(list, plain, {sx, sy}, diagram::colour("info"), parity);
-                }
             }
             const ImU32 arrow = t.dir == t.normal_dir && t.change.empty() ? arrow_colour : diagram::colour("warn");
             direction_mark(list, (d > 0 ? xb + 5.0f : xa - 5.0f) - d * 1.5f, yy, t.dir, 9.0f, 6.0f, arrow);
-            if (!t.block_system.empty()) {
-                const ImVec2 tag_size = text_size(plain, t.block_system);
-                const float tag_x = d > 0 ? xa + 5.0f : xb - tag_size.x - 5.0f;
-                text_at(list, plain, {tag_x, yy - 17.0f}, diagram::colour("info"), t.block_system);
-            }
             if (!view.train_numbers) continue;
             for (const auto& on : t.trains) {
                 diagram::TrainTag tag;
