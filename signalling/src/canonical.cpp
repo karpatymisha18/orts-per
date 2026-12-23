@@ -712,6 +712,10 @@ Value command_value(const Command& command, const Infrastructure& in) {
             canon::put(v, "cmd", canon::text("direction"));
             put_stretch(b.stretch, b.track);
         }
+        void operator()(const ForceChangeDirection& b) const {
+            canon::put(v, "cmd", canon::text("force_direction"));
+            put_stretch(b.stretch, b.track);
+        }
         void operator()(const GiveConsent& b) const {
             canon::put(v, "cmd", canon::text("consent"));
             put_stretch(b.stretch, b.track);
@@ -827,6 +831,10 @@ std::string command_from(const Value& v, const Infrastructure& in, Command& comm
         command.body = b;
     } else if (cmd == "direction") {
         ChangeDirection b;
+        stretch(b.stretch, b.track);
+        command.body = b;
+    } else if (cmd == "force_direction") {
+        ForceChangeDirection b;
         stretch(b.stretch, b.track);
         command.body = b;
     } else if (cmd == "consent") {
