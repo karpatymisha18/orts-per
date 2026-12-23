@@ -84,6 +84,15 @@ struct LineBlockTrain {
     LineTrain train;
 };
 
+// A real block signal on the boundary between block sections. parity:
+// +1: Н (odd trains), -1: Ч (even trains); 0: no reliable designation.
+struct LineBlockSignal {
+    int boundary = 0; // joint 1…blocks-1 from the left
+    int dir = +1;     // the way trains pass this signal
+    int parity = 0;
+    std::string name;
+};
+
 struct LineStretchTrack {
     std::string name;                   // "I", "II"
     int dir = +1;                       // its direction now, on the screen: +1 to the right
@@ -94,6 +103,7 @@ struct LineStretchTrack {
     // The block signals' lights at the joints 1…blocks-1 from the left: "green", "yellow", "red", "off".
     // Empty: worked out from the occupancy as a three-aspect automatic block.
     std::vector<std::string> lamps;
+    std::vector<LineBlockSignal> signals; // real server signals, positioned by their adjacent sections
     std::string change;  // a change of direction asked for, in words (written under the stretch); empty: none
     bool nodata = false; // no data from the server
 };
