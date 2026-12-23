@@ -53,6 +53,16 @@ void read_type(const TextNode& node, SignalConfig& config) {
     }
     if (const auto* texture = node.child("signallighttex")) type.light_texture = value(*texture, 0);
     type.semaphore = has_flag(node, "semaphore");
+    // Optional OpenRTS extension in sigcfg.dat. It lets a route author
+    // identify a non-standard signal family without relying on its name.
+    if (const auto* block = node.child("signalblocksystem")) {
+        const auto system = lower_ascii(value(*block, 0));
+        type.block_system = system == "ab" || system == "automatic" ? SignalBlockSystem::automatic
+            : system == "nab" || system == "semi_automatic" || system == "semiautomatic"
+                ? SignalBlockSystem::semi_automatic : SignalBlockSystem::unknown;
+        if (type.block_system == SignalBlockSystem::unknown)
+            config.warnings.push_back("signal type " + type.display_name + ": unknown SignalBlockSystem " + system);
+    }
     if (const auto* lights = node.child("signallights")) {
         for (const auto& light : lights->children) {
             if (light.name != "signallight") continue;
