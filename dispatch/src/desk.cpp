@@ -1,6 +1,7 @@
 // АРМ ДСП in work (desk.hpp): the console filled from the mirrored state
 // each frame, and the dispatcher's clicks made into commands.
 
+#include <openrts/formats/signal_config.hpp>
 #include <openrts/dispatch/desk.hpp>
 #include <openrts/dispatch/sounds.hpp>
 
@@ -1466,7 +1467,9 @@ void Desk::build_object() {
             ix(g.stretch) < st.stretches.size() && g.stretch_track < st.stretches[ix(g.stretch)].size()) {
             const auto& track = in.at(g.stretch).tracks[g.stretch_track];
             const auto& direction = st.stretches[ix(g.stretch)][g.stretch_track];
-            prop(tr("Block system"), track.one_way ? "АБ" : "НАБ");
+            const auto block_system = formats::signal_block_system(g.name);
+            prop(tr("Block system"), block_system == formats::SignalBlockSystem::automatic ? "АБ"
+                 : block_system == formats::SignalBlockSystem::semi_automatic ? "НАБ" : tr("unknown"));
             prop(tr("Block direction"), direction.dir > 0 ? tr("odd direction") : tr("even direction"));
             if (direction.changing_until > client_.clock.tick)
                 prop(tr("Direction change"), tr("changing"), Tone::warn);
