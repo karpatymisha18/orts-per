@@ -402,6 +402,13 @@ void paint(const LineView& view, Context& context, const Metrics& m, const ImVec
                 const auto lamp = static_cast<std::size_t>(b - 1);
                 const ImU32 col = lamp < t.lamps.size() ? lamp_of(t.lamps[lamp]) : t.nodata ? nodata : block_lamp(b, blocks, busy, t.dir);
                 list->AddCircleFilled({xx - d * 5.0f, yy + side * 9.0f}, 3.6f, col, 12);
+                for (const auto& signal : t.signals) {
+                    if (signal.boundary != b || signal.parity == 0) continue;
+                    const char* parity = signal.parity > 0 ? "Н" : "Ч";
+                    const float sx = xx - static_cast<float>(signal.dir) * 16.0f - 3.0f;
+                    const float sy = yy + side * 11.0f - ImGui::GetTextLineHeight() * 0.5f;
+                    text_at(list, plain, {sx, sy}, diagram::colour("info"), parity);
+                }
             }
             const ImU32 arrow = t.dir == t.normal_dir && t.change.empty() ? arrow_colour : diagram::colour("warn");
             direction_mark(list, (d > 0 ? xb + 5.0f : xa - 5.0f) - d * 1.5f, yy, t.dir, 9.0f, 6.0f, arrow);
