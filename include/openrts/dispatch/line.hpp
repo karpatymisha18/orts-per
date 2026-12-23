@@ -59,18 +59,11 @@ struct LineTrain {
     std::string delay; // "+5"; empty: on time
 };
 
-struct LineStationSignal {
-    bool right = false; // the signal is on the station track's right-hand approach/departure
-    int parity = 0;     // +1: Н, -1: Ч; 0: no reliable designation
-    std::string name;
-};
-
 struct LineStationTrack {
     std::string name;              // "I", "II", "3", "4"
     bool main = true;              // runs through into the stretches; a side track lies beside the main ones
     bool occupied = false;         // with no train known; a train on it occupies it too
     std::vector<LineTrain> trains; // standing on it: their numbers under the track
-    std::vector<LineStationSignal> signals; // entry/exit signals at the ends of this station track
 };
 
 struct LineStation {
@@ -91,26 +84,15 @@ struct LineBlockTrain {
     LineTrain train;
 };
 
-// A real block signal on the boundary between block sections. parity:
-// +1: Н (odd trains), -1: Ч (even trains); 0: no reliable designation.
-struct LineBlockSignal {
-    int boundary = 0; // joint 1…blocks-1 from the left
-    int dir = +1;     // the way trains pass this signal
-    int parity = 0;
-    std::string name;
-};
-
 struct LineStretchTrack {
     std::string name;                   // "I", "II"
     int dir = +1;                       // its direction now, on the screen: +1 to the right
     int normal_dir = +1;                // its usual one; set the other way, the arrow is amber
-    std::string block_system;           // АБ / НАБ from the server's infrastructure
     std::set<int> occupied;             // block sections occupied with no train known, from the left, 0…
     std::vector<LineBlockTrain> trains; // the trains on it; each occupies its block section
     // The block signals' lights at the joints 1…blocks-1 from the left: "green", "yellow", "red", "off".
     // Empty: worked out from the occupancy as a three-aspect automatic block.
     std::vector<std::string> lamps;
-    std::vector<LineBlockSignal> signals; // real server signals, positioned by their adjacent sections
     std::string change;  // a change of direction asked for, in words (written under the stretch); empty: none
     bool nodata = false; // no data from the server
 };
