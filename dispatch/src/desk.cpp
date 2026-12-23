@@ -92,6 +92,19 @@ const char* signal_kind_text(const sg::Signal& s) {
     return "";
 }
 
+ // Train-number parity is a property of the signal's Н/Ч designation, not
+ // of the physical direction in which its head faces.
+int signal_parity(const std::string_view name) {
+    const std::string folded = ui::search_form(name);
+    std::size_t i = 0;
+    if (i < folded.size() && folded[i] == 'п') ++i; // repeater: ПН / ПЧ
+    while (i < folded.size() && (folded[i] == 'i' || folded[i] == 'v' || folded[i] == 'x')) ++i;
+    if (i >= folded.size()) return 0;
+    if (folded[i] == 'н' || folded[i] == 'h') return +1;
+    if (folded[i] == 'ч') return -1;
+    return 0;
+}
+
 std::string countdown(const sg::Tick until, const sg::Tick now) {
     const auto left = until > now ? (until - now + sg::ticks_per_second - 1) / sg::ticks_per_second : 0;
     char text[32];
@@ -1461,7 +1474,10 @@ void Desk::build_object() {
                      : s.shown == sg::Aspect::off     ? Chip{tr("dark"), Tone::error, ""}
                      : open ? Chip{trf("open: %s", aspect_text(s.shown)), s.shown == sg::Aspect::green ? Tone::ok : Tone::warn, ""}
                             : Chip{tr("closed (a signal)"), Tone::neutral, ""};
-        prop(tr("Kind"), trf("%s, %s", signal_kind_text(g), g.dir > 0 ? tr("odd (a direction)") : tr("even (a direction)")));
+        prop(tr("Kind"), signal_kind_text(g));
+        const int parity = signal_parity(g.name);
+        prop(tr("Train-number parity"), parity > 0 ? tr("odd trains (Н)") :
+             parity < 0 ? tr("even trains (Ч)") : tr("not identified"));
         if (g.kind == sg::SignalKind::block && g.stretch != sg::StretchId::none &&
             ix(g.stretch) < in.stretches.size() && g.stretch_track < in.at(g.stretch).tracks.size() &&
             ix(g.stretch) < st.stretches.size() && g.stretch_track < st.stretches[ix(g.stretch)].size()) {
