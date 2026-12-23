@@ -62,11 +62,15 @@ struct ParityUnion {
 
 // The letter a signal's name starts with, past a track's Roman numeral («IН», «IIЧ»): +1 odd, -1 even.
 int odd_even(const std::string_view name) {
+    // Signal literals come from different route packs: Н/Ч may be lowercase,
+    // and Н is often written as its Latin look-alike H. Ignore a leading
+    // track Roman numeral before deciding the train-number parity.
+    const std::string folded = ui::search_form(name);
     std::size_t i = 0;
-    while (i < name.size() && (name[i] == 'I' || name[i] == 'V' || name[i] == 'X')) ++i;
-    const auto rest = name.substr(i);
-    if (rest.starts_with("Н") || rest.starts_with("H")) return +1;
-    if (rest.starts_with("Ч")) return -1;
+    while (i < folded.size() && (folded[i] == 'i' || folded[i] == 'v' || folded[i] == 'x')) ++i;
+    const auto rest = std::string_view(folded).substr(i);
+    if (rest.starts_with("н") || rest.starts_with("h")) return +1;
+    if (rest.starts_with("ч")) return -1;
     return 0;
 }
 
