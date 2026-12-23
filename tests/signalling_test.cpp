@@ -430,8 +430,13 @@ void test_aspects(const std::shared_ptr<const sim::Line>& line) {
         if (track.stretch != StretchId::none) {
             auto bare = std::make_shared<Infrastructure>(rig.in());
             auto& signals = bare->stretches[ix(track.stretch)].tracks[track.stretch_track].signals;
-            const auto blocks = std::erase_if(signals, [&](const SignalId id) { return bare->at(id).kind == SignalKind::block; });
-            check(blocks != 0, "the stretch's track had block signals");
+            // Keep the synthetic ALS-only borders: without visible проходные signals
+            // this track is НАБ, not АБ.
+            const auto blocks = std::erase_if(signals, [&](const SignalId id) {
+                const auto& signal = bare->at(id);
+                return signal.kind == SignalKind::block && !signal.als_only;
+            });
+            check(blocks != 0, "the stretch's track had visible block signals");
             bare->finish();
             auto other = std::make_shared<sim::Line>(*line);
             other->infra = bare;
