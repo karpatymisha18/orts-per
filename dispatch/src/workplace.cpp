@@ -188,6 +188,7 @@ struct Workplace::Impl {
     char connect_nick[32] = "";
     char connect_password[64] = "";
     char crossing_filter[96] = "";
+    bool crossing_command_send_failed = false;
     bool picker_open = false;         // the seats' window over a seat already taken
     std::vector<char> pick_sections;  // its ДНЦ's sections ticked
     double rate_at = 0.0;             // the status line's traffic
@@ -2082,6 +2083,8 @@ struct Workplace::Impl {
         }
         ImGui::InputTextWithHint("##arm_crossing_filter", tr("Search crossing by UID or state"), crossing_filter, sizeof crossing_filter);
         const auto filter = ui::search_form(crossing_filter);
+        if (crossing_command_send_failed)
+            ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.25f, 1.0f), "%s", tr("The crossing command could not be sent to the server."));
         const auto states = server->crossings();
         if (states.empty()) {
             ui::wrapped_hint(tr("No level-crossing state has been received from the server."));
@@ -2110,7 +2113,8 @@ struct Workplace::Impl {
             if (crossing.flags & net::crossing_emergency)
                 ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.15f, 1.0f), "%s", tr("EMERGENCY MODE"));
             const auto command = [&](const char* label, const net::CrossingCommandKind kind) {
-                if (ImGui::SmallButton(label)) (void)server->send_crossing_command(crossing.uid, kind);
+                if (ImGui::SmallButton(label))
+                    crossing_command_send_failed = !server->send_crossing_command(crossing.uid, kind);
             };
             command(tr("Automatic"), net::CrossingCommandKind::automatic);
             ImGui::SameLine();
