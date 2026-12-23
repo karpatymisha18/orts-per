@@ -634,8 +634,13 @@ bool World::Impl::invitation_out(const Route& r) const {
     const auto& stretch = in.at(r.stretch);
     if (stretch.tracks.size() < 2 || r.stretch_track >= stretch.tracks.size()) return false;
     if (stretch.a == StationId::none || stretch.b == StationId::none) return true;
-    for (const auto id : stretch.tracks[r.stretch_track].signals)
-        if (in.at(id).kind == SignalKind::block) return true;
+    // Only a real, visible intermediate block signal (a проходной) makes this
+    // automatic block. ALS-only borders are cab-signalling markers, not проходные
+    // signals, and must not turn a semi-automatic block into АБ.
+    for (const auto id : stretch.tracks[r.stretch_track].signals) {
+        const auto& signal = in.at(id);
+        if (signal.kind == SignalKind::block && !signal.als_only) return true;
+    }
     return false;
 }
 
