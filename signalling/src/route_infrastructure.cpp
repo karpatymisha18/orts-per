@@ -1489,6 +1489,11 @@ struct Builder {
                         tr.signals.push_back(found);
                     }
                 }
+                // Real intermediate block signals mean АБ. Synthetic ALS-only borders do not.
+                tr.block_system = std::any_of(tr.signals.begin(), tr.signals.end(), [&](const SignalId id) {
+                    const auto& signal = in.at(id);
+                    return signal.kind == SignalKind::block && !signal.als_only;
+                }) ? StretchBlockSystem::automatic : StretchBlockSystem::semi_automatic;
                 tr.sections = std::move(blocks);
                 st.tracks.push_back(std::move(tr));
                 ++report.stretch_tracks;
