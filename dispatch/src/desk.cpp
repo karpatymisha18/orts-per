@@ -100,8 +100,8 @@ int signal_parity(const std::string_view name) {
     if (i < folded.size() && folded[i] == 'п') ++i; // repeater: ПН / ПЧ
     while (i < folded.size() && (folded[i] == 'i' || folded[i] == 'v' || folded[i] == 'x')) ++i;
     if (i >= folded.size()) return 0;
-    if (folded[i] == 'н' || folded[i] == 'h') return +1;
-    if (folded[i] == 'ч') return -1;
+    if (folded[i] == 'n' || folded[i] == 'h') return +1;
+    if (folded.substr(i).starts_with("ch")) return -1;
     return 0;
 }
 
