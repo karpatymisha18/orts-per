@@ -2885,7 +2885,7 @@ private:
                         occupied = true;
                 ImGui::PushID(static_cast<int>(i * 256 + k));
                 ImGui::Text("%s: %s", track.name.c_str(), live.dir > 0 ? tr("odd direction") : tr("even direction"));
-                if (track.one_way) ImGui::SameLine(), ImGui::TextDisabled("%s", tr("one-way АБ"));
+                if (track.one_way) ImGui::SameLine(), ImGui::TextDisabled("%s", tr("one-way track (direction fixed)"));
                 if (occupied) ImGui::SameLine(), ImGui::TextColored(ImVec4(0.95f, 0.25f, 0.2f, 1.0f), "%s", tr("OCCUPIED"));
                 if (live.changing_until > state.tick) ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.2f, 1.0f), "%s", tr("direction changing"));
                 else if (live.asked != 0) ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.2f, 1.0f), "%s", tr("waiting for neighbouring consent"));
