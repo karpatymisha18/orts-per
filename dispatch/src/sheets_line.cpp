@@ -405,6 +405,11 @@ void paint(const LineView& view, Context& context, const Metrics& m, const ImVec
             }
             const ImU32 arrow = t.dir == t.normal_dir && t.change.empty() ? arrow_colour : diagram::colour("warn");
             direction_mark(list, (d > 0 ? xb + 5.0f : xa - 5.0f) - d * 1.5f, yy, t.dir, 9.0f, 6.0f, arrow);
+            if (!t.block_system.empty()) {
+                const ImVec2 tag_size = text_size(plain, t.block_system);
+                const float tag_x = d > 0 ? xa + 5.0f : xb - tag_size.x - 5.0f;
+                text_at(list, plain, {tag_x, yy - 17.0f}, diagram::colour("info"), t.block_system);
+            }
             if (!view.train_numbers) continue;
             for (const auto& on : t.trains) {
                 diagram::TrainTag tag;
