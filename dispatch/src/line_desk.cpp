@@ -256,6 +256,24 @@ void LineDesk::build() {
             for (const auto& mark : st.trains)
                 if (std::find(mark.sections.begin(), mark.sections.end(), t->section) != mark.sections.end())
                     track.trains.push_back({mark.number, kind_of(mark.kind), mark.dir, ""});
+            // Station entry and exit signals belong on the station track too.
+            // Entry faces into the station; exit faces away from it. Keep their
+            // parity independent of the order in which the server lists signals.
+            for (const auto& signal : in.signals) {
+                if (signal.station != static_cast<sg::StationId>(i) ||
+                    (signal.kind != sg::SignalKind::entry && signal.kind != sg::SignalKind::exit)) continue;
+                const auto section_id = signal.kind == sg::SignalKind::entry ? signal.ahead : signal.behind;
+                if (section_id == sg::SectionId::none) continue;
+                const auto& signal_section = in.at(section_id);
+                if (signal_section.station != static_cast<sg::StationId>(i) || signal_section.track != t->number) continue;
+                const bool entry = signal.kind == sg::SignalKind::entry;
+                const bool right = entry ? signal.dir < 0 : signal.dir > 0;
+                int parity = signal_parity(signal.name);
+                // On departure signals the Н/Ч indication is opposite to the
+                // incoming-facing designation used by the line's track axis.
+                if (!entry && parity != 0) parity = -parity;
+                track.signals.push_back({right, parity, signal.name});
+            }
             track.occupied = track.trains.empty() && st.sections[ix(t->section)].occupancy != sg::Occupancy::free;
             v.tracks.push_back(std::move(track));
         }
