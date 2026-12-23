@@ -2919,7 +2919,11 @@ private:
             std::size_t ab = 0, nab = 0;
             for (const auto& head : live->heads()) {
                 if (!head.script) continue;
-                const auto system = formats::signal_block_system(head.script->name);
+                // Use the same route signal type name as the ARM object inspector.
+                // The script name is a fallback for legacy heads without a type.
+                auto system = head.type ? formats::signal_block_system(head.type->name) : formats::SignalBlockSystem::unknown;
+                if (system == formats::SignalBlockSystem::unknown && head.script)
+                    system = formats::signal_block_system(head.script->name);
                 if (system == formats::SignalBlockSystem::automatic) ++ab;
                 else if (system == formats::SignalBlockSystem::semi_automatic) ++nab;
             }
@@ -2934,6 +2938,13 @@ private:
                 if (ImGui::Selectable(types_[i].c_str(), type_ == static_cast<int>(i))) type_ = static_cast<int>(i);
             }
             ImGui::EndCombo();
+        }
+        if (type_ >= 0) {
+            const auto system = formats::signal_block_system(types_[static_cast<std::size_t>(type_)]);
+            const char* label = system == formats::SignalBlockSystem::automatic ? "АБ"
+                              : system == formats::SignalBlockSystem::semi_automatic ? "НАБ" : tr("unknown");
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s: %s", tr("Block system"), label);
         }
         ImGui::BeginDisabled(type_ < 0);
         std::size_t count = 0;
