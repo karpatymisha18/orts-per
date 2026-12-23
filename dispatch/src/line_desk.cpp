@@ -118,6 +118,16 @@ std::string place_of(const sg::Infrastructure& in, const sg::TrainMark& t) {
 
 diagram::TrainKind kind_of(const std::uint8_t kind) { return static_cast<diagram::TrainKind>(std::min<int>(kind, 4)); }
 
+int signal_parity(const std::string& name) {
+    const std::string folded = ui::search_form(name);
+    std::size_t i = 0;
+    while (i < folded.size() && (folded[i] == 'i' || folded[i] == 'v' || folded[i] == 'x')) ++i;
+    const auto rest = std::string_view(folded).substr(i);
+    if (rest.starts_with("n") || rest.starts_with("h")) return +1;
+    if (rest.starts_with("ch")) return -1;
+    return 0;
+}
+
 } // namespace
 
 std::string line_window_name(const Client& client) { return trf("Line %s", client.hello().line.c_str()) + "###line"; }
@@ -273,6 +283,22 @@ void LineDesk::build() {
                 : track.block_system == sg::StretchBlockSystem::semi_automatic ? "НАБ" : "";
             row.nodata = !client_.link;
             v.blocks = static_cast<int>(track.sections.size());
+            // Use the server's actual signal-to-track binding and its adjacent sections.
+            // Never synthesize a mark at a joint merely because the track is АБ.
+            if (track.block_system == sg::StretchBlockSystem::automatic) {
+                for (const auto& signal : in.signals) {
+                    if (signal.kind != sg::SignalKind::block || signal.als_only ||
+                        signal.stretch != id || signal.stretch_track != k) continue;
+                    if (signal.ahead == sg::SectionId::none || signal.behind == sg::SectionId::none) continue;
+                    const auto ahead = std::find(track.sections.begin(), track.sections.end(), signal.ahead);
+                    const auto behind = std::find(track.sections.begin(), track.sections.end(), signal.behind);
+                    if (ahead == track.sections.end() || behind == track.sections.end()) continue;
+                    const auto ai = static_cast<int>(ahead - track.sections.begin());
+                    const auto bi = static_cast<int>(behind - track.sections.begin());
+                    if (std::abs(ai - bi) != 1) continue;
+                    row.signals.push_back({std::max(ai, bi), signal.dir, signal_parity(signal.name), signal.name});
+                }
+            }
             for (std::size_t b = 0; b < track.sections.size(); ++b) {
                 const auto section = track.sections[b];
                 const sg::TrainMark* train = nullptr;
