@@ -1303,6 +1303,7 @@ std::span<const TextPair> signalling_texts() {
          "ключ-жезл (%s) будет изъят и выдан машинисту: перегон замкнут с обеих сторон, пока ключ не вставлен"},
         {"by the wrong track with a one-way automatic block a move goes out by the telephone means of communication and a ДУ-50 form; this is not done yet",
          "по неправильному пути при односторонней АБ — телефонные средства связи и ДУ-50; ещё не сделано"},
+        {"one-way track (direction fixed)", "однопутный участок (направление фиксировано)"},
         {"%s has a one-way automatic block: its direction is not changed",
          "%s: автоблокировка односторонняя, направление не меняется"},
         {"The stretch behind entry signal %s leads off the line: the server consents for the neighbouring station",
