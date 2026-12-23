@@ -336,8 +336,7 @@ bool NetSession::send_crossing_command(const std::uint32_t uid, const net::Cross
     const bool global_mode = command == net::CrossingCommandKind::mode_approach || command == net::CrossingCommandKind::mode_rts;
     if (!connection_ || (uid == 0 && !global_mode)) return false;
     const auto body = net::encode_crossing_command({.uid = uid, .command = command});
-    connection_->send(net::id(net::Package::crossing_command), body);
-    return true;
+    return connection_->send(net::id(net::Package::crossing_command), body);
 }
 
 void NetSession::send_retarder(const std::uint32_t retarder, const std::uint32_t point, const float setting) {
