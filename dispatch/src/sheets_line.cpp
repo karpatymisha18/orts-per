@@ -312,6 +312,19 @@ void paint(const LineView& view, Context& context, const Metrics& m, const ImVec
             const float xb = bx1 - 12.0f - inset;
             const bool busy = t.occupied || !t.trains.empty();
             list->AddLine({xa, yy}, {xb, yy}, s.nodata ? nodata : busy ? occupied : track, 3.0f);
+            if (view.block_signals) {
+                for (const auto& signal : t.signals) {
+                    const float sx = signal.right ? xb - 3.0f : xa + 3.0f;
+                    const float outward = signal.right ? 1.0f : -1.0f;
+                    list->AddLine({sx, yy - 7.0f}, {sx, yy + 7.0f}, diagram::colour("joint"), 2.0f);
+                    if (signal.parity != 0) {
+                        const char* parity = signal.parity > 0 ? "Н" : "Ч";
+                        const ImVec2 size = text_size(plain, parity);
+                        const float tx = signal.right ? sx + 4.0f : sx - size.x - 4.0f;
+                        text_at(list, plain, {tx, yy - th * 0.5f}, diagram::colour("info"), parity);
+                    }
+                }
+            }
             if (rows.out[k] != 0) {
                 // Joined to the row next to it towards the through tracks.
                 const float yn = std::floor(axis + rows.y[rows.out[k] < 0 ? k + 1 : k - 1]) + 0.5f;
