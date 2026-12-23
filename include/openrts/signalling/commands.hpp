@@ -63,6 +63,10 @@ struct ChangeDirection { // by the station that will send
     StretchId stretch = StretchId::none;
     std::uint8_t track = 0;
 };
+struct ForceChangeDirection { // the DNC: bypass only the neighbour's consent
+    StretchId stretch = StretchId::none;
+    std::uint8_t track = 0;
+};
 struct GiveConsent { // by the station that will receive
     StretchId stretch = StretchId::none;
     std::uint8_t track = 0;
@@ -125,7 +129,7 @@ struct ConsentBeyond { // the ДНЦ's
 // New kinds go to the end: a confirmation's hash holds a kind's place here.
 using CommandBody = std::variant<SetRoute, CancelRoute, ArtificialRelease, ThrowSwitch, Block, Invitation, ChangeDirection,
                                  GiveConsent, CloseTrack, SetAutoWorking, Handover, RequestControl, AcceptControl, Reopen,
-                                 ShuntBeyond, ConsentBeyond>;
+                                 ShuntBeyond, ConsentBeyond, ForceChangeDirection>;
 
 struct Command {
     std::uint64_t id = 0;
