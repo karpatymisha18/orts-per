@@ -184,6 +184,11 @@ SignalBlockSystem signal_block_system(const std::string_view name) {
     return SignalBlockSystem::unknown;
 }
 
+SignalBlockSystem signal_block_system(const SignalType& type) {
+    // A route-authored setting wins; legacy routes keep the family-name rules.
+    return type.block_system != SignalBlockSystem::unknown ? type.block_system : signal_block_system(type.name);
+}
+
 std::optional<SignalAspect> signal_aspect_from_name(const std::string_view name) {
     const auto lower = lower_ascii(name);
     for (const auto& [text, aspect] : aspect_names) {
