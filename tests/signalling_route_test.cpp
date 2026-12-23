@@ -251,6 +251,22 @@ void test_station() {
     check(in.switches.size() == 6, "six switches (" + std::to_string(in.switches.size()) + ")");
     check(r.twists == 0 && r.slot_errors == 0 && r.bad_junctions == 0, "no twist, no bad junction on a plain station");
     check(r.orientation_classes == 1, "one class of directions (" + std::to_string(r.orientation_classes) + ")");
+    const auto ab_stretch = in.stretch("А — Б");
+    if (ab_stretch != sg::StretchId::none)
+        for (const auto& track : in.at(ab_stretch).tracks)
+            check(track.block_system == sg::StretchBlockSystem::automatic, "physical intermediate signals classify the stretch as АБ");
+    // Without physical intermediate signals the generated ALS-only section borders must remain НАБ.
+    auto nab_line = double_track(false);
+    std::erase_if(nab_line.m.t.signals, [](const sg::RouteTrack::Signal& signal) { return signal.function == sg::SignalFunction::block; });
+    const auto nab_built = sg::build_route(nab_line.m.t, nab_line.m.rs);
+    check(nab_built.ok(), "the line without physical block signals builds as НАБ: " + nab_built.error);
+    if (nab_built.ok()) {
+        const auto nab = nab_built.infra->stretch("А — Б");
+        check(nab != sg::StretchId::none, "the НАБ test stretch exists");
+        if (nab != sg::StretchId::none)
+            for (const auto& track : nab_built.infra->at(nab).tracks)
+                check(track.block_system == sg::StretchBlockSystem::semi_automatic, "ALS-only markers do not classify НАБ as АБ");
+    }
     const auto a = in.station("А");
     // The sections and their kinds.
     for (const auto* key : {"А:IП", "А:IIП", "А:3П", "А:НП", "А:НДП", "А:ЧП", "А:ЧДП"}) {
