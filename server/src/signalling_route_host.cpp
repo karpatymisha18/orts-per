@@ -196,22 +196,11 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
         if (signals && signals->dispatched()) {
             for (std::size_t i = 0; i < in.signals.size() && i < b.signal_items.size(); ++i) {
                 const auto& s = in.signals[i];
-                // A game signal's script family is authoritative when the route
-                // line did not explicitly call it a block signal. This lets the
-                // same stretch interlocking govern the real AB and НАБ heads.
-                bool script_block = false;
-                if (s.stretch != sg::StretchId::none) {
-                    for (const auto item : b.signal_items[i]) {
-                        for (const auto& head : signals->heads()) {
-                            if (head.track_item != item || !head.script) continue;
-                            const auto system = formats::signal_block_system(head.script->name);
-                            if (system != formats::SignalBlockSystem::unknown) {
-                                script_block = true;
-                            }
-                        }
-                    }
-                }
-                if ((s.kind == sg::SignalKind::block || script_block) && s.stretch != sg::StretchId::none) {
+                // Only physical block signals drive automatic block lamps.
+                // A script's AB/НАБ family alone is not enough: pre-entry and
+                // warning heads are not intermediate block signals.
+                const bool script_block = s.kind == sg::SignalKind::block && !s.als_only;
+                if (script_block && s.stretch != sg::StretchId::none) {
                     std::set<std::uint32_t> bound_units;
                     for (const auto item : b.signal_items[i]) {
                         const auto unit = signals->unit_of_item(item);
@@ -1279,7 +1268,43 @@ std::unique_ptr<SignallingRouteHost> SignallingRouteHost::start(GameServer& game
     auto& impl = *host->impl_;
     impl.signals = signals;
     impl.data = data;
-    impl.line = built.line;
+
+    // The route database does not always mark a physical intermediate signal
+    // as SignalFunction::block. The game's actual signal script is available
+    // here, alongside the TDB-item binding. Only the explicit prohodnye family
+    // (proh3L*) is a physical block signal; pre-entry / warning families such
+    // as PredVhod* and predupr* must not turn a stretch into АБ.
+    auto classified_line = std::make_shared<sg::RouteLine>(*built.line);
+    auto classified_infra = std::make_shared<sg::Infrastructure>(*built.line->infra);
+    if (signals && signals->dispatched()) {
+        for (std::size_t i = 0; i < classified_infra->signals.size() && i < classified_line->binding.signal_items.size(); ++i) {
+            auto& signal = classified_infra->signals[i];
+            if (signal.stretch == sg::StretchId::none || signal.als_only) continue;
+            for (const auto item : classified_line->binding.signal_items[i]) {
+                for (const auto& head : signals->heads()) {
+                    if (head.track_item != item || !head.script) continue;
+                    const auto script = formats::signal_name_key(head.script->name);
+                    if (script.starts_with("proh3l")) {
+                        signal.kind = sg::SignalKind::block;
+                        break;
+                    }
+                }
+                if (signal.kind == sg::SignalKind::block) break;
+            }
+        }
+    }
+    for (auto& stretch : classified_infra->stretches) {
+        for (auto& track : stretch.tracks) {
+            const bool has_physical_block = std::any_of(track.signals.begin(), track.signals.end(), [&](const sg::SignalId id) {
+                const auto& signal = classified_infra->at(id);
+                return signal.kind == sg::SignalKind::block && !signal.als_only;
+            });
+            track.block_system = has_physical_block ? sg::StretchBlockSystem::automatic : sg::StretchBlockSystem::semi_automatic;
+        }
+    }
+    classified_infra->finish();
+    classified_line->infra = std::move(classified_infra);
+    impl.line = std::move(classified_line);
     const auto& in = impl.infra();
     // The line as the consoles take it: the same texts a console will read are read here first.
     // What they give is the line the room keeps; where they do not give the same graph (a fault
