@@ -262,10 +262,15 @@ void LineDesk::build() {
             for (const auto& signal : in.signals) {
                 if (signal.station != static_cast<sg::StationId>(i) ||
                     (signal.kind != sg::SignalKind::entry && signal.kind != sg::SignalKind::exit)) continue;
-                const auto section_id = signal.kind == sg::SignalKind::entry ? signal.ahead : signal.behind;
-                if (section_id == sg::SectionId::none) continue;
-                const auto& signal_section = in.at(section_id);
-                if (signal_section.station != static_cast<sg::StationId>(i) || signal_section.track != t->number) continue;
+                // Match the signal to the physical station track by its
+                // actual endpoint node. At station throats the adjacent section
+                // can be a switch-area section and therefore has no track number.
+                const auto& track_section = in.at(t->section);
+                const bool touches_track = std::any_of(track_section.edges.begin(), track_section.edges.end(), [&](const auto edge_id) {
+                    const auto& edge = in.edges[edge_id];
+                    return edge.a == signal.node || edge.b == signal.node;
+                });
+                if (!touches_track) continue;
                 const bool entry = signal.kind == sg::SignalKind::entry;
                 const bool right = entry ? signal.dir < 0 : signal.dir > 0;
                 int parity = signal_parity(signal.name);
