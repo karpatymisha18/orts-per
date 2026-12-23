@@ -81,6 +81,7 @@ struct SignalType {
     SignalFunction function = SignalFunction::normal;
     std::string light_texture;
     bool semaphore = false; // SignalFlags ( SEMAPHORE )
+    SignalBlockSystem block_system = SignalBlockSystem::unknown; // Optional route-authored override
     std::vector<SignalLight> lights;
     std::vector<SignalDrawState> draw_states;
     std::vector<SignalAspectEntry> aspects;
