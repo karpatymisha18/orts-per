@@ -187,7 +187,12 @@ SignalFunction classify(const std::string& raw, const std::uint32_t flags, const
     }
     for (const auto& type : types) {
         const auto key = core::fold_case(trim(type));
-        if (starts(key, "proh") || starts(key, "prohod") || starts(key, "проход")) return SignalFunction::block;
+        // Route assets also encode a real intermediate signal as a Y-G-R head.
+        // T_Head_YG is only a warning head (НАБ); it must not create АБ.
+        if (starts(key, "proh") || starts(key, "prohod") || starts(key, "проход") ||
+            starts(key, "t_head_ygr") || starts(key, "t_signal_head_ygr") ||
+            starts(key, "t_small_ygr") || starts(key, "t_signal_small_ygr"))
+            return SignalFunction::block;
     }
     for (const auto& type : types) {
         const auto key = core::fold_case(trim(type));
