@@ -267,31 +267,46 @@ void LineDesk::build() {
                 // the platform track by one or more points; checking only
                 // direct endpoint contact drops precisely those entry signals.
                 const auto reaches_track = [&]() {
+                    // Only follow the signal's facing direction into the station:
+                    // entry -> signal.dir; exit -> opposite signal.dir. Searching
+                    // both directions can cross a throat and falsely attach one
+                    // signal to unrelated platform tracks.
+                    const int walk_dir = signal.kind == sg::SignalKind::entry
+                        ? static_cast<int>(signal.dir) : -static_cast<int>(signal.dir);
                     std::vector<bool> seen_nodes(in.nodes.size(), false);
-                    std::vector<std::uint32_t> pending{signal.node};
-                    seen_nodes[signal.node] = true;
+                    std::vector<std::uint32_t> pending;
+                    for (const auto edge_id : {in.out(signal.node, walk_dir)[0], in.out(signal.node, walk_dir)[1]}) {
+                        if (edge_id == sg::no_edge) continue;
+                        const auto& edge = in.edges[edge_id];
+                        if (edge.section == t->section) return true;
+                        if (edge.section == sg::SectionId::none) continue;
+                        const auto& section = in.at(edge.section);
+                        if (section.kind != sg::SectionKind::switch_area || section.station != static_cast<sg::StationId>(i)) continue;
+                        const auto next = in.far_node(edge_id, walk_dir);
+                        if (!seen_nodes[next]) {
+                            seen_nodes[next] = true;
+                            pending.push_back(next);
+                        }
+                    }
                     while (!pending.empty()) {
                         const auto node = pending.back();
                         pending.pop_back();
-                        const auto visit_edges = [&](const std::uint32_t* edges) {
-                            for (int slot = 0; slot < 2; ++slot) {
-                                const auto edge_id = edges[slot];
-                                if (edge_id == sg::no_edge) continue;
-                                const auto& edge = in.edges[edge_id];
-                                const auto section_id = edge.section;
-                                if (section_id == t->section) return true;
-                                if (section_id == sg::SectionId::none) continue;
-                                const auto& section = in.at(section_id);
-                                if (section.kind != sg::SectionKind::switch_area || section.station != static_cast<sg::StationId>(i)) continue;
-                                const auto other = edge.a == node ? edge.b : edge.a;
-                                if (!seen_nodes[other]) {
-                                    seen_nodes[other] = true;
-                                    pending.push_back(other);
-                                }
+                        const auto* edges = in.out(node, walk_dir);
+                        for (int slot = 0; slot < 2; ++slot) {
+                            const auto edge_id = edges[slot];
+                            if (edge_id == sg::no_edge) continue;
+                            const auto& edge = in.edges[edge_id];
+                            if (edge.section == t->section) return true;
+                            if (edge.section == sg::SectionId::none) continue;
+                            const auto& section = in.at(edge.section);
+                            if (section.kind != sg::SectionKind::switch_area ||
+                                section.station != static_cast<sg::StationId>(i)) continue;
+                            const auto next = in.far_node(edge_id, walk_dir);
+                            if (!seen_nodes[next]) {
+                                seen_nodes[next] = true;
+                                pending.push_back(next);
                             }
-                            return false;
-                        };
-                        if (visit_edges(in.out(node, +1)) || visit_edges(in.out(node, -1))) return true;
+                        }
                     }
                     return false;
                 };
