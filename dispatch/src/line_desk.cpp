@@ -118,16 +118,6 @@ std::string place_of(const sg::Infrastructure& in, const sg::TrainMark& t) {
 
 diagram::TrainKind kind_of(const std::uint8_t kind) { return static_cast<diagram::TrainKind>(std::min<int>(kind, 4)); }
 
-int signal_parity(const std::string& name) {
-    const std::string folded = ui::search_form(name);
-    std::size_t i = 0;
-    while (i < folded.size() && (folded[i] == 'i' || folded[i] == 'v' || folded[i] == 'x')) ++i;
-    const auto rest = std::string_view(folded).substr(i);
-    if (rest.starts_with("n") || rest.starts_with("h")) return +1;
-    if (rest.starts_with("ch")) return -1;
-    return 0;
-}
-
 } // namespace
 
 std::string line_window_name(const Client& client) { return trf("Line %s", client.hello().line.c_str()) + "###line"; }
@@ -256,69 +246,6 @@ void LineDesk::build() {
             for (const auto& mark : st.trains)
                 if (std::find(mark.sections.begin(), mark.sections.end(), t->section) != mark.sections.end())
                     track.trains.push_back({mark.number, kind_of(mark.kind), mark.dir, ""});
-            // Station entry and exit signals belong on the station track too.
-            // Entry faces into the station; exit faces away from it. Keep their
-            // parity independent of the order in which the server lists signals.
-            for (const auto& signal : in.signals) {
-                if (signal.station != static_cast<sg::StationId>(i) ||
-                    (signal.kind != sg::SignalKind::entry && signal.kind != sg::SignalKind::exit)) continue;
-                // Follow the signal's facing path through station throat
-                // switch-area sections. A signal is commonly separated from
-                // the platform track by one or more points; checking only
-                // direct endpoint contact drops precisely those entry signals.
-                const auto reaches_track = [&]() {
-                    // Only follow the signal's facing direction into the station:
-                    // entry -> signal.dir; exit -> opposite signal.dir. Searching
-                    // both directions can cross a throat and falsely attach one
-                    // signal to unrelated platform tracks.
-                    const int walk_dir = signal.kind == sg::SignalKind::entry
-                        ? static_cast<int>(signal.dir) : -static_cast<int>(signal.dir);
-                    std::vector<bool> seen_nodes(in.nodes.size(), false);
-                    std::vector<std::uint32_t> pending;
-                    for (const auto edge_id : {in.out(signal.node, walk_dir)[0], in.out(signal.node, walk_dir)[1]}) {
-                        if (edge_id == sg::no_edge) continue;
-                        const auto& edge = in.edges[edge_id];
-                        if (edge.section == t->section) return true;
-                        if (edge.section == sg::SectionId::none) continue;
-                        const auto& section = in.at(edge.section);
-                        if (section.kind != sg::SectionKind::switch_area || section.station != static_cast<sg::StationId>(i)) continue;
-                        const auto next = in.far_node(edge_id, walk_dir);
-                        if (!seen_nodes[next]) {
-                            seen_nodes[next] = true;
-                            pending.push_back(next);
-                        }
-                    }
-                    while (!pending.empty()) {
-                        const auto node = pending.back();
-                        pending.pop_back();
-                        const auto* edges = in.out(node, walk_dir);
-                        for (int slot = 0; slot < 2; ++slot) {
-                            const auto edge_id = edges[slot];
-                            if (edge_id == sg::no_edge) continue;
-                            const auto& edge = in.edges[edge_id];
-                            if (edge.section == t->section) return true;
-                            if (edge.section == sg::SectionId::none) continue;
-                            const auto& section = in.at(edge.section);
-                            if (section.kind != sg::SectionKind::switch_area ||
-                                section.station != static_cast<sg::StationId>(i)) continue;
-                            const auto next = in.far_node(edge_id, walk_dir);
-                            if (!seen_nodes[next]) {
-                                seen_nodes[next] = true;
-                                pending.push_back(next);
-                            }
-                        }
-                    }
-                    return false;
-                };
-                if (!reaches_track()) continue;
-                const bool entry = signal.kind == sg::SignalKind::entry;
-                const bool right = entry ? signal.dir < 0 : signal.dir > 0;
-                int parity = signal_parity(signal.name);
-                // On departure signals the Н/Ч indication is opposite to the
-                // incoming-facing designation used by the line's track axis.
-                if (!entry && parity != 0) parity = -parity;
-                track.signals.push_back({right, parity, signal.name});
-            }
             track.occupied = track.trains.empty() && st.sections[ix(t->section)].occupancy != sg::Occupancy::free;
             v.tracks.push_back(std::move(track));
         }
@@ -342,26 +269,8 @@ void LineDesk::build() {
             row.name = track.name;
             row.dir = t.dir;
             row.normal_dir = track.normal_dir;
-            row.block_system = track.block_system == sg::StretchBlockSystem::automatic ? "АБ"
-                : track.block_system == sg::StretchBlockSystem::semi_automatic ? "НАБ" : "";
             row.nodata = !client_.link;
             v.blocks = static_cast<int>(track.sections.size());
-            // Use the server's actual signal-to-track binding and its adjacent sections.
-            // Never synthesize a mark at a joint merely because the track is АБ.
-            if (track.block_system == sg::StretchBlockSystem::automatic) {
-                for (const auto& signal : in.signals) {
-                    if (signal.kind != sg::SignalKind::block || signal.als_only ||
-                        signal.stretch != id || signal.stretch_track != k) continue;
-                    if (signal.ahead == sg::SectionId::none || signal.behind == sg::SectionId::none) continue;
-                    const auto ahead = std::find(track.sections.begin(), track.sections.end(), signal.ahead);
-                    const auto behind = std::find(track.sections.begin(), track.sections.end(), signal.behind);
-                    if (ahead == track.sections.end() || behind == track.sections.end()) continue;
-                    const auto ai = static_cast<int>(ahead - track.sections.begin());
-                    const auto bi = static_cast<int>(behind - track.sections.begin());
-                    if (std::abs(ai - bi) != 1) continue;
-                    row.signals.push_back({std::max(ai, bi), signal.dir, signal_parity(signal.name), signal.name});
-                }
-            }
             for (std::size_t b = 0; b < track.sections.size(); ++b) {
                 const auto section = track.sections[b];
                 const sg::TrainMark* train = nullptr;
