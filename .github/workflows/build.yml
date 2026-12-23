@@ -19,6 +19,7 @@ concurrency:
 jobs:
   windows:
     runs-on: windows-latest
+    timeout-minutes: 50
     env:
       # openRTS's wgpu-native (github.com/SmileDoge/wgpu-native, branch
       # openrts: the official one with the D3D11 shared-texture import, for
@@ -117,7 +118,12 @@ jobs:
           cmake -S . -B build -G "Ninja Multi-Config" -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DOPENRTS_ENABLE_WGPU=ON "-DOPENRTS_WGPU_ROOT=$env:GITHUB_WORKSPACE/wgpu-native" "-DOPENRTS_DXC_ROOT=$env:GITHUB_WORKSPACE/dxc" "-DOPENRTS_STREAMLINE_ROOT=$env:GITHUB_WORKSPACE/streamline" "-DOPENRTS_BUILD_LABEL=$label"
 
       - name: Build
-        run: cmake --build build --config Release --parallel
+        timeout-minutes: 35
+        shell: pwsh
+        run: |
+          Write-Host "Logical processors: $env:NUMBER_OF_PROCESSORS"
+          Write-Host "Building Release with at most 2 parallel jobs"
+          cmake --build build --config Release --parallel 2
 
       - name: Compiler cache
         if: always()

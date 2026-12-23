@@ -42,7 +42,7 @@ namespace openrts::signalling {
 
 inline constexpr std::uint32_t no_piece = 0xFFFFFFFFu;
 
-enum class SignalFunction : std::uint8_t { entry, exit, route, shunt, block, other };
+enum class SignalFunction : std::uint8_t { entry, pre_entry, exit, route, shunt, block, other };
 
 [[nodiscard]] const char* to_string(SignalFunction function) noexcept;
 

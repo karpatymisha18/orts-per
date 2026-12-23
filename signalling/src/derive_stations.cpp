@@ -173,8 +173,26 @@ bool roman_or_digit(const std::string_view letter) {
            letter == "І";
 }
 
-SignalFunction classify(const std::string& raw, const std::uint32_t flags, const std::string& lenses, bool& wrong_track) {
+SignalFunction classify(const std::string& raw, const std::uint32_t flags, const std::string& lenses,
+                        const std::vector<std::string>& types, bool& wrong_track) {
     wrong_track = false;
+    // Signal type names in sigcfg/TDB differ between routes. Use semantic
+    // prefixes before the route-database flags and signal-letter heuristics:
+    // proh3L, proh3LT, proh3L_AB3 -> through/block; PredVhod* -> pre-entry.
+    // Do not treat generic "vhod" or "predupr" warning types as pre-entry.
+    for (const auto& type : types) {
+        const auto key = core::fold_case(trim(type));
+        if (starts(key, "predvhod") || starts(key, "предвход") || starts(key, "pred_vhod") ||
+            starts(key, "предвхід")) return SignalFunction::pre_entry;
+    }
+    for (const auto& type : types) {
+        const auto key = core::fold_case(trim(type));
+        if (starts(key, "proh") || starts(key, "prohod") || starts(key, "проход")) return SignalFunction::block;
+    }
+    for (const auto& type : types) {
+        const auto key = core::fold_case(trim(type));
+        if (starts(key, "vhod") || starts(key, "вход")) return SignalFunction::entry;
+    }
     const std::string name = cyrillic_lookalikes(raw);
     const auto l = letters(name);
     const bool train_lenses = lenses.find("Ж") != std::string::npos || lenses.find("З") != std::string::npos;
@@ -304,6 +322,7 @@ std::optional<Parsed> parse_label(const std::string_view text) {
 const char* to_string(const SignalFunction function) noexcept {
     switch (function) {
     case SignalFunction::entry: return "entry";
+    case SignalFunction::pre_entry: return "pre-entry";
     case SignalFunction::exit: return "exit";
     case SignalFunction::route: return "route";
     case SignalFunction::shunt: return "shunt";
@@ -497,7 +516,8 @@ RouteTrack route_track(const simulation::TrackNetwork& network, const formats::R
         const auto first = object.items.front();
         for (const auto& ni : n->items)
             if (ni.item == first) s.offset = ni.offset;
-        s.dir = first < tdb.items.size() && tdb.items[first].signal_direction == 0 ? +1 : -1;
+        // TrSignalType direction 0 faces against the vector (a -> b is direction 1).
+        s.dir = first < tdb.items.size() && tdb.items[first].signal_direction != 0 ? +1 : -1;
         std::vector<std::string> types;
         for (const auto item : object.items) {
             if (item < tdb.items.size()) types.push_back(tdb.items[item].name);
@@ -508,7 +528,7 @@ RouteTrack route_track(const simulation::TrackNetwork& network, const formats::R
                 s.unit_flags = database.signal_units[static_cast<std::size_t>(it->second)].flags;
         }
         s.lenses = lenses_of(types);
-        s.function = classify(s.name, s.unit_flags, s.lenses, s.wrong_track);
+        s.function = classify(s.name, s.unit_flags, s.lenses, types, s.wrong_track);
         t.signals.push_back(std::move(s));
     }
     std::sort(t.signals.begin(), t.signals.end(), [](const auto& a, const auto& b) {
@@ -875,7 +895,8 @@ RouteStations derive_stations(const RouteTrack& t, const simulation::TrackNetwor
     for (std::uint32_t si = 0; si < t.signals.size(); ++si) {
         const auto f = t.signals[si].function;
         if (f == SignalFunction::entry || f == SignalFunction::block) entries[t.signals[si].piece].emplace_back(t.signals[si].offset, si);
-        if (f == SignalFunction::entry || f == SignalFunction::exit || f == SignalFunction::route || f == SignalFunction::block)
+        if (f == SignalFunction::entry || f == SignalFunction::pre_entry || f == SignalFunction::exit ||
+            f == SignalFunction::route || f == SignalFunction::block)
             train_signals[t.signals[si].piece].emplace_back(t.signals[si].offset, si);
     }
     for (auto& e : entries) std::sort(e.begin(), e.end());
