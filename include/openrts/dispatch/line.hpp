@@ -59,11 +59,18 @@ struct LineTrain {
     std::string delay; // "+5"; empty: on time
 };
 
+struct LineStationSignal {
+    bool right = false; // the signal is on the station track's right-hand approach/departure
+    int parity = 0;     // +1: Н, -1: Ч; 0: no reliable designation
+    std::string name;
+};
+
 struct LineStationTrack {
     std::string name;              // "I", "II", "3", "4"
     bool main = true;              // runs through into the stretches; a side track lies beside the main ones
     bool occupied = false;         // with no train known; a train on it occupies it too
     std::vector<LineTrain> trains; // standing on it: their numbers under the track
+    std::vector<LineStationSignal> signals; // entry/exit signals at the ends of this station track
 };
 
 struct LineStation {
