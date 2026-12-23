@@ -93,6 +93,10 @@ struct Switch {
 
 enum class SignalKind : std::uint8_t { entry, exit, block, shunt, route };
 
+// The block system belongs to a stretch track, not to its direction or a signal name.
+// ALS-only borders do not count as real intermediate block signals.
+enum class StretchBlockSystem : std::uint8_t { unknown, automatic, semi_automatic };
+
 struct Signal {
     std::string key;
     std::string name;
@@ -199,6 +203,7 @@ struct StretchTrack {
     // A line's one-way restriction: the track's direction is not changed. This flag describes
     // direction control only; it does not identify the signalling system (АБ or НАБ).
     bool one_way = false;
+    StretchBlockSystem block_system = StretchBlockSystem::unknown;
     std::vector<SectionId> sections; // a → b
     std::vector<SignalId> signals;   // all on it
 };
