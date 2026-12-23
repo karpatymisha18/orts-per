@@ -268,7 +268,6 @@ void LineDesk::build() {
                 // direct endpoint contact drops precisely those entry signals.
                 const auto reaches_track = [&]() {
                     std::vector<bool> seen_nodes(in.nodes.size(), false);
-                    std::vector<bool> seen_sections(in.sections.size(), false);
                     std::vector<std::uint32_t> pending{signal.node};
                     seen_nodes[signal.node] = true;
                     while (!pending.empty()) {
@@ -281,10 +280,9 @@ void LineDesk::build() {
                                 const auto& edge = in.edges[edge_id];
                                 const auto section_id = edge.section;
                                 if (section_id == t->section) return true;
-                                if (section_id == sg::SectionId::none || seen_sections[ix(section_id)]) continue;
+                                if (section_id == sg::SectionId::none) continue;
                                 const auto& section = in.at(section_id);
                                 if (section.kind != sg::SectionKind::switch_area || section.station != static_cast<sg::StationId>(i)) continue;
-                                seen_sections[ix(section_id)] = true;
                                 const auto other = edge.a == node ? edge.b : edge.a;
                                 if (!seen_nodes[other]) {
                                     seen_nodes[other] = true;
