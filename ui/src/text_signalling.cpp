@@ -1304,6 +1304,7 @@ std::span<const TextPair> signalling_texts() {
         {"by the wrong track with a one-way automatic block a move goes out by the telephone means of communication and a ДУ-50 form; this is not done yet",
          "по неправильному пути при односторонней АБ — телефонные средства связи и ДУ-50; ещё не сделано"},
         {"one-way track (direction fixed)", "однопутный участок (направление фиксировано)"},
+        {"this is a one-way track: its direction does not change", "это однопутный перегон: направление не меняется"},
         {"%s has a one-way automatic block: its direction is not changed",
          "%s: автоблокировка односторонняя, направление не меняется"},
         {"The stretch behind entry signal %s leads off the line: the server consents for the neighbouring station",
