@@ -97,7 +97,7 @@ const char* signal_kind_text(const sg::Signal& s) {
 int signal_parity(const std::string_view name) {
     const std::string folded = ui::search_form(name);
     std::size_t i = 0;
-    if (i < folded.size() && folded[i] == 'п') ++i; // repeater: ПН / ПЧ
+    if (i < folded.size() && folded[i] == 'p') ++i; // ui::search_form transliterates the repeater prefix «П» to «p».
     while (i < folded.size() && (folded[i] == 'i' || folded[i] == 'v' || folded[i] == 'x')) ++i;
     if (i >= folded.size()) return 0;
     if (folded[i] == 'n' || folded[i] == 'h') return +1;
