@@ -163,13 +163,14 @@ std::string signal_name_key(const std::string_view name) {
 
 SignalBlockSystem signal_block_system(const std::string_view name) {
     const auto key = signal_name_key(name);
-    // НАБ scripts: predupr / predup* and the exact T_Head_YG entry head.
-    if (key.starts_with("predup") || key == "t_head_yg") return SignalBlockSystem::semi_automatic;
-    // АБ scripts: PredVhod, prod*, T_Head_YRG / T_Head_YGR and the
-    // proh3L family used by the route's проходные.
-    if (key.starts_with("predvhod") || key.starts_with("prod") || key == "t_head_yrg" || key == "t_head_ygr" ||
+    // Check the explicit АБ families first: T_Head_YGR must never be
+    // mistaken for the similarly named НАБ family T_Head_YG*.
+    if (key.starts_with("predvhod") || key.starts_with("prod") || key == "t_head_yrg" || key.starts_with("t_head_ygr") ||
         key.starts_with("proh3l"))
         return SignalBlockSystem::automatic;
+    // НАБ scripts: predupr / predup* and T_Head_YG variants. The AB
+    // T_Head_YGR family has already been excluded above.
+    if (key.starts_with("predup") || key.starts_with("t_head_yg")) return SignalBlockSystem::semi_automatic;
     return SignalBlockSystem::unknown;
 }
 
