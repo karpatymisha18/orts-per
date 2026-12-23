@@ -30,6 +30,7 @@ enum class SignalFunction : std::uint8_t { normal = 1, shunting = 2, distance = 
 // The signalling system named by a route's signal script. These names are
 // the route's actual script families, not shape-file names.
 enum class SignalBlockSystem : std::uint8_t { unknown, automatic, semi_automatic };
+struct SignalType;
 [[nodiscard]] SignalBlockSystem signal_block_system(std::string_view script_or_type_name);
 [[nodiscard]] SignalBlockSystem signal_block_system(const SignalType& type);
 
