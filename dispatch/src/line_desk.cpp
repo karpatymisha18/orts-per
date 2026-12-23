@@ -269,6 +269,8 @@ void LineDesk::build() {
             row.name = track.name;
             row.dir = t.dir;
             row.normal_dir = track.normal_dir;
+            row.block_system = track.block_system == sg::StretchBlockSystem::automatic ? "АБ"
+                : track.block_system == sg::StretchBlockSystem::semi_automatic ? "НАБ" : "";
             row.nodata = !client_.link;
             v.blocks = static_cast<int>(track.sections.size());
             for (std::size_t b = 0; b < track.sections.size(); ++b) {
