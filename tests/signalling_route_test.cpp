@@ -301,8 +301,15 @@ void test_station() {
             check(st.tracks[1].name == "II" && st.tracks[1].normal_dir == -1, "its track II runs the even way");
             check(st.tracks[0].sections.size() == 2 && st.tracks[1].sections.size() == 2, "each cut in two blocks at its signal");
             check(st.tracks[0].signals.size() == 2, "a border each way between two blocks");
-            for (const auto& tr : st.tracks)
+            for (const auto& tr : st.tracks) {
                 for (const auto id : tr.sections) check(in.at(id).kind == sg::SectionKind::block, "a stretch's section is a block");
+                const bool has_physical_block = std::any_of(tr.signals.begin(), tr.signals.end(), [&](const sg::SignalId id) {
+                    const auto& signal = in.at(id);
+                    return signal.kind == sg::SignalKind::block && !signal.als_only;
+                });
+                check(tr.block_system == (has_physical_block ? sg::StretchBlockSystem::automatic : sg::StretchBlockSystem::semi_automatic),
+                      "the stretch's AB/NAB classification follows physical block signals, not ALS-only markers");
+            }
         }
         check(in.at(a).right == ab && in.at(in.station("Б")).left == ab, "it is А's right and Б's left");
     }
