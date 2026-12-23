@@ -262,15 +262,42 @@ void LineDesk::build() {
             for (const auto& signal : in.signals) {
                 if (signal.station != static_cast<sg::StationId>(i) ||
                     (signal.kind != sg::SignalKind::entry && signal.kind != sg::SignalKind::exit)) continue;
-                // Match the signal to the physical station track by its
-                // actual endpoint node. At station throats the adjacent section
-                // can be a switch-area section and therefore has no track number.
-                const auto& track_section = in.at(t->section);
-                const bool touches_track = std::any_of(track_section.edges.begin(), track_section.edges.end(), [&](const auto edge_id) {
-                    const auto& edge = in.edges[edge_id];
-                    return edge.a == signal.node || edge.b == signal.node;
-                });
-                if (!touches_track) continue;
+                // Follow the signal's facing path through station throat
+                // switch-area sections. A signal is commonly separated from
+                // the platform track by one or more points; checking only
+                // direct endpoint contact drops precisely those entry signals.
+                const auto reaches_track = [&]() {
+                    std::vector<bool> seen_nodes(in.nodes.size(), false);
+                    std::vector<bool> seen_sections(in.sections.size(), false);
+                    std::vector<std::uint32_t> pending{signal.node};
+                    seen_nodes[signal.node] = true;
+                    while (!pending.empty()) {
+                        const auto node = pending.back();
+                        pending.pop_back();
+                        const auto visit_edges = [&](const std::uint32_t* edges) {
+                            for (int slot = 0; slot < 2; ++slot) {
+                                const auto edge_id = edges[slot];
+                                if (edge_id == sg::no_edge) continue;
+                                const auto& edge = in.edges[edge_id];
+                                const auto section_id = edge.section;
+                                if (section_id == t->section) return true;
+                                if (section_id == sg::SectionId::none || seen_sections[ix(section_id)]) continue;
+                                const auto& section = in.at(section_id);
+                                if (section.kind != sg::SectionKind::switch_area || section.station != static_cast<sg::StationId>(i)) continue;
+                                seen_sections[ix(section_id)] = true;
+                                const auto other = edge.a == node ? edge.b : edge.a;
+                                if (!seen_nodes[other]) {
+                                    seen_nodes[other] = true;
+                                    pending.push_back(other);
+                                }
+                            }
+                            return false;
+                        };
+                        if (visit_edges(in.out(node, +1)) || visit_edges(in.out(node, -1))) return true;
+                    }
+                    return false;
+                };
+                if (!reaches_track()) continue;
                 const bool entry = signal.kind == sg::SignalKind::entry;
                 const bool right = entry ? signal.dir < 0 : signal.dir > 0;
                 int parity = signal_parity(signal.name);
