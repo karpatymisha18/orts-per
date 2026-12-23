@@ -137,6 +137,7 @@ std::string describe(const CommandBody& body, const Infrastructure& in, const St
             },
             [&](const Invitation& c) { return trf("Invitation %s", route_name(c.signal, c.end, RouteKind::train).c_str()); },
             [&](const ChangeDirection& c) { return trf("Change of direction: %s", name_of(ref(c.stretch, c.track), in, &st).c_str()); },
+            [&](const ForceChangeDirection& c) { return trf("Forced change of direction: %s", name_of(ref(c.stretch, c.track), in, &st).c_str()); },
             [&](const GiveConsent& c) {
                 const auto name = name_of(ref(c.stretch, c.track), in, &st);
                 return c.on ? trf("Consent to the change of direction: %s", name.c_str()) : trf("Consent refused: %s", name.c_str());
@@ -535,6 +536,7 @@ StationId World::Impl::station_of(const CommandBody& body) const {
             },
             [&](const Invitation& c) { return known(c.signal, in.signals) ? in.at(c.signal).station : StationId::none; },
             [&](const ChangeDirection& c) { return sender_after(c.stretch, c.track, false); },
+            [&](const ForceChangeDirection& c) { return sender_after(c.stretch, c.track, false); },
             [&](const GiveConsent& c) {
                 // The other end: the station that sends now and will receive.
                 const auto sender = sender_after(c.stretch, c.track, true);
@@ -737,6 +739,21 @@ void World::Impl::conditions(const Command& command, std::vector<Reason>& reason
                 }
                 if (t.changing_until != 0) reasons.push_back(reason(ReasonCode::stretch_changing, subject));
                 else if (t.asked != 0) reasons.push_back(reason(ReasonCode::already_so));
+                direction_obstacles(c.stretch, c.track, reasons);
+            },
+            [&](const ForceChangeDirection& c) {
+                if (c.stretch == StretchId::none || ix(c.stretch) >= in.stretches.size() || c.track >= in.at(c.stretch).tracks.size()) {
+                    reasons.push_back(reason(ReasonCode::not_built));
+                    return;
+                }
+                const auto& t = st.stretches[ix(c.stretch)][c.track];
+                const auto subject = ref(c.stretch, c.track);
+                if (in.at(c.stretch).tracks[c.track].one_way) {
+                    reasons.push_back(reason(ReasonCode::stretch_one_way, subject));
+                    return;
+                }
+                if (t.changing_until != 0) reasons.push_back(reason(ReasonCode::stretch_changing, subject));
+                else if (t.asked != 0 && t.asked != -t.dir) reasons.push_back(reason(ReasonCode::already_so));
                 direction_obstacles(c.stretch, c.track, reasons);
             },
             [&](const GiveConsent& c) {
@@ -949,6 +966,15 @@ void World::Impl::execute(const Command& command, Reply& reply) {
                     say(JournalKind::command, StationId::none,
                         trf("Change of direction, %s: waits for the consent of station %s", name.c_str(), in.at(other).name.c_str()), by);
                 }
+                touch(c.stretch, c.track);
+            },
+            [&](const ForceChangeDirection& c) {
+                auto& t = st.stretches[ix(c.stretch)][c.track];
+                t.asked = static_cast<std::int8_t>(-t.dir);
+                const auto name = name_of(ref(c.stretch, c.track), in, &st);
+                say(JournalKind::command, StationId::none,
+                    trf("Forced change of direction, %s: neighbour's consent bypassed; the direction is changing", name.c_str()), by);
+                start_change(c.stretch, c.track);
                 touch(c.stretch, c.track);
             },
             [&](const GiveConsent& c) {
@@ -1227,6 +1253,7 @@ Reply World::Impl::handle(const Command& command) {
     const bool above = command.actor.role == Role::admin || command.actor.role == Role::server;
     const bool own = above || station == StationId::none || command.actor.answers_for(station);
     const bool allowed = std::visit(overloaded{[&](const Handover&) { return above || (command.actor.role == Role::dnc && own); },
+                                               [&](const ForceChangeDirection&) { return command.actor.role == Role::dnc && own; },
                                                [&](const RequestControl& c) {
                                                    return c.on ? command.actor.role == Role::dsp && own : command.actor.role != Role::automation && own;
                                                },
