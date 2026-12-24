@@ -4897,12 +4897,26 @@ void GameServer::set_content(const core::Vfs* vfs, core::VirtualPath route, cons
     impl_->crossing_step = 0.0;
     if (vfs) {
         const auto content = assets::RouteContent::open(*vfs, impl_->route);
+        std::size_t crossing_tiles = 0;
+        std::size_t crossing_objects = 0;
+        std::size_t failed_world_tiles = 0;
         for (const auto& [_, file] : content->world_tiles()) {
             const auto tile = content->read_world_tile(file);
-            if (!tile.ok()) continue;
-            for (const auto& object : tile.objects)
-                if (object.kind == formats::WorldObjectKind::level_crossing) impl_->crossings->add(object);
+            if (!tile.ok()) {
+                ++failed_world_tiles;
+                impl_->note(std::string("crossing world tile could not be read: ") + file.str() + ": " + tile.error);
+                continue;
+            }
+            ++crossing_tiles;
+            for (const auto& object : tile.objects) {
+                if (object.kind != formats::WorldObjectKind::level_crossing) continue;
+                impl_->crossings->add(object);
+                ++crossing_objects;
+            }
         }
+        impl_->note(std::string("crossing initialization: ") + std::to_string(crossing_objects) +
+                    " LevelCr objects in " + std::to_string(crossing_tiles) + " world tiles (" +
+                    std::to_string(failed_world_tiles) + " unreadable)");
         float route_limit = 0.0f;
         const auto definition = formats::load_route_definition(*vfs, impl_->route);
         if (definition.ok()) route_limit = definition.speed_limit;
