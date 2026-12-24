@@ -3410,20 +3410,39 @@ void GameServer::handle_package(const ConnectionId connection, const std::uint16
     }
     // Crossing commands are dispatcher controls, never signal_control telemetry.
     if (id == P(Package::crossing_command)) {
+        const auto nick = utf8(user->nick);
         const auto command = net::decode_crossing_command(body);
-        if (!command || (!user->console && !user->openrts)) return;
-        if (!impl.crossings) return;
+        if (!command) {
+            impl.note(trf("crossing command from %s rejected: malformed packet", nick.c_str()));
+            return;
+        }
+        if (!user->console && !user->openrts) {
+            impl.note(trf("crossing command from %s rejected: user is not a dispatcher", nick.c_str()));
+            return;
+        }
+        if (!impl.crossings) {
+            impl.note(trf("crossing command from %s rejected: crossing system is not initialized", nick.c_str()));
+            return;
+        }
         if (command->uid == 0) {
             if (command->command == net::CrossingCommandKind::mode_approach) {
                 impl.crossings->set_mode(simulation::CrossingMode::approach);
                 impl.crossing_broadcast = -1.0;
+                impl.note(trf("%s: global crossing mode set to approach", nick.c_str()));
             } else if (command->command == net::CrossingCommandKind::mode_rts) {
                 impl.crossings->set_mode(simulation::CrossingMode::rts);
                 impl.crossing_broadcast = -1.0;
+                impl.note(trf("%s: global crossing mode set to RTS", nick.c_str()));
+            } else {
+                impl.note(trf("crossing command from %s rejected: invalid global command %u", nick.c_str(),
+                              static_cast<unsigned>(command->command)));
             }
             return;
         }
-        if (!impl.crossings->info(command->uid)) return;
+        if (!impl.crossings->info(command->uid)) {
+            impl.note(trf("crossing command from %s rejected: unknown crossing UID %u", nick.c_str(), command->uid));
+            return;
+        }
         bool accepted = false;
         switch (command->command) {
         case net::CrossingCommandKind::automatic: accepted = impl.crossings->set_manual_mode(command->uid, false); break;
@@ -3438,11 +3457,9 @@ void GameServer::handle_package(const ConnectionId connection, const std::uint16
         case net::CrossingCommandKind::mode_approach:
         case net::CrossingCommandKind::mode_rts: break; // Global modes require UID 0, handled above.
         }
-        if (accepted) {
-            impl.note(trf("%s: crossing %u command %u", utf8(user->nick).c_str(), command->uid,
-                          static_cast<unsigned>(command->command)));
-            impl.crossing_broadcast = -1.0;
-        }
+        impl.note(trf("%s: crossing %u command %u %s", nick.c_str(), command->uid,
+                      static_cast<unsigned>(command->command), accepted ? "accepted" : "rejected by crossing interlock"));
+        if (accepted) impl.crossing_broadcast = -1.0;
         return;
     }
 
