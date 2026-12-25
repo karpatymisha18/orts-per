@@ -726,6 +726,12 @@ void Desk::act(const std::string& action) {
     } else if (const auto k6 = after("desk.reopen:")) {
         set_directive(Directive::other);
         ready(sg::Reopen{in.signal(*k6)});
+    } else if (const auto k_nab = after("desk.nab-arrival:")) {
+        set_directive(Directive::other);
+        ready(sg::NabArrival{in.signal(*k_nab), false});
+    } else if (const auto k_nifp = after("desk.nab-artificial:")) {
+        set_directive(Directive::other);
+        ready(sg::NabArrival{in.signal(*k_nifp), true});
     } else if (const auto k7 = after("desk.throw:")) {
         set_directive(Directive::switches);
         if (const auto sw = in.sw(*k7); sw != sg::SwitchId::none) ready(sg::ThrowSwitch{sw, !st.switches[ix(sw)].minus, false});
