@@ -193,24 +193,24 @@ SignalFunction classify(const std::string& raw, const std::uint32_t flags, const
         if (starts(key, "predvhod") || starts(key, "предвход") || starts(key, "pred_vhod") ||
             starts(key, "предвхід")) return SignalFunction::pre_entry;
     }
-    for (const auto& type : types) {
-        const auto key = core::fold_case(trim(type));
-        // A mast may carry more than one head. Ignore НАБ warning/repeater
-        // heads, but keep looking: a second Y-G-R / Y-R-G head on the same
-        // object is still a real intermediate block signal and proves АБ.
-        if (nab_warning_head(key))
-            continue;
-        if (starts(key, "proh") || starts(key, "prohod") || starts(key, "проход") ||
-            starts(key, "t_head_ygr") || starts(key, "t_signal_head_ygr") ||
-            starts(key, "t_small_ygr") || starts(key, "t_signal_small_ygr") ||
-            starts(key, "t_head_yrg") || starts(key, "t_signal_head_yrg") ||
-            starts(key, "t_small_yrg") || starts(key, "t_signal_small_yrg"))
-            return SignalFunction::block;
-    }
-    // A warning head alone is not a block signal. In particular, do not let
-    // the generic route-database flag below turn T_Head_YG / predup into АБ.
+    // A warning/distance head alone is not a block signal. In particular,
+    // the visual head family (T_Head_YGR / T_Head_YRG) describes its lamps,
+    // not its railway function: the same family is used by entry, exit and
+    // intermediate signals in Savelovo_2. Do not infer АБ from the model name.
     const bool nab_warning = std::any_of(types.begin(), types.end(), nab_warning_head);
     if (nab_warning) return SignalFunction::other;
+
+    // The route database's UnitFlags=4 is the explicit physical block-signal
+    // designation. It takes precedence over the visual head model. Routes
+    // without a matching RTSDB record can still use explicit "prohod*" types
+    // or the signal-letter fallback below.
+    if (flags == 4) return SignalFunction::block;
+
+    for (const auto& type : types) {
+        const auto key = core::fold_case(trim(type));
+        if (starts(key, "proh") || starts(key, "prohod") || starts(key, "проход"))
+            return SignalFunction::block;
+    }
     for (const auto& type : types) {
         const auto key = core::fold_case(trim(type));
         if (starts(key, "vhod") || starts(key, "вход")) return SignalFunction::entry;
