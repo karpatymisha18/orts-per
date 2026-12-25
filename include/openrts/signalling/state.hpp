@@ -182,7 +182,7 @@ struct TrainMark {
 };
 
 // The responsible commands done, per station and kind.
-enum class ResponsibleKind : std::uint8_t { release, auxiliary_throw, invitation, open_track, beyond_entry, count };
+enum class ResponsibleKind : std::uint8_t { release, auxiliary_throw, invitation, open_track, beyond_entry, nab_arrival, count };
 
 struct State {
     std::uint64_t epoch = 0;   // this world's build and start
