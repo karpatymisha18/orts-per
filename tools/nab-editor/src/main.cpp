@@ -4,6 +4,7 @@
 #include <openrts/core/virtual_path.hpp>
 #include <openrts/formats/route_database.hpp>
 #include <openrts/signalling/route_line.hpp>
+#include <openrts/signalling/derive_stations.hpp>
 #include <openrts/simulation/track_network.hpp>
 
 #include <algorithm>
@@ -94,7 +95,20 @@ int main(int argc, char** argv) {
     }
     auto built = sg::build_route_line(*network, database);
     if (!built.ok()) {
-        std::cerr << "Не вдалося побудувати перегони: " << built.error << "\n";
+        // Show the TDB-derived evidence so a route without recognized station
+        // tracks can be diagnosed without changing its RTSDB.
+        const auto route_track = sg::route_track(*network, database);
+        const auto stations = sg::derive_stations(route_track, *network, database);
+        std::cerr << "Не вдалося побудувати перегони: " << built.error << "\n"
+                  << "Діагностика: вузлів колії " << route_track.nodes.size()
+                  << ", ділянок " << route_track.pieces.size()
+                  << ", сигналів " << route_track.signals.size()
+                  << ", розпізнаних станцій " << stations.stations.size() << ".\n";
+        for (const auto& station : stations.stations)
+            std::cerr << "  Станція: " << station.name << ", колій: " << station.tracks.size() << "\n";
+        for (const auto& item : stations.unparsed) std::cerr << "  Не розпізнано: " << item << "\n";
+        for (const auto& note : stations.notes) std::cerr << "  Примітка: " << note << "\n";
+        std::cerr << "Файл .rtsdb не змінено. Без розпізнаних станційних колій редактор поки не має меж перегонів.\n";
         return 1;
     }
 
