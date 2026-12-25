@@ -494,6 +494,7 @@ void live_state_from(const Value& st, const diagram::Layout* layout, diagram::Li
             } else if (v.is_object()) {
                 state.position = diagram::switch_position_from(text(v, "pos")).value_or(state.position);
                 state.blocked = flag(v, "blocked");
+                state.arrival_proved = flag(v, "arrival_proved");
                 state.local = flag(v, "local");
                 state.shared = flag(v, "shared");
             }
