@@ -133,6 +133,19 @@ void test_nab_world_integration() {
     tick_with({0});
     check(world.state().signals[0].arrival_proved, "the real third tact sets server ФП");
     check(mirror.state.signals[0].arrival_proved, "the real ФП state reaches the АРМ mirror");
+    World restored(shared, game_settings(), 9);
+    const auto load_error = restored.load(world.save());
+    check(load_error.empty() && restored.state().signals[0].arrival_proved, "saved server state restores the ФП latch");
+    Field still_occupied;
+    TrainExtent remaining;
+    remaining.train = static_cast<TrainId>(1);
+    remaining.number = "1";
+    remaining.dir = +1;
+    remaining.edges = {0};
+    still_occupied.extents.push_back(remaining);
+    TickOutput restored_output;
+    restored.tick(still_occupied, restored_output);
+    check(restored.state().signals[0].arrival_proved, "restored ФП stays latched while 2ІД remains occupied");
     tick_with({});
     check(!world.state().signals[0].arrival_proved, "server ФП clears after both НАБ circuits clear");
 }
