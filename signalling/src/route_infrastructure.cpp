@@ -1499,8 +1499,18 @@ struct Builder {
                         tr.signals.push_back(found);
                     }
                 }
-                // Count the real heads on this exact physical track. A mast is already
-                // represented once in RouteTrack::signals even when it carries several heads.
+                // Count physical intermediate block signals from the infrastructure track itself.
+                // The track's signal list is the authoritative result of the builder's boundary/joint
+                // association; checking only c.edges misses real masts just outside an edge endpoint.
+                // ALS-only virtual markers are deliberately excluded.
+                for (const auto signal_id : tr.signals) {
+                    if (ix(signal_id) >= in.signals.size()) continue;
+                    const auto& signal = in.at(signal_id);
+                    if (signal.kind == SignalKind::block && !signal.als_only)
+                        ++tr.automatic_signal_count;
+                }
+                // НАБ warning evidence is retained on the source track objects and is associated
+                // by physical piece and chainage, so station-side signals cannot classify another track.
                 const double stretch_a = potential[c.node_a], stretch_b = potential[c.node_b];
                 const double lo = std::min(stretch_a, stretch_b) - 0.5;
                 const double hi = std::max(stretch_a, stretch_b) + 0.5;
@@ -1508,13 +1518,9 @@ struct Builder {
                 for (const auto e : c.edges)
                     if (e < edge_piece.size()) stretch_pieces.insert(edge_piece[e]);
                 for (const auto& signal : t.signals) {
-                    if (signal.piece >= t.pieces.size() || !stretch_pieces.contains(signal.piece)) continue;
+                    if (!signal.nab_evidence || signal.piece >= t.pieces.size() || !stretch_pieces.contains(signal.piece)) continue;
                     const double at = potential_at(signal.piece, signal.offset);
-                    if (at < lo || at > hi) continue;
-                    if (signal.function == SignalFunction::block)
-                        ++tr.automatic_signal_count;
-                    if (signal.nab_evidence)
-                        ++tr.nab_signal_count;
+                    if (at >= lo && at <= hi) ++tr.nab_signal_count;
                 }
                 // AБ wins if the same stretch contains real through signals; НАБ
                 // requires positive warning-head evidence, never mere absence of АБ.
