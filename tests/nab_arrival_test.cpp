@@ -1,0 +1,36 @@
+#include <openrts/signalling/nab_arrival.hpp>
+#include <cassert>
+using openrts::signalling::NabArrivalDetector;
+
+int main() {
+    NabArrivalDetector d;
+    // A short shunt on 1ІД cannot prove arrival.
+    assert(!d.observe(true, false).arrival_proved);
+    assert(!d.observe(false, false).arrival_proved);
+    assert(d.phase() == NabArrivalDetector::Phase::idle);
+
+    // A skipped overlap is rejected.
+    d.observe(true, false);
+    assert(!d.observe(false, true).arrival_proved);
+    assert(d.phase() == NabArrivalDetector::Phase::idle);
+
+    // The three required tacts.
+    d.observe(true, false);
+    assert(!d.observe(true, true).newly_proved);
+    const auto proved = d.observe(false, true);
+    assert(proved.newly_proved && proved.arrival_proved);
+    assert(d.phase() == NabArrivalDetector::Phase::proved);
+    assert(!d.observe(false, true).newly_proved); // one-shot event
+    assert(d.arrival_proved());
+
+    // ФП resets only after both circuits are clear.
+    assert(!d.observe(false, false).arrival_proved);
+    assert(d.phase() == NabArrivalDetector::Phase::idle);
+
+    // If 2ІД drops before 1ІД, the sequence is not accepted.
+    d.observe(true, false);
+    d.observe(true, true);
+    assert(!d.observe(true, false).arrival_proved);
+    assert(d.phase() == NabArrivalDetector::Phase::first);
+    return 0;
+}
