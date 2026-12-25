@@ -3301,6 +3301,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     test_nab_arrival_detector();
+    test_nab_world_integration();
     test_line(loaded.line);
     test_route(loaded.line);
     test_aspects(loaded.line);
