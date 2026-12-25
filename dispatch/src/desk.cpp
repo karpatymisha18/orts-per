@@ -820,6 +820,16 @@ std::vector<Desk::Act> Desk::acts(const diagram::Pick& pick) const {
         const bool reopen = inst && inst->needs_reopen;
         add(tr("Reopen the signal"), "desk.reopen:" + k, !reopen, reopen ? "" : tr("the signal needs no reopening"));
         add(s.blocked ? tr("Unblock the signal") : tr("Block the signal"), "desk.block:signal:" + k);
+        if (nab_entry(in, id)) {
+            line();
+            const bool closed = s.shown == sg::Aspect::red;
+            const char* arrival_button = g.dir > 0 ? "НДП" : "ЧДП";
+            const char* artificial_button = g.dir > 0 ? "НИФП" : "ЧИФП";
+            const std::string arrival_reason = !s.arrival_proved ? tr("ФП has not been proved") : !closed ? tr("the entry signal is not closed") : "";
+            const std::string artificial_reason = s.arrival_proved ? tr("ФП is already set") : !closed ? tr("the entry signal is not closed") : "";
+            add(arrival_button, "desk.nab-arrival:" + k, !(s.arrival_proved && closed), arrival_reason);
+            add(artificial_button, "desk.nab-artificial:" + k, !(!s.arrival_proved && closed), artificial_reason, true);
+        }
         line();
         add(inst && inst->auto_working ? tr("Auto working: switch off") : tr("Auto working: switch on"), "desk.auto:" + k, !inst,
             inst ? "" : tr("no route is set"));
@@ -1488,14 +1498,9 @@ void Desk::build_object() {
                             : Chip{tr("closed (a signal)"), Tone::neutral, ""};
         prop(tr("Kind"), trf("%s, %s", signal_kind_text(g), g.dir > 0 ? tr("odd (a direction)") : tr("even (a direction)")));
         prop(tr("Aspect"), aspect_text(s.shown), open ? Tone::warn : Tone::normal);
-        if (g.kind == sg::SignalKind::entry && g.behind != sg::SectionId::none) {
-            const auto& approach = in.at(g.behind);
-            if (approach.kind == sg::SectionKind::block && approach.stretch != sg::StretchId::none &&
-                approach.stretch_track < in.at(approach.stretch).tracks.size() &&
-                in.at(approach.stretch).tracks[approach.stretch_track].block_system == sg::StretchBlockSystem::semi_automatic)
-                prop(tr("ФП"), s.arrival_proved ? tr("Arrival proved") : tr("Not proved"),
-                     s.arrival_proved ? Tone::ok : Tone::disabled);
-        }
+        if (nab_entry(in, id))
+            prop(tr("ФП"), s.arrival_proved ? tr("Arrival proved") : tr("Not proved"),
+                 s.arrival_proved ? Tone::ok : Tone::disabled);
         if (const auto* inst = instance_from(id, true)) {
             const auto& r = in.at(inst->route);
             std::string text = r.name;
