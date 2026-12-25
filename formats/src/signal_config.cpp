@@ -178,15 +178,25 @@ SignalBlockSystem signal_block_system(const std::string_view name) {
     if (key.starts_with("predvhod") || key.starts_with("prod") || key == "t_head_yrg" || key.starts_with("t_head_ygr") ||
         key.starts_with("proh3l"))
         return SignalBlockSystem::automatic;
-    // НАБ scripts: predupr / predup* and T_Head_YG variants. The AB
-    // T_Head_YGR family has already been excluded above.
-    if (key.starts_with("predup") || key.starts_with("t_head_yg")) return SignalBlockSystem::semi_automatic;
+    // НАБ warning heads are not the whole T_Head_YG* prefix family:
+    // Savelovo_2's T_Head_YG is DISTANCE, but T_Head_YG_R and
+    // T_Head_YG_RW are NORMAL main signals. Keep the name-only fallback
+    // deliberately exact; callers with a parsed SignalType can also use
+    // its SignalFnType below.
+    if (key.starts_with("predup") || key == "t_head_yg" || key == "t_head_ps45_yg")
+        return SignalBlockSystem::semi_automatic;
     return SignalBlockSystem::unknown;
 }
 
 SignalBlockSystem signal_block_system(const SignalType& type) {
-    // A route-authored setting wins; legacy routes keep the family-name rules.
-    return type.block_system != SignalBlockSystem::unknown ? type.block_system : signal_block_system(type.name);
+    // A route-authored setting wins. For parsed signal types, DISTANCE is
+    // authoritative for the YG warning-head family; a NORMAL T_Head_YG_R
+    // must not be mistaken for НАБ merely because its name shares a prefix.
+    if (type.block_system != SignalBlockSystem::unknown) return type.block_system;
+    if (type.function == SignalFunction::distance &&
+        (type.name == "t_head_yg" || type.name == "t_head_ps45_yg"))
+        return SignalBlockSystem::semi_automatic;
+    return signal_block_system(type.name);
 }
 
 std::optional<SignalAspect> signal_aspect_from_name(const std::string_view name) {
