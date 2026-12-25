@@ -1499,11 +1499,14 @@ struct Builder {
                         tr.signals.push_back(found);
                     }
                 }
-                // Real intermediate block signals mean АБ. Synthetic ALS-only borders do not.
+                // A real intermediate block signal proves АБ. Do not infer НАБ merely
+                // because no such signal was attached: missing/unnamed/unrecognised route
+                // objects are not evidence of semi-automatic blocking. Keep the type unknown
+                // until positive НАБ evidence can be associated with this exact track.
                 tr.block_system = std::any_of(tr.signals.begin(), tr.signals.end(), [&](const SignalId id) {
                     const auto& signal = in.at(id);
                     return signal.kind == SignalKind::block && !signal.als_only;
-                }) ? StretchBlockSystem::automatic : StretchBlockSystem::semi_automatic;
+                }) ? StretchBlockSystem::automatic : StretchBlockSystem::unknown;
                 tr.sections = std::move(blocks);
                 st.tracks.push_back(std::move(tr));
                 ++report.stretch_tracks;
