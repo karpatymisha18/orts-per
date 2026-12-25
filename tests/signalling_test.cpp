@@ -103,6 +103,7 @@ void test_nab_world_integration() {
     entry.kind = SignalKind::entry;
     entry.behind = static_cast<SectionId>(1);
     infra->signals.push_back(entry);
+    infra->finish();
 
     auto shared = std::shared_ptr<const Infrastructure>(infra);
     World world(shared, game_settings(), 7);
