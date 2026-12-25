@@ -2216,18 +2216,30 @@ struct Workplace::Impl {
                 ImGui::SameLine();
                 ImGui::TextColored(approach ? ImVec4(1,0.25f,0.25f,1) : ImVec4(0.75f,0.9f,0.9f,1),
                                    "%s: %s", tr("Наближення"), approach ? tr("ЗАЙНЯТО") : tr("ВІЛЬНО"));
-                ImGui::TextDisabled("%s", current.dir > 0 ? tr("Напрямок: до сусідньої станції за напрямком А—Б")
-                                                            : tr("Напрямок: до сусідньої станції за напрямком Б—А"));
+                const auto target = current.dir > 0 ? stretch.b : stretch.a;
+                const std::string target_name = target != sg::StationId::none ? in.at(target).name : tr("кінець лінії");
+                ImGui::TextColored(ImVec4(1,1,1,1), "→ %s", target_name.c_str());
                 if (current.changing_until > st.tick) ImGui::TextColored(ImVec4(1,0.75f,0.2f,1), "%s", tr("Зміна напрямку триває"));
                 else if (current.asked != 0) ImGui::TextColored(ImVec4(1,0.75f,0.2f,1), "%s", tr("Очікується згода сусідньої станції"));
                 if (track.block_system == sg::StretchBlockSystem::semi_automatic) {
+                    ImGui::TextDisabled("%s: %u    %s: %u", tr("Сигнали АБ"), track.automatic_signal_count,
+                                        tr("Сигнали НАБ"), track.nab_signal_count);
                     const auto track_id = static_cast<std::uint8_t>(k);
-                    if (ImGui::SmallButton(tr("Зміна напрямку / запит згоди")))
-                        client->session.send(sg::ChangeDirection{sid, track_id});
+                    const auto sender = current.dir > 0 ? stretch.a : stretch.b;
+                    if (!track.one_way && station == sender && current.asked == 0 && current.changing_until == 0) {
+                        if (ImGui::SmallButton(tr("Запросити зміну напрямку")))
+                            client->session.send(sg::ChangeDirection{sid, track_id});
+                    }
                     if (current.asked != 0 && current.changing_until == 0) {
-                        ImGui::SameLine();
-                        if (ImGui::SmallButton(tr("Скасувати згоду")))
-                            client->session.send(sg::GiveConsent{sid, track_id, false});
+                        const auto request_sender = current.asked > 0 ? stretch.a : stretch.b;
+                        const auto receiver = request_sender == stretch.a ? stretch.b : stretch.a;
+                        if (station == receiver) {
+                            if (ImGui::SmallButton(tr("Дати згоду")))
+                                client->session.send(sg::GiveConsent{sid, track_id, true});
+                            ImGui::SameLine();
+                            if (ImGui::SmallButton(tr("Відмовити у згоді")))
+                                client->session.send(sg::GiveConsent{sid, track_id, false});
+                        }
                     }
                     // The station's existing route table remains the source of departure routes.
                     for (std::size_t ri = 0; ri < in.routes.size(); ++ri) {
