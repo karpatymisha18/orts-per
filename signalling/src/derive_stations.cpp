@@ -227,7 +227,6 @@ SignalFunction classify(const std::string& raw, const std::uint32_t flags, const
         wrong_track = (first == "Н" || first == "Ч") && (second == "Д" || second == "д" || (second == "Н" && lead + 2 < l.size() && l[lead + 2] == "Д"));
         return SignalFunction::entry;
     }
-    if (flags == 4) return SignalFunction::block;
     if (l.empty()) return train_lenses ? SignalFunction::exit : lenses.empty() ? SignalFunction::other : SignalFunction::shunt;
     if (l[0] == "М") return SignalFunction::shunt;
     if ((first == "Н" || first == "Ч") && second == "М") return SignalFunction::route;
