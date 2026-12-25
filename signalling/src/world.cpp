@@ -115,6 +115,30 @@ template <class T> bool contains(const std::vector<T>& list, const T& value) {
 World::Impl::Impl(std::shared_ptr<const Infrastructure> infrastructure, const Settings& s, std::uint64_t seed)
     : infra(std::move(infrastructure)), in(*infra), settings(s), st(initial_state(in)), rng(seed) {
     st.epoch = random() | 1u;
+    nab_detectors.resize(in.signals.size());
+    nab_sections.assign(in.signals.size(), {SectionId::none, SectionId::none});
+    // A НАБ detector is tied to the real two block sections immediately
+    // outside an entry signal. 1ІД is farther from the station, 2ІД nearer.
+    // АБ and unknown stretches are deliberately excluded.
+    for (std::size_t i = 0; i < in.signals.size(); ++i) {
+        const auto& signal = in.signals[i];
+        if (signal.kind != SignalKind::entry || signal.behind == SectionId::none) continue;
+        const auto edge = in.out(signal.node, -signal.dir)[0];
+        if (edge == no_edge || in.edges[edge].section != signal.behind) continue;
+        const auto& near = in.at(signal.behind);
+        if (near.kind != SectionKind::block || near.stretch == StretchId::none ||
+            ix(near.stretch) >= in.stretches.size() || near.stretch_track >= in.at(near.stretch).tracks.size()) continue;
+        const auto& track = in.at(near.stretch).tracks[near.stretch_track];
+        if (track.block_system != StretchBlockSystem::semi_automatic) continue;
+        const auto outer_node = in.far_node(edge, -signal.dir);
+        const auto outer_edge = in.out(outer_node, -signal.dir)[0];
+        if (outer_edge == no_edge) continue;
+        const auto first = in.edges[outer_edge].section;
+        if (first == signal.behind || ix(first) >= in.sections.size()) continue;
+        const auto& far = in.at(first);
+        if (far.kind != SectionKind::block || far.stretch != near.stretch || far.stretch_track != near.stretch_track) continue;
+        nab_sections[i] = {first, signal.behind};
+    }
 }
 
 std::uint64_t World::Impl::random() {
@@ -200,6 +224,25 @@ void World::Impl::field(const Field& f) {
         if (s.occupancy == Occupancy::free) entered.push_back(static_cast<SectionId>(i));
         s.occupancy = occupancy[i];
         touch(static_cast<SectionId>(i));
+    }
+    // ФП is proved only by the real 1ІД → overlap with 2ІД → 1ІД clear
+    // sequence. An unknown circuit breaks an in-progress sequence; it never
+    // fabricates a proof. A proved relay stays latched until both circuits clear.
+    for (std::size_t i = 0; i < nab_sections.size(); ++i) {
+        const auto [first, second] = nab_sections[i];
+        if (first == SectionId::none || second == SectionId::none) continue;
+        const auto first_occupancy = st.sections[ix(first)].occupancy;
+        const auto second_occupancy = st.sections[ix(second)].occupancy;
+        if (first_occupancy == Occupancy::unknown || second_occupancy == Occupancy::unknown) {
+            nab_detectors[i].reset();
+            continue;
+        }
+        const auto update = nab_detectors[i].observe(first_occupancy == Occupancy::occupied,
+                                                      second_occupancy == Occupancy::occupied);
+        if (st.signals[i].arrival_proved != update.arrival_proved) {
+            st.signals[i].arrival_proved = update.arrival_proved;
+            touch(static_cast<SignalId>(i));
+        }
     }
     if (marks != st.trains) {
         st.trains = std::move(marks);
