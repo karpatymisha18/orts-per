@@ -131,12 +131,20 @@ World::Impl::Impl(std::shared_ptr<const Infrastructure> infrastructure, const Se
         const auto& track = in.at(near.stretch).tracks[near.stretch_track];
         if (track.block_system != StretchBlockSystem::semi_automatic) continue;
         const auto outer_node = in.far_node(edge, -signal.dir);
-        const auto outer_edge = in.out(outer_node, -signal.dir)[0];
-        if (outer_edge == no_edge) continue;
-        const auto first = in.edges[outer_edge].section;
-        if (first == signal.behind || ix(first) >= in.sections.size()) continue;
-        const auto& far = in.at(first);
-        if (far.kind != SectionKind::block || far.stretch != near.stretch || far.stretch_track != near.stretch_track) continue;
+        SectionId first = SectionId::none;
+        const auto* outer_edges = in.out(outer_node, -signal.dir);
+        for (int branch = 0; branch < 2; ++branch) {
+            const auto outer_edge = outer_edges[branch];
+            if (outer_edge == no_edge) continue;
+            const auto candidate = in.edges[outer_edge].section;
+            if (candidate == SectionId::none || ix(candidate) >= in.sections.size()) continue;
+            const auto& far = in.at(candidate);
+            if (far.kind == SectionKind::block && far.stretch == near.stretch && far.stretch_track == near.stretch_track) {
+                first = candidate;
+                break;
+            }
+        }
+        if (first == SectionId::none || first == signal.behind) continue;
         nab_sections[i] = {first, signal.behind};
     }
 }
