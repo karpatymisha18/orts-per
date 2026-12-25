@@ -973,6 +973,7 @@ std::string World::load(const Value& v) {
     m.rng = rng;
     m.next_instance = static_cast<std::uint64_t>(canon::integer(v.find("next_instance"), 1));
     m.st = std::move(st);
+    for (auto& detector : m.nab_detectors) detector.reset(); // a partial three-tact sequence is never resumed from stale field data
     m.confirmations = std::move(confirmations);
     m.inbox.clear();
     m.log.clear();
