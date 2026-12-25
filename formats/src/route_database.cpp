@@ -146,6 +146,18 @@ RouteDatabase parse_route_database(const std::string_view bytes) {
         from.begin = type->end + 1;
         if (from.begin >= from.end) break;
     }
+    // OpenRTS-owned metadata; unknown to the original simulator parser.
+    for (TextRange from{0, t.size()}; const auto block = rts_find(t, "openrtsblocksystem", from);) {
+        RouteBlockSystem setting;
+        setting.station_a = text_of(*block, "stationa");
+        setting.station_b = text_of(*block, "stationb");
+        setting.track = text_of(*block, "track");
+        setting.system = static_cast<std::uint8_t>(std::min<std::uint32_t>(1, number_of(*block, "system", 10)));
+        if (!setting.station_a.empty() && !setting.station_b.empty() && !setting.track.empty())
+            database.block_systems.push_back(std::move(setting));
+        from.begin = block->end + 1;
+        if (from.begin >= from.end) break;
+    }
     return database;
 }
 
@@ -230,6 +242,18 @@ std::string write_route_database(const std::string_view original, const RouteDat
     } else {
         text = "SIMISA@@@@@@@@@@JINX1R0t______\r\n\r\n";
     }
+    // Replace old OpenRTS extension entries only; leave the original route data intact.
+    for (;;) {
+        const auto block = block_extent(lowered(text), "openrtsblocksystem", 0);
+        if (!block) break;
+        auto begin = block->begin;
+        while (begin > 0 && (text[begin - 1] == ' ' || text[begin - 1] == '\t')) --begin;
+        auto end = block->end;
+        while (end < text.size() && (text[end] == ' ' || text[end] == '\t')) ++end;
+        if (end < text.size() && text[end] == '\r') ++end;
+        if (end < text.size() && text[end] == '\n') ++end;
+        text.erase(begin, end - begin);
+    }
     // The old type lines out, each with its line.
     for (;;) {
         const auto block = block_extent(lowered(text), "signaltypeshownasnormal", 0);
@@ -266,6 +290,15 @@ std::string write_route_database(const std::string_view original, const RouteDat
     } else {
         if (!text.empty() && text.back() != '\n') text += "\r\n";
         text += units;
+    }
+    // Persist OpenRTS's explicit block-system choice without changing RTS SignalUnits.
+    for (const auto& setting : database.block_systems) {
+        text += "\r\nOpenRTSBlockSystem (\r\n";
+        text += "\tStationA ( \"" + setting.station_a + "\" )\r\n";
+        text += "\tStationB ( \"" + setting.station_b + "\" )\r\n";
+        text += "\tTrack ( \"" + setting.track + "\" )\r\n";
+        text += "\tSystem ( " + std::to_string(setting.system == 0 ? 0 : 1) + " )\r\n";
+        text += ")\r\n";
     }
     // The types after the header line (and the blank lines after it).
     std::string types;
