@@ -69,6 +69,74 @@ void test_nab_arrival_detector() {
     check(!detector.observe(false, true).arrival_proved, "a reset/unknown circuit cannot complete a stale sequence");
 }
 
+void test_nab_world_integration() {
+    auto infra = std::make_shared<Infrastructure>();
+    infra->nodes.resize(3);
+    infra->edges.resize(2);
+    infra->sections.resize(2);
+    infra->stretches.resize(1);
+    infra->sections[0].key = "A:I/1";
+    infra->sections[0].kind = SectionKind::block;
+    infra->sections[0].stretch = static_cast<StretchId>(0);
+    infra->sections[0].stretch_track = 0;
+    infra->sections[1].key = "A:N-1";
+    infra->sections[1].kind = SectionKind::block;
+    infra->sections[1].stretch = static_cast<StretchId>(0);
+    infra->sections[1].stretch_track = 0;
+    infra->edges[0] = Edge{1, 0, 1000, static_cast<SectionId>(1)}; // 2ІД, nearest the entry
+    infra->edges[1] = Edge{2, 1, 1000, static_cast<SectionId>(0)}; // 1ІД, farther from the entry
+    infra->nodes[0].even[0] = 0;
+    infra->nodes[1].odd[0] = 0;
+    infra->nodes[1].even[0] = 1;
+    infra->nodes[2].odd[0] = 1;
+    StretchTrack track;
+    track.name = "I";
+    track.block_system = StretchBlockSystem::semi_automatic;
+    track.sections = {static_cast<SectionId>(0), static_cast<SectionId>(1)};
+    infra->stretches[0].name = "A — B";
+    infra->stretches[0].tracks.push_back(track);
+    Signal entry;
+    entry.key = "A:Н";
+    entry.name = "Н";
+    entry.node = 0;
+    entry.dir = +1;
+    entry.kind = SignalKind::entry;
+    entry.behind = static_cast<SectionId>(1);
+    infra->signals.push_back(entry);
+
+    auto shared = std::shared_ptr<const Infrastructure>(infra);
+    World world(shared, game_settings(), 7);
+    Mirror mirror;
+    mirror.infra = shared;
+    mirror.apply(Snapshot{initial_state(*shared)});
+    TickOutput output;
+    Tick previous = 0;
+    const auto tick_with = [&](std::vector<std::uint32_t> edges) mutable {
+        Field field;
+        if (!edges.empty()) {
+            TrainExtent train;
+            train.train = static_cast<TrainId>(1);
+            train.number = "1";
+            train.dir = +1;
+            train.edges = std::move(edges);
+            field.extents.push_back(std::move(train));
+        }
+        world.tick(field, output);
+        const auto changes = make_changes(world.state(), output.changes, previous);
+        check(mirror.apply(changes), "НАБ ФП update reaches the console mirror");
+        previous = world.state().tick;
+    };
+    tick_with({1});
+    check(!world.state().signals[0].arrival_proved, "one occupied НАБ circuit does not set ФП");
+    tick_with({1, 0});
+    check(!world.state().signals[0].arrival_proved, "overlap alone does not set ФП");
+    tick_with({0});
+    check(world.state().signals[0].arrival_proved, "the real third tact sets server ФП");
+    check(mirror.state.signals[0].arrival_proved, "the real ФП state reaches the АРМ mirror");
+    tick_with({});
+    check(!world.state().signals[0].arrival_proved, "server ФП clears after both НАБ circuits clear");
+}
+
 struct Rig {
     std::shared_ptr<const sim::Line> line;
     std::unique_ptr<sim::Simulator> sim;
