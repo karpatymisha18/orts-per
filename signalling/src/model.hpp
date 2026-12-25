@@ -5,6 +5,7 @@
 // commands.cpp: the commands; canonical.cpp: saving and loading).
 
 #include <openrts/signalling/world.hpp>
+#include <openrts/signalling/nab_arrival.hpp>
 
 #include <cstdint>
 #include <memory>
@@ -35,6 +36,9 @@ struct World::Impl {
     std::vector<Command> inbox;
     ChangeLog log;
     TickOutput* out = nullptr;
+    // One detector per signal; only entries with two consecutive НАБ block sections are mapped.
+    std::vector<NabArrivalDetector> nab_detectors;
+    std::vector<std::pair<SectionId, SectionId>> nab_sections; // 1ІД (far), 2ІД (near)
 
     Impl(std::shared_ptr<const Infrastructure> infrastructure, const Settings& s, std::uint64_t seed);
 
