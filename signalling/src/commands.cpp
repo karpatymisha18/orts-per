@@ -866,7 +866,9 @@ void World::Impl::conditions(const Command& command, std::vector<Reason>& reason
                     return;
                 }
                 const auto& signal = st.signals[ix(c.entry)];
-                if (signal.shown != Aspect::red) {
+                const bool closed = signal.shown == Aspect::red;
+                const bool invitation = signal.shown == Aspect::invitation;
+                if (c.artificial ? !(closed || invitation) : !closed) {
                     reasons.push_back(reason(ReasonCode::signal_not_closed, ref(c.entry)));
                     return;
                 }
