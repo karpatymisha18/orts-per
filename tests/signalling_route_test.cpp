@@ -255,7 +255,7 @@ void test_station() {
     if (ab_stretch != sg::StretchId::none)
         for (const auto& track : in.at(ab_stretch).tracks)
             check(track.block_system == sg::StretchBlockSystem::automatic, "physical intermediate signals classify the stretch as АБ");
-    // Without physical intermediate signals the generated ALS-only section borders must remain НАБ.
+    // Without physical intermediate signals, ALS-only borders are not enough to prove НАБ.
     auto nab_line = double_track(false);
     std::erase_if(nab_line.m.t.signals, [](const sg::RouteTrack::Signal& signal) { return signal.function == sg::SignalFunction::block; });
     const auto nab_built = sg::build_route(nab_line.m.t, nab_line.m.rs);
@@ -265,7 +265,7 @@ void test_station() {
         check(nab != sg::StretchId::none, "the НАБ test stretch exists");
         if (nab != sg::StretchId::none)
             for (const auto& track : nab_built.infra->at(nab).tracks)
-                check(track.block_system == sg::StretchBlockSystem::semi_automatic, "ALS-only markers do not classify НАБ as АБ");
+                check(track.block_system == sg::StretchBlockSystem::unknown, "ALS-only markers do not prove НАБ or classify it as АБ");
     }
     const auto a = in.station("А");
     // The sections and their kinds.
@@ -323,8 +323,8 @@ void test_station() {
                     const auto& signal = in.at(id);
                     return signal.kind == sg::SignalKind::block && !signal.als_only;
                 });
-                check(tr.block_system == (has_physical_block ? sg::StretchBlockSystem::automatic : sg::StretchBlockSystem::semi_automatic),
-                      "the stretch's AB/NAB classification follows physical block signals, not ALS-only markers");
+                check(tr.block_system == (has_physical_block ? sg::StretchBlockSystem::automatic : sg::StretchBlockSystem::unknown),
+                      "the stretch is АБ only with a physical block signal; ALS-only markers leave it undetermined");
             }
         }
         check(in.at(a).right == ab && in.at(in.station("Б")).left == ab, "it is А's right and Б's left");
