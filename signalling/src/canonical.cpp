@@ -405,6 +405,7 @@ template <class Ar> void fields(Ar& ar, SignalState& s) {
     ar("shown", s.shown);
     ar("blocked", s.blocked);
     ar("fault", s.fault);
+    ar("arrival_proved", s.arrival_proved);
 }
 template <class Ar> void fields(Ar& ar, StretchTrackState& s) {
     ar("rev", s.rev);
