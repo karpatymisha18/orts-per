@@ -53,9 +53,11 @@ void test_nab_arrival_detector() {
     const auto proved = detector.observe(false, true);
     check(proved.newly_proved && proved.arrival_proved, "НАБ third tact: 1ІД clears while 2ІД remains occupied");
     check(detector.observe(false, true).arrival_proved, "ФП remains latched while 2ІД is occupied");
-    check(!detector.observe(false, false).arrival_proved, "ФП resets only after both circuits clear");
-
+    check(detector.observe(false, false).arrival_proved, "ФП remains latched after both circuits clear");
     detector.reset();
+    check(!detector.arrival_proved(), "ФП resets only by an explicit button operation");
+
+
     detector.observe(true, false);
     check(!detector.observe(false, false).arrival_proved, "a short shunt on 1ІД does not prove arrival");
     detector.reset();
