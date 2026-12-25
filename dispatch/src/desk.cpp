@@ -878,7 +878,7 @@ void Desk::build_state() {
     }
     for (const auto id : station.signals) {
         const auto& s = st.signals[ix(id)];
-        live.signals[in.at(id).name] = diagram::SignalState{aspect_of(s.shown), s.blocked};
+        live.signals[in.at(id).name] = diagram::SignalState{aspect_of(s.shown), s.blocked, s.arrival_proved};
     }
     for (const auto id : station.sections) {
         const auto& s = st.sections[ix(id)];
@@ -1462,6 +1462,14 @@ void Desk::build_object() {
                             : Chip{tr("closed (a signal)"), Tone::neutral, ""};
         prop(tr("Kind"), trf("%s, %s", signal_kind_text(g), g.dir > 0 ? tr("odd (a direction)") : tr("even (a direction)")));
         prop(tr("Aspect"), aspect_text(s.shown), open ? Tone::warn : Tone::normal);
+        if (g.kind == sg::SignalKind::entry && g.behind != sg::SectionId::none) {
+            const auto& approach = in.at(g.behind);
+            if (approach.kind == sg::SectionKind::block && approach.stretch != sg::StretchId::none &&
+                approach.stretch_track < in.at(approach.stretch).tracks.size() &&
+                in.at(approach.stretch).tracks[approach.stretch_track].block_system == sg::StretchBlockSystem::semi_automatic)
+                prop(tr("ФП"), s.arrival_proved ? tr("Arrival proved") : tr("Not proved"),
+                     s.arrival_proved ? Tone::ok : Tone::disabled);
+        }
         if (const auto* inst = instance_from(id, true)) {
             const auto& r = in.at(inst->route);
             std::string text = r.name;
