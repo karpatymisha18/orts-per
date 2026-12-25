@@ -1963,6 +1963,38 @@ void test_diamond() {
     check(got && got->phase != sg::Phase::waiting, "the train gone, it is set");
 }
 
+void test_explicit_block_system_override() {
+    auto line = double_track(false);
+    const auto base = sg::build_route(line.m.t, line.m.rs);
+    check(base.ok(), "the line for explicit block-system override builds: " + base.error);
+    if (!base.ok()) return;
+    const sg::Stretch* chosen = nullptr;
+    for (const auto& stretch : base.infra->stretches)
+        if (stretch.a != sg::StationId::none && stretch.b != sg::StationId::none && !stretch.tracks.empty()) {
+            chosen = &stretch;
+            break;
+        }
+    check(chosen != nullptr, "the test line has a stretch with two named ends");
+    if (!chosen) return;
+    const auto& track = chosen->tracks.front();
+    sg::RouteBuildOptions options;
+    options.block_systems.push_back({base.infra->at(chosen->a).name, base.infra->at(chosen->b).name, track.name,
+                                     sg::StretchBlockSystem::semi_automatic});
+    const auto overridden = sg::build_route(line.m.t, line.m.rs, {}, options);
+    check(overridden.ok(), "the line with explicit block-system override builds: " + overridden.error);
+    if (!overridden.ok()) return;
+    bool found = false;
+    for (const auto& stretch : overridden.infra->stretches) {
+        const auto a = stretch.a != sg::StationId::none ? overridden.infra->at(stretch.a).name : std::string{};
+        const auto b = stretch.b != sg::StationId::none ? overridden.infra->at(stretch.b).name : std::string{};
+        if (!((a == base.infra->at(chosen->a).name && b == base.infra->at(chosen->b).name) ||
+              (a == base.infra->at(chosen->b).name && b == base.infra->at(chosen->a).name))) continue;
+        for (const auto& candidate : stretch.tracks)
+            if (candidate.name == track.name) found = candidate.block_system == sg::StretchBlockSystem::semi_automatic;
+    }
+    check(found, "an explicit НАБ override takes precedence over automatic signal heuristics");
+}
+
 void test_rtsdb_block_system_roundtrip() {
     formats::RouteDatabase source;
     source.block_systems.push_back({"Сосновка", "Березово", "I", 1});
@@ -2011,6 +2043,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     test_rtsdb_block_system_roundtrip();
+    test_explicit_block_system_override();
     test_station();
     test_park_on_stretch();
     test_diamond();
