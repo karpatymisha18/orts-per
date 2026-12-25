@@ -150,6 +150,26 @@ std::vector<sg::SignalId> beyond_entries(const sg::Infrastructure& in, const sg:
     return entries;
 }
 
+bool nab_entry(const sg::Infrastructure& in, const sg::SignalId id) {
+    if (id == sg::SignalId::none || sg::ix(id) >= in.signals.size()) return false;
+    const auto& signal = in.at(id);
+    if (signal.kind != sg::SignalKind::entry || signal.behind == sg::SectionId::none) return false;
+    const auto edge = in.out(signal.node, -signal.dir)[0];
+    if (edge == sg::no_edge || in.edges[edge].section != signal.behind) return false;
+    const auto& near = in.at(signal.behind);
+    if (near.kind != sg::SectionKind::block || near.stretch == sg::StretchId::none ||
+        sg::ix(near.stretch) >= in.stretches.size() || near.stretch_track >= in.at(near.stretch).tracks.size()) return false;
+    const auto& track = in.at(near.stretch).tracks[near.stretch_track];
+    if (track.block_system != sg::StretchBlockSystem::semi_automatic) return false;
+    const auto outer_node = in.far_node(edge, -signal.dir);
+    const auto outer_edge = in.out(outer_node, -signal.dir)[0];
+    if (outer_edge == sg::no_edge) return false;
+    const auto first = in.edges[outer_edge].section;
+    if (first == signal.behind || first == sg::SectionId::none) return false;
+    const auto& far = in.at(first);
+    return far.kind == sg::SectionKind::block && far.stretch == near.stretch && far.stretch_track == near.stretch_track;
+}
+
 // ... and its row in the queue: «Выезд за Н: Ч5, путь II».
 std::string beyond_title(const sg::Infrastructure& in, const sg::Route& r) {
     const auto& entry = in.at(r.end_signal);
