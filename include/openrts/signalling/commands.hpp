@@ -126,10 +126,16 @@ struct ConsentBeyond { // the ДНЦ's
     bool on = true;
 };
 
+// НАБ: send the arrival block signal; artificial=true is the sealed НИФП/ЧИФП.
+struct NabArrival {
+    SignalId entry = SignalId::none;
+    bool artificial = false;
+};
+
 // New kinds go to the end: a confirmation's hash holds a kind's place here.
 using CommandBody = std::variant<SetRoute, CancelRoute, ArtificialRelease, ThrowSwitch, Block, Invitation, ChangeDirection,
                                  GiveConsent, CloseTrack, SetAutoWorking, Handover, RequestControl, AcceptControl, Reopen,
-                                 ShuntBeyond, ConsentBeyond, ForceChangeDirection>;
+                                 ShuntBeyond, ConsentBeyond, ForceChangeDirection, NabArrival>;
 
 struct Command {
     std::uint64_t id = 0;
