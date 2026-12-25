@@ -2244,6 +2244,26 @@ struct Workplace::Impl {
                         }
                     }
                 }
+                for (const auto signal_id : track.signals) {
+                    if (ix(signal_id) >= in.signals.size() || ix(signal_id) >= st.signals.size()) continue;
+                    const auto& signal = in.at(signal_id);
+                    if (signal.station != station || (signal.kind != sg::SignalKind::entry && signal.kind != sg::SignalKind::exit)) continue;
+                    const auto& lamp = st.signals[ix(signal_id)];
+                    const char* aspect = "ВИМКНЕНО";
+                    ImVec4 colour(0.65f, 0.65f, 0.65f, 1.0f);
+                    switch (lamp.shown) {
+                    case sg::Aspect::red: aspect = "ЧЕРВОНИЙ"; colour = ImVec4(1,0.2f,0.2f,1); break;
+                    case sg::Aspect::green: aspect = "ЗЕЛЕНИЙ"; colour = ImVec4(0.2f,1,0.3f,1); break;
+                    case sg::Aspect::yellow: case sg::Aspect::yellow_flashing: aspect = "ЖОВТИЙ"; colour = ImVec4(1,0.8f,0.15f,1); break;
+                    case sg::Aspect::two_yellow: case sg::Aspect::two_yellow_flashing: aspect = "ДВА ЖОВТИХ"; colour = ImVec4(1,0.8f,0.15f,1); break;
+                    case sg::Aspect::off: aspect = "НЕ ГОРИТЬ"; break;
+                    default: aspect = "ІНШЕ ПОКАЗАННЯ"; break;
+                    }
+                    ImGui::TextColored(colour, "%s — %s: %s", signal.kind == sg::SignalKind::entry ? tr("Вхідний") : tr("Вихідний"),
+                                       signal.name.c_str(), aspect);
+                    if (lamp.fault != sg::LampFault::none)
+                        ImGui::TextColored(ImVec4(1,0.2f,0.2f,1), "%s: %s", tr("ПК — несправність лампи"), signal.name.c_str());
+                }
                 ImGui::TextDisabled("%s: %d    %s: %d", tr("Зайняті ділянки"), occupied, tr("Невідомі ділянки"), unknown);
                 ImGui::PopID();
             }
