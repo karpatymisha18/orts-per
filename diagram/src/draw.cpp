@@ -854,8 +854,14 @@ Geometry draw(ImDrawList* list, const ImRect& rect, const Layout& layout, const 
         } else {
             nb = text(list, f_sig, {base.x - d * 4, sy}, d > 0 ? "rm" : "lm", name_col, s.name);
         }
+        float arrival_lamp_x = nb.Max.x + 5.0f;
+        if (state.arrival_proved && s.kind == SignalKind::entry) {
+            const float lamp_r = std::max(3.0f, r * 0.62f);
+            list->AddCircleFilled({arrival_lamp_x + lamp_r, sy}, lamp_r, rgb(245, 247, 250), 20);
+            list->AddCircle({arrival_lamp_x + lamp_r, sy}, lamp_r, rgb(105, 112, 122), 20, 1.0f);
+        }
         const float bx0 = std::min({nb.Min.x, lens_x0, base.x});
-        const float bx1 = std::max({nb.Max.x, lens_x1, base.x});
+        const float bx1 = std::max({nb.Max.x, lens_x1, base.x, state.arrival_proved && s.kind == SignalKind::entry ? arrival_lamp_x + std::max(3.0f, r * 0.62f) : nb.Max.x});
         const ImRect box{{bx0 - 3, sy - r - 4}, {bx1 + 3, sy + r + 4}};
         if (state.blocked) {
             draw_icon(list, "lock", {d > 0 ? lens_x1 + 10 : lens_x0 - 10, sy - side * (r + 6)}, std::max(13.0f, U * 0.6f), named("blocked"), bg);
