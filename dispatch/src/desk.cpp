@@ -1043,7 +1043,8 @@ void Desk::build_state() {
                               [&](const sg::SetAutoWorking& c) {
                                   if (const auto* inst = st.instance(c.instance)) mark(sg::ref(in.at(inst->route).start));
                               },
-                              [](const auto&) {}},
+                              [&](const sg::NabArrival& c) { mark(sg::ref(c.entry)); },
+                               [](const auto&) {}},
                    *pending_.command);
     if (hold_) mark(sg::ref(hold_->signal));
 
@@ -1828,7 +1829,11 @@ void Desk::confirm_window() {
                                   reasons = {tr("the consist does not fit before the entry signal"), tr("a move to another yard over the stretch's track"),
                                              tr("a siding on the stretch")};
                               },
-                              [](const auto&) {}},
+                              [&](const sg::NabArrival& command) {
+                                   if (command.artificial)
+                                       reasons = {tr("false occupancy of the НАБ approach circuits"), tr("invitation with a faulty approach circuit")};
+                               },
+                               [](const auto&) {}},
                    confirm_.body);
         reasons.push_back(tr("another (in words)"));
         confirm_.reason = std::clamp(confirm_.reason, 0, static_cast<int>(reasons.size()) - 1);
