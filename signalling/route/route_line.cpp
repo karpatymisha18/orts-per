@@ -329,7 +329,16 @@ RouteLineResult build_route_line(const simulation::TrackNetwork& network, const 
     line->diagrams_ms = since(t0);
     t0 = std::chrono::steady_clock::now();
     line->names = route_names(line->stations, line->diagrams, edits);
-    auto built = build_route(line->track, line->stations, line->names, options);
+    auto build_options = options;
+    for (const auto& setting : database.block_systems) {
+        build_options.block_systems.push_back({
+            setting.station_a,
+            setting.station_b,
+            setting.track,
+            setting.system == 0 ? StretchBlockSystem::automatic : StretchBlockSystem::semi_automatic
+        });
+    }
+    auto built = build_route(line->track, line->stations, line->names, build_options);
     line->build_ms = since(t0);
     line->report = std::move(built.report);
     if (!built.ok()) {
