@@ -2211,11 +2211,35 @@ struct Workplace::Impl {
                         return ix(sec) < st.sections.size() && st.sections[ix(sec)].occupancy != sg::Occupancy::free;
                     });
                 });
-                ImGui::TextColored(occupied > 0 ? ImVec4(1,0.25f,0.25f,1) : unknown > 0 ? ImVec4(1,0.75f,0.2f,1) : ImVec4(0.7f,0.9f,0.9f,1),
-                                   "%s: %s", tr("Перегін"), occupied > 0 ? tr("ЗАЙНЯТИЙ") : unknown > 0 ? tr("Немає достовірного контролю") : tr("ВІЛЬНИЙ"));
+                // A compact Ukrainian-style block-apparatus face. These lamps are
+            // deliberately driven only by facts present in the interlocking
+            // state; no simulated "arrival" or "consent" is inferred here.
+            ImGui::SeparatorText(tr("Контрольні лампи"));
+            if (ImGui::BeginTable("##nab_indicators", 3, ImGuiTableFlags_SizingStretchSame)) {
+                const ImVec4 green(0.25f, 0.95f, 0.38f, 1.0f);
+                const ImVec4 red(1.0f, 0.22f, 0.18f, 1.0f);
+                const ImVec4 amber(1.0f, 0.72f, 0.18f, 1.0f);
+                const ImVec4 dim(0.48f, 0.52f, 0.55f, 1.0f);
+                ImGui::TableNextColumn();
+                ImGui::TextColored(occupied > 0 ? red : unknown > 0 ? amber : green, "●");
                 ImGui::SameLine();
-                ImGui::TextColored(approach ? ImVec4(1,0.25f,0.25f,1) : ImVec4(0.75f,0.9f,0.9f,1),
-                                   "%s: %s", tr("Наближення"), approach ? tr("ЗАЙНЯТО") : tr("ВІЛЬНО"));
+                ImGui::TextWrapped("%s", tr("Перегін"));
+                ImGui::TextColored(occupied > 0 ? red : unknown > 0 ? amber : green, "%s",
+                                   occupied > 0 ? tr("ЗАЙНЯТИЙ") : unknown > 0 ? tr("НЕВІДОМО") : tr("ВІЛЬНИЙ"));
+                ImGui::TableNextColumn();
+                ImGui::TextColored(approach ? red : green, "●");
+                ImGui::SameLine();
+                ImGui::TextWrapped("%s", tr("Наближення"));
+                ImGui::TextColored(approach ? red : green, "%s", approach ? tr("ЗАЙНЯТО") : tr("ВІЛЬНО"));
+                ImGui::TableNextColumn();
+                ImGui::TextColored(current.changing_until > st.tick || current.asked != 0 ? amber : green, "●");
+                ImGui::SameLine();
+                ImGui::TextWrapped("%s", tr("Напрямок"));
+                ImGui::TextColored(current.changing_until > st.tick || current.asked != 0 ? amber : dim, "%s",
+                                   current.dir > 0 ? tr("ПРЯМИЙ") : tr("ЗУСТРІЧНИЙ"));
+                ImGui::EndTable();
+            }
+            ImGui::TextDisabled("%s", tr("Згода, фактичне прибуття та повне прибуття відображатимуться після реалізації окремих станів НАБ на сервері."));
                 const auto target = current.dir > 0 ? stretch.b : stretch.a;
                 const std::string target_name = target != sg::StationId::none ? in.at(target).name : tr("кінець лінії");
                 ImGui::TextColored(ImVec4(1,1,1,1), "→ %s", target_name.c_str());
