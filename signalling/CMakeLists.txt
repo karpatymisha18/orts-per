@@ -9,6 +9,7 @@ add_library(openrts_signalling STATIC
     src/route_infrastructure.cpp
     src/occupancy.cpp
     src/way.cpp
+    src/nab_arrival.cpp
     src/world.cpp
     src/commands.cpp
     src/reasons.cpp
