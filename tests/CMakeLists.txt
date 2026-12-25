@@ -1280,3 +1280,10 @@ add_test(NAME openrts.mods COMMAND openrts_mods_test)
 # Its misbehaving mods are timed (a 50 ms limit, a tick's 10 ms): alone, not
 # beside seven other tests on the CPU.
 set_tests_properties(openrts.mods PROPERTIES RUN_SERIAL TRUE)
+
+
+# НАБ: arrival is proved only by the ordered 1ІД -> 1ІД+2ІД -> 2ІД sequence.
+add_executable(openrts_nab_arrival_test nab_arrival_test.cpp ../signalling/src/nab_arrival.cpp)
+openrts_configure_target(openrts_nab_arrival_test)
+target_include_directories(openrts_nab_arrival_test PRIVATE ${PROJECT_SOURCE_DIR}/include)
+add_test(NAME openrts.nab_arrival COMMAND openrts_nab_arrival_test)
