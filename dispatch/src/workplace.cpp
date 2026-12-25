@@ -189,6 +189,7 @@ struct Workplace::Impl {
     char connect_password[64] = "";
     char crossing_filter[96] = "";
     bool crossing_command_send_failed = false;
+    bool crossings_open = true;
     bool picker_open = false;         // the seats' window over a seat already taken
     std::vector<char> pick_sections;  // its ДНЦ's sections ticked
     double rate_at = 0.0;             // the status line's traffic
@@ -333,6 +334,7 @@ struct Workplace::Impl {
         use_saved = true;
         // The last one gets the focus.
         front = {"###object", "###sim", "###queue", "###journal", r == sg::Role::dsp ? "###station" : "###line"};
+        if (r == sg::Role::dnc) front.push_back("###line_crossings");
     }
 
     void seat(const sg::Role r, const sg::StationId s) {
@@ -1337,6 +1339,7 @@ struct Workplace::Impl {
         dock("###commands", bar);
         if (role == sg::Role::dnc) dock("###line", centre);
         dock("###station", centre);
+        if (role == sg::Role::dnc) dock("###line_crossings", centre);
         dock("###graph", centre);
         if (role == sg::Role::dnc) dock("###line_alerts", right_top);
         dock("###object", right_top);
@@ -1399,6 +1402,12 @@ struct Workplace::Impl {
             script_menu.clear();
         }
         if (ImGui::BeginMenu(tr("View"))) {
+            if (role == sg::Role::dnc && on_line) {
+                if (ImGui::MenuItem(tr("Level crossings on the line"), nullptr, crossings_open)) {
+                    crossings_open = !crossings_open;
+                    if (crossings_open) front.push_back("###line_crossings");
+                }
+            }
             if (ImGui::MenuItem(tr("Lay the windows out anew"))) {
                 relayout = true;
                 use_saved = false;
@@ -2136,6 +2145,17 @@ struct Workplace::Impl {
         }
     }
 
+    // The DNC's separate window for crossings of the connected route.
+    void crossings_window() {
+        if (!crossings_open || role != sg::Role::dnc || !on_line || !server) return;
+        if (!ImGui::Begin((std::string(tr("Level crossings on the line")) + "###line_crossings").c_str(), &crossings_open)) {
+            ImGui::End();
+            return;
+        }
+        crossings_part();
+        ImGui::End();
+    }
+
     // A real line's trains: whose each is and where. Nothing here moves one.
     void real_trains_part() {
         const auto& in = infra();
@@ -2334,7 +2354,7 @@ struct Workplace::Impl {
             ImGui::PopStyleColor();
             ui::wrapped_hint(tr("The time is the server's game time: no console runs it."));
             if (part("trains", tr("Trains"), true)) real_trains_part();
-            if (part("crossings", tr("Level crossings"), true)) crossings_part();
+            if (role != sg::Role::dnc && part("crossings", tr("Level crossings"), true)) crossings_part();
             if (part("faults", tr("Faults"), true)) real_faults_part();
             if (part("seats", tr("Seats: who holds what"), true)) seats_part();
             if (part("files", tr("Snapshot (a part)"), false)) files_part(time);
@@ -2712,6 +2732,7 @@ struct Workplace::Impl {
             if (desk) desk->show_note(graph->note_title.empty() ? tr("A mark on the graph") : graph->note_title, graph->note);
         }
         sim_window(time);
+        if (role == sg::Role::dnc) crossings_window();
         if (!embedded) timetable.draw(&timetable_open, &route_data_open);
         if (selector_open) selector->draw(fonts, time, &selector_open);
         help_window();
