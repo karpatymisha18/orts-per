@@ -190,6 +190,7 @@ struct Workplace::Impl {
     char crossing_filter[96] = "";
     bool crossing_command_send_failed = false;
     bool crossings_open = true;
+    bool block_systems_open = true;
     bool picker_open = false;         // the seats' window over a seat already taken
     std::vector<char> pick_sections;  // its ДНЦ's sections ticked
     double rate_at = 0.0;             // the status line's traffic
@@ -1407,6 +1408,10 @@ struct Workplace::Impl {
                     crossings_open = !crossings_open;
                     if (crossings_open) front.push_back("###line_crossings");
                 }
+                if (ImGui::MenuItem(tr("Block systems on stretches"), nullptr, block_systems_open)) {
+                    block_systems_open = !block_systems_open;
+                    if (block_systems_open) front.push_back("###stretch_block_systems");
+                }
             }
             if (ImGui::MenuItem(tr("Lay the windows out anew"))) {
                 relayout = true;
@@ -2156,6 +2161,48 @@ struct Workplace::Impl {
         ImGui::End();
     }
 
+    // The DNC's view of each stretch's derived signalling system.
+    void block_systems_window() {
+        if (!block_systems_open || role != sg::Role::dnc || !on_line || !line || !line->infra) return;
+        if (!ImGui::Begin((std::string(tr("Block systems on stretches")) + "###stretch_block_systems").c_str(), &block_systems_open)) {
+            ImGui::End();
+            return;
+        }
+        const auto& in = infra();
+        const auto& st = state();
+        if (in.stretches.empty()) {
+            ui::wrapped_hint(tr("No stretches were derived for this route."));
+        } else {
+            ui::wrapped_hint(tr("The type is derived per track from real intermediate block signals; station entry and exit signals are not counted."));
+            for (std::size_t i = 0; i < in.stretches.size(); ++i) {
+                const auto& stretch = in.stretches[i];
+                ImGui::PushID(static_cast<int>(i));
+                ImGui::SeparatorText(stretch.name.c_str());
+                for (std::size_t k = 0; k < stretch.tracks.size(); ++k) {
+                    const auto& track = stretch.tracks[k];
+                    ImGui::PushID(static_cast<int>(k));
+                    const char* system = track.block_system == sg::StretchBlockSystem::automatic
+                        ? tr("Automatic block (АБ)")
+                        : track.block_system == sg::StretchBlockSystem::semi_automatic
+                            ? tr("Semi-automatic block (НАБ)") : tr("Undetermined");
+                    ImGui::Text("%s · %s", track.name.c_str(), system);
+                    if (i < st.stretches.size() && k < st.stretches[i].size()) {
+                        const auto& current = st.stretches[i][k];
+                        ImGui::SameLine();
+                        ImGui::TextDisabled("— %s", current.dir > 0 ? tr("Direction: odd") : tr("Direction: even"));
+                        if (current.changing_until > st.tick)
+                            ImGui::TextDisabled("%s", tr("Direction is changing"));
+                        else if (current.asked != 0)
+                            ImGui::TextDisabled("%s", tr("Direction change requested"));
+                    }
+                    ImGui::PopID();
+                }
+                ImGui::PopID();
+            }
+        }
+        ImGui::End();
+    }
+
     // A real line's trains: whose each is and where. Nothing here moves one.
     void real_trains_part() {
         const auto& in = infra();
@@ -2733,6 +2780,7 @@ struct Workplace::Impl {
         }
         sim_window(time);
         if (role == sg::Role::dnc) crossings_window();
+        if (role == sg::Role::dnc) block_systems_window();
         if (!embedded) timetable.draw(&timetable_open, &route_data_open);
         if (selector_open) selector->draw(fonts, time, &selector_open);
         help_window();
