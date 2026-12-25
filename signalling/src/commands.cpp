@@ -867,10 +867,11 @@ void World::Impl::conditions(const Command& command, std::vector<Reason>& reason
                 }
                 const auto& signal = st.signals[ix(c.entry)];
                 if (signal.shown != Aspect::red) {
-                    reasons.push_back(reason(ReasonCode::route_already_set, ref(c.entry)));
+                    reasons.push_back(reason(ReasonCode::signal_not_closed, ref(c.entry)));
                     return;
                 }
-                if (signal.arrival_proved == c.artificial) reasons.push_back(reason(ReasonCode::already_so));
+                if (signal.arrival_proved && c.artificial) reasons.push_back(reason(ReasonCode::already_so));
+                else if (!signal.arrival_proved && !c.artificial) reasons.push_back(reason(ReasonCode::nab_not_proved));
             },
         },
         command.body);
