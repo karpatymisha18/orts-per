@@ -154,6 +154,8 @@ std::string describe(const Reason& r, const Infrastructure& in, const State* st)
         return trf("no invitation at exit signal %s: it is given only onto a double-track stretch with an automatic block; here the train leaves "
                    "by the exit signal or by a written permission",
                    s.c_str());
+    case ReasonCode::nab_not_proved: return tr("the arrival proving relay ФП is not set");
+    case ReasonCode::signal_not_closed: return trf("entry signal %s is not closed", s.c_str());
     }
     return {};
 }
