@@ -111,7 +111,7 @@ void test_nab_world_integration() {
     World world(shared, game_settings(), 7);
     Mirror mirror;
     mirror.infra = shared;
-    mirror.apply(Snapshot{initial_state(*shared)});
+    mirror.apply(Snapshot{world.state()});
     TickOutput output;
     Tick previous = 0;
     const auto tick_with = [&](std::vector<std::uint32_t> edges) {
