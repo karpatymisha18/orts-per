@@ -73,6 +73,16 @@ struct StationPath {
     std::vector<RouteTrackPlace> junctions;
 };
 
+// An OpenRTS-specific per-stretch override stored in the route database.
+// system: 0 = automatic block (АБ), 1 = semi-automatic block (НАБ).
+// End station names and the track name form a stable key across rebuilds.
+struct RouteBlockSystem {
+    std::string station_a;
+    std::string station_b;
+    std::string track;
+    std::uint8_t system = 0;
+};
+
 struct RouteDatabase {
     std::vector<RoutePoint> points;     // RoutePoints
     std::vector<StationRoute> routes;   // RouteTrainRoutes
@@ -82,6 +92,7 @@ struct RouteDatabase {
     // console draws as train signals, whose heads also count for their
     // unit's aspect (rts_server.exe: the type's flag 0x100).
     std::vector<std::string> shown_as_normal;
+    std::vector<RouteBlockSystem> block_systems; // OpenRTS editor settings, preserved in .rtsdb
     std::string error;
     [[nodiscard]] bool ok() const noexcept { return error.empty(); }
 };
