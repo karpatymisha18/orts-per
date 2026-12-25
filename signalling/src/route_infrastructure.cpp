@@ -1499,26 +1499,27 @@ struct Builder {
                         tr.signals.push_back(found);
                     }
                 }
-                // АБ is proven by a real intermediate block signal on this track.
-                // НАБ is proven only by a warning/preliminary head physically on this
-                // same stretch track; absence of АБ alone is not enough.
-                const bool has_physical_block = std::any_of(tr.signals.begin(), tr.signals.end(), [&](const SignalId id) {
-                    const auto& signal = in.at(id);
-                    return signal.kind == SignalKind::block && !signal.als_only;
-                });
+                // Count the real heads on this exact physical track. A mast is already
+                // represented once in RouteTrack::signals even when it carries several heads.
                 const double stretch_a = potential[c.node_a], stretch_b = potential[c.node_b];
                 const double lo = std::min(stretch_a, stretch_b) - 0.5;
                 const double hi = std::max(stretch_a, stretch_b) + 0.5;
                 std::set<std::uint32_t> stretch_pieces;
                 for (const auto e : c.edges)
                     if (e < edge_piece.size()) stretch_pieces.insert(edge_piece[e]);
-                const bool has_nab_head = std::any_of(t.signals.begin(), t.signals.end(), [&](const RouteTrack::Signal& signal) {
-                    if (!signal.nab_evidence || signal.piece >= t.pieces.size() || !stretch_pieces.contains(signal.piece)) return false;
+                for (const auto& signal : t.signals) {
+                    if (signal.piece >= t.pieces.size() || !stretch_pieces.contains(signal.piece)) continue;
                     const double at = potential_at(signal.piece, signal.offset);
-                    return at >= lo && at <= hi;
-                });
-                tr.block_system = has_physical_block ? StretchBlockSystem::automatic
-                    : has_nab_head ? StretchBlockSystem::semi_automatic : StretchBlockSystem::unknown;
+                    if (at < lo || at > hi) continue;
+                    if (signal.function == SignalFunction::block)
+                        ++tr.automatic_signal_count;
+                    if (signal.nab_evidence)
+                        ++tr.nab_signal_count;
+                }
+                // AБ wins if the same stretch contains real through signals; НАБ
+                // requires positive warning-head evidence, never mere absence of АБ.
+                tr.block_system = tr.automatic_signal_count > 0 ? StretchBlockSystem::automatic
+                    : tr.nab_signal_count > 0 ? StretchBlockSystem::semi_automatic : StretchBlockSystem::unknown;
                 tr.sections = std::move(blocks);
                 st.tracks.push_back(std::move(tr));
                 ++report.stretch_tracks;
