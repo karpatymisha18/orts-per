@@ -1379,6 +1379,20 @@ std::span<const TextPair> signalling_texts() {
          "Изъять ключ-жезл…"},
         {"a siding on the stretch",
          "подъездной путь на перегоне"},
+        // НАБ arrival proving (ФП): console labels, refusals and journal.
+        {"ФП has not been proved", "ФП не подтверждено"},
+        {"the entry signal is not closed", "входной светофор не закрыт"},
+        {"ФП is already set", "ФП уже установлено"},
+        {"Arrival proved", "Прибытие подтверждено"},
+        {"Not proved", "Не подтверждено"},
+        {"false occupancy of the НАБ approach circuits", "ложная занятость участковых цепей НАБ"},
+        {"invitation with a faulty approach circuit", "пригласительный сигнал при неисправной участковой цепи"},
+        {"Artificial НАБ arrival proving at %s", "Искусственное подтверждение прибытия НАБ на %s"},
+        {"Arrival block signal from %s", "Блокировочный сигнал прибытия от %s"},
+        {"Artificial НАБ arrival proving at %s. Reason: %s", "Искусственное подтверждение прибытия НАБ на %s. Причина: %s"},
+        {"Arrival block signal is sent from %s", "Блокировочный сигнал прибытия передан от %s"},
+        {"the arrival proving relay ФП is not set", "реле подтверждения прибытия ФП не включено"},
+        {"entry signal %s is not closed", "входной светофор %s не закрыт"},
     };
     return texts;
 }
