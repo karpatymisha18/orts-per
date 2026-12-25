@@ -549,6 +549,15 @@ RouteTrack route_track(const simulation::TrackNetwork& network, const formats::R
                 s.unit_flags = database.signal_units[static_cast<std::size_t>(it->second)].flags;
         }
         s.lenses = lenses_of(types);
+        // These are НАБ warning/preliminary heads, not intermediate block signals.
+        // Preserve their positive evidence separately so the stretch builder can
+        // associate it with the exact physical track (without relying on «св»).
+        s.nab_evidence = std::any_of(types.begin(), types.end(), [](const std::string& type) {
+            const auto key = core::fold_case(trim(type));
+            return starts(key, "predup") || starts(key, "predupr") ||
+                   starts(key, "t_head_yg") || starts(key, "t_signal_head_yg") ||
+                   starts(key, "t_small_yg") || starts(key, "t_signal_small_yg");
+        });
         s.function = classify(s.name, s.unit_flags, s.lenses, types, s.wrong_track);
         t.signals.push_back(std::move(s));
     }
