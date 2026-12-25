@@ -191,6 +191,7 @@ struct Workplace::Impl {
     bool crossing_command_send_failed = false;
     bool crossings_open = true;
     bool block_systems_open = true;
+    bool rnb_open = true; // the DSP's separate РНБ panel
     bool picker_open = false;         // the seats' window over a seat already taken
     std::vector<char> pick_sections;  // its ДНЦ's sections ticked
     double rate_at = 0.0;             // the status line's traffic
@@ -1340,6 +1341,7 @@ struct Workplace::Impl {
         dock("###commands", bar);
         if (role == sg::Role::dnc) dock("###line", centre);
         dock("###station", centre);
+        if (role == sg::Role::dsp) dock("###rnb_panel", right_top);
         if (role == sg::Role::dnc) dock("###line_crossings", centre);
         dock("###graph", centre);
         if (role == sg::Role::dnc) dock("###line_alerts", right_top);
@@ -1403,6 +1405,12 @@ struct Workplace::Impl {
             script_menu.clear();
         }
         if (ImGui::BeginMenu(tr("View"))) {
+            if (role == sg::Role::dsp && on_line) {
+                if (ImGui::MenuItem(tr("РНБ — керування перегоном"), nullptr, rnb_open)) {
+                    rnb_open = !rnb_open;
+                    if (rnb_open) front.push_back("###rnb_panel");
+                }
+            }
             if (role == sg::Role::dnc && on_line) {
                 if (ImGui::MenuItem(tr("Level crossings on the line"), nullptr, crossings_open)) {
                     crossings_open = !crossings_open;
@@ -2161,6 +2169,91 @@ struct Workplace::Impl {
         ImGui::End();
     }
 
+    // The DSP's separate РНБ panel. Its lamps mirror the server's actual track occupancy,
+    // entry approaches, signal aspects and direction state; departure buttons set real routes.
+    void rnb_window() {
+        if (!rnb_open || role != sg::Role::dsp || !on_line || !client || station == sg::StationId::none) return;
+        if (!ImGui::Begin((std::string(tr("РНБ — керування перегоном")) + "###rnb_panel").c_str(), &rnb_open)) {
+            ImGui::End();
+            return;
+        }
+        const auto& in = client->infra();
+        const auto& st = client->state();
+        if (ix(station) >= in.stations.size()) { ImGui::End(); return; }
+        const auto& own = in.at(station);
+        std::vector<sg::StretchId> adjacent;
+        if (own.left != sg::StretchId::none) adjacent.push_back(own.left);
+        if (own.right != sg::StretchId::none && own.right != own.left) adjacent.push_back(own.right);
+        if (adjacent.empty()) ui::wrapped_hint(tr("На цій станції немає суміжних перегонів."));
+        for (const auto sid : adjacent) {
+            if (ix(sid) >= in.stretches.size() || ix(sid) >= st.stretches.size()) continue;
+            const auto& stretch = in.at(sid);
+            ImGui::PushID(static_cast<int>(ix(sid)));
+            ImGui::SeparatorText(stretch.name.c_str());
+            for (std::size_t k = 0; k < stretch.tracks.size() && k < st.stretches[ix(sid)].size(); ++k) {
+                const auto& track = stretch.tracks[k];
+                const auto& current = st.stretches[ix(sid)][k];
+                ImGui::PushID(static_cast<int>(k));
+                const char* system = track.block_system == sg::StretchBlockSystem::semi_automatic ? "НАБ / РНБ"
+                    : track.block_system == sg::StretchBlockSystem::automatic ? "АБ" : tr("Система не визначена");
+                ImGui::Text("%s · %s", track.name.c_str(), system);
+                int occupied = 0, unknown = 0;
+                for (const auto sec : track.sections) {
+                    if (ix(sec) >= st.sections.size()) continue;
+                    if (st.sections[ix(sec)].occupancy == sg::Occupancy::occupied) ++occupied;
+                    else if (st.sections[ix(sec)].occupancy == sg::Occupancy::unknown) ++unknown;
+                }
+                const bool approach = std::any_of(track.signals.begin(), track.signals.end(), [&](const sg::SignalId id) {
+                    if (ix(id) >= in.signals.size()) return false;
+                    const auto& signal = in.at(id);
+                    if (signal.station != station || signal.kind != sg::SignalKind::entry) return false;
+                    return std::any_of(signal.approach.begin(), signal.approach.end(), [&](const sg::SectionId sec) {
+                        return ix(sec) < st.sections.size() && st.sections[ix(sec)].occupancy != sg::Occupancy::free;
+                    });
+                });
+                ImGui::TextColored(occupied > 0 ? ImVec4(1,0.25f,0.25f,1) : unknown > 0 ? ImVec4(1,0.75f,0.2f,1) : ImVec4(0.7f,0.9f,0.9f,1),
+                                   "%s: %s", tr("Перегін"), occupied > 0 ? tr("ЗАЙНЯТИЙ") : unknown > 0 ? tr("Немає достовірного контролю") : tr("ВІЛЬНИЙ"));
+                ImGui::SameLine();
+                ImGui::TextColored(approach ? ImVec4(1,0.25f,0.25f,1) : ImVec4(0.75f,0.9f,0.9f,1),
+                                   "%s: %s", tr("Наближення"), approach ? tr("ЗАЙНЯТО") : tr("ВІЛЬНО"));
+                ImGui::TextDisabled("%s", current.dir > 0 ? tr("Напрямок: до сусідньої станції за напрямком А—Б")
+                                                            : tr("Напрямок: до сусідньої станції за напрямком Б—А"));
+                if (current.changing_until > st.tick) ImGui::TextColored(ImVec4(1,0.75f,0.2f,1), "%s", tr("Зміна напрямку триває"));
+                else if (current.asked != 0) ImGui::TextColored(ImVec4(1,0.75f,0.2f,1), "%s", tr("Очікується згода сусідньої станції"));
+                if (track.block_system == sg::StretchBlockSystem::semi_automatic) {
+                    const auto track_id = static_cast<std::uint8_t>(k);
+                    if (ImGui::SmallButton(tr("Зміна напрямку / запит згоди")))
+                        client->session.send(sg::ChangeDirection{sid, track_id});
+                    if (current.asked != 0 && current.changing_until == 0) {
+                        ImGui::SameLine();
+                        if (ImGui::SmallButton(tr("Скасувати згоду")))
+                            client->session.send(sg::GiveConsent{sid, track_id, false});
+                    }
+                    // The station's existing route table remains the source of departure routes.
+                    for (std::size_t ri = 0; ri < in.routes.size(); ++ri) {
+                        const auto& route = in.routes[ri];
+                        if (route.station != station || route.stretch != sid || route.stretch_track != k ||
+                            route.cls != sg::RouteClass::departure || route.kind != sg::RouteKind::train) continue;
+                        ImGui::SameLine();
+                        const char* key = route.dir > 0 ? "КВ" : "КО";
+                        const std::string label = std::string(key) + " · " + route.name;
+                        if (ImGui::SmallButton(label.c_str())) {
+                            sg::RouteEnd end;
+                            end.signal = route.end_signal != sg::SignalId::none ? route.end_signal : route.next_signal;
+                            client->session.send(sg::SetRoute{route.start, end, route.kind, true, false, static_cast<sg::RouteId>(ri)});
+                        }
+                    }
+                }
+                ImGui::TextDisabled("%s: %d    %s: %d", tr("Зайняті ділянки"), occupied, tr("Невідомі ділянки"), unknown);
+                ImGui::PopID();
+            }
+            ImGui::PopID();
+        }
+        ImGui::Separator();
+        ui::wrapped_hint(tr("КП та ВК будуть активовані лише після додавання окремого захищеного стану прибуття і допоміжного підтвердження на сервері. Тут вони не підміняються штучним звільненням перегону."));
+        ImGui::End();
+    }
+
     // The DNC's view of each stretch's derived signalling system.
     void block_systems_window() {
         if (!block_systems_open || role != sg::Role::dnc || !on_line || !line || !line->infra) return;
@@ -2799,6 +2892,7 @@ struct Workplace::Impl {
         sim_window(time);
         if (role == sg::Role::dnc) crossings_window();
         if (role == sg::Role::dnc) block_systems_window();
+        if (role == sg::Role::dsp) rnb_window();
         if (!embedded) timetable.draw(&timetable_open, &route_data_open);
         if (selector_open) selector->draw(fonts, time, &selector_open);
         help_window();
