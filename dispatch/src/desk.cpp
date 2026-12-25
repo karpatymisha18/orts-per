@@ -162,12 +162,16 @@ bool nab_entry(const sg::Infrastructure& in, const sg::SignalId id) {
     const auto& track = in.at(near.stretch).tracks[near.stretch_track];
     if (track.block_system != sg::StretchBlockSystem::semi_automatic) return false;
     const auto outer_node = in.far_node(edge, -signal.dir);
-    const auto outer_edge = in.out(outer_node, -signal.dir)[0];
-    if (outer_edge == sg::no_edge) return false;
-    const auto first = in.edges[outer_edge].section;
-    if (first == signal.behind || first == sg::SectionId::none) return false;
-    const auto& far = in.at(first);
-    return far.kind == sg::SectionKind::block && far.stretch == near.stretch && far.stretch_track == near.stretch_track;
+    const auto* outer_edges = in.out(outer_node, -signal.dir);
+    for (int branch = 0; branch < 2; ++branch) {
+        const auto outer_edge = outer_edges[branch];
+        if (outer_edge == sg::no_edge) continue;
+        const auto first = in.edges[outer_edge].section;
+        if (first == signal.behind || first == sg::SectionId::none || sg::ix(first) >= in.sections.size()) continue;
+        const auto& far = in.at(first);
+        if (far.kind == sg::SectionKind::block && far.stretch == near.stretch && far.stretch_track == near.stretch_track) return true;
+    }
+    return false;
 }
 
 // ... and its row in the queue: «Выезд за Н: Ч5, путь II».
