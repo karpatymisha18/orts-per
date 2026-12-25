@@ -131,6 +131,22 @@ void test_nab_world_integration() {
     };
     tick_with({1});
     check(!world.state().signals[0].arrival_proved, "one occupied НАБ circuit does not set ФП");
+    Field uncertain;
+    TrainExtent uncertain_train;
+    uncertain_train.train = static_cast<TrainId>(1);
+    uncertain_train.number = "1";
+    uncertain_train.dir = +1;
+    uncertain_train.edges = {1};
+    uncertain_train.certain = false;
+    uncertain.extents.push_back(uncertain_train);
+    world.tick(uncertain, output);
+    auto uncertain_changes = make_changes(world.state(), output.changes, previous);
+    check(mirror.apply(uncertain_changes), "uncertain circuit state reaches the mirror");
+    previous = world.state().tick;
+    tick_with({1, 0});
+    tick_with({0});
+    check(!world.state().signals[0].arrival_proved, "unknown occupancy breaks the three-tact sequence");
+    tick_with({1});
     tick_with({1, 0});
     check(!world.state().signals[0].arrival_proved, "overlap alone does not set ФП");
     tick_with({0});
@@ -156,6 +172,11 @@ void test_nab_world_integration() {
     arrival.id = 1;
     arrival.actor.role = Role::server;
     arrival.body = NabArrival{static_cast<SignalId>(0), false};
+    Command decoded_arrival;
+    check(command_from(command_value(arrival, *shared), *shared, decoded_arrival).empty() &&
+              std::holds_alternative<NabArrival>(decoded_arrival.body) &&
+              !std::get<NabArrival>(decoded_arrival.body).artificial,
+          "НДП/ЧДП command survives canonical network encoding");
     world.submit(arrival);
     tick_with({});
     check(!world.state().signals[0].arrival_proved, "НДП/ЧДП sends the arrival block signal and clears ФП");
@@ -165,6 +186,11 @@ void test_nab_world_integration() {
     artificial.actor.role = Role::server;
     artificial.body = NabArrival{static_cast<SignalId>(0), true};
     artificial.reason = "test sealed НИФП";
+    Command decoded_artificial;
+    check(command_from(command_value(artificial, *shared), *shared, decoded_artificial).empty() &&
+              std::holds_alternative<NabArrival>(decoded_artificial.body) &&
+              std::get<NabArrival>(decoded_artificial.body).artificial,
+          "sealed НИФП/ЧИФП command survives canonical network encoding");
     world.submit(artificial);
     tick_with({});
     check(!output.replies.empty() && output.replies.back().outcome == Outcome::needs_confirmation,
@@ -179,6 +205,28 @@ void test_nab_world_integration() {
     world.submit(arrival);
     tick_with({});
     check(!world.state().signals[0].arrival_proved, "НДП/ЧДП resets an artificially set ФП");
+
+    auto ab_infra = std::make_shared<Infrastructure>(*infra);
+    ab_infra->stretches[0].tracks[0].block_system = StretchBlockSystem::automatic;
+    ab_infra->finish();
+    World ab_world(std::shared_ptr<const Infrastructure>(ab_infra), game_settings(), 11);
+    TickOutput ab_output;
+    const auto ab_tick = [&](std::vector<std::uint32_t> edges) {
+        Field field;
+        if (!edges.empty()) {
+            TrainExtent train;
+            train.train = static_cast<TrainId>(1);
+            train.number = "1";
+            train.dir = +1;
+            train.edges = std::move(edges);
+            field.extents.push_back(std::move(train));
+        }
+        ab_world.tick(field, ab_output);
+    };
+    ab_tick({1});
+    ab_tick({1, 0});
+    ab_tick({0});
+    check(!ab_world.state().signals[0].arrival_proved, "АБ never uses the НАБ arrival proving detector");
 }
 
 struct Rig {
