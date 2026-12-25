@@ -1649,11 +1649,9 @@ void stretch_cells(StretchCells& cells, const float x, const float y, const bool
             const bool lit = wait ? phase : d == t.dir;
             const ImU32 col = t.receiving ? diagram::colour("lamp_yellow") : diagram::colour("lamp_green");
             const ImU32 fill = lit ? col : diagram::colour("lamp_off");
-            const ImVec2 a{cx + d * 8.0f, cy};
-            const ImVec2 b{cx - d * 7.0f, cy - 7.0f};
-            const ImVec2 c{cx - d * 7.0f, cy + 7.0f};
-            list->AddTriangleFilled(a, b, c, fill);
-            list->AddTriangle(a, b, c, IM_COL32(150, 156, 166, 255), 1.0f);
+            // РНБ-style indication: round lamps, not directional arrowheads.
+            list->AddCircleFilled({cx, cy}, 6.5f, fill, 20);
+            list->AddCircle({cx, cy}, 6.5f, IM_COL32(150, 156, 166, 255), 20, 1.0f);
         }
         const float wx = ax + 46 + 4;
         const char* word = t.receiving ? tr("receiving") : tr("sending");
@@ -1750,10 +1748,10 @@ float cells_line(const std::vector<StretchCells>& cells, ImFont* bold, ImDrawLis
                 const float ax = x + 7.0f;
                 const ImU32 col = t.receiving ? diagram::colour("lamp_yellow") : diagram::colour("lamp_green");
                 const ImU32 fill = !wait || phase ? col : diagram::colour("lamp_off");
-                const auto d = static_cast<float>(t.dir);
-                const ImVec2 a{ax + d * 6.0f, cy}, b{ax - d * 5.0f, cy - 5.5f}, e{ax - d * 5.0f, cy + 5.5f};
-                list->AddTriangleFilled(a, b, e, fill);
-                list->AddTriangle(a, b, e, IM_COL32(150, 156, 166, 255), 1.0f);
+                // The active direction is conveyed by the track's direction state;
+                // the indication itself remains a round lamp without an arrow.
+                list->AddCircleFilled({ax, cy}, 5.5f, fill, 20);
+                list->AddCircle({ax, cy}, 5.5f, IM_COL32(150, 156, 166, 255), 20, 1.0f);
             }
             x += 16.0f;
             if (wait) {
