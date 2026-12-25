@@ -187,14 +187,13 @@ SignalFunction classify(const std::string& raw, const std::uint32_t flags, const
     }
     for (const auto& type : types) {
         const auto key = core::fold_case(trim(type));
-        // Route assets encode real intermediate signals by their head model.
-        // Both Y-G-R and Y-R-G are used for through signals on different routes.
-        // Y-G alone (T_Head_YG) and predup*/predupr* are warning heads for НАБ,
-        // not intermediate block signals and must never create АБ.
+        // A mast may carry more than one head. Ignore НАБ warning/repeater
+        // heads, but keep looking: a second Y-G-R / Y-R-G head on the same
+        // object is still a real intermediate block signal and proves АБ.
         if (starts(key, "predup") || starts(key, "predupr") ||
             starts(key, "t_head_yg") || starts(key, "t_signal_head_yg") ||
             starts(key, "t_small_yg") || starts(key, "t_signal_small_yg"))
-            return SignalFunction::other;
+            continue;
         if (starts(key, "proh") || starts(key, "prohod") || starts(key, "проход") ||
             starts(key, "t_head_ygr") || starts(key, "t_signal_head_ygr") ||
             starts(key, "t_small_ygr") || starts(key, "t_signal_small_ygr") ||
@@ -202,6 +201,15 @@ SignalFunction classify(const std::string& raw, const std::uint32_t flags, const
             starts(key, "t_small_yrg") || starts(key, "t_signal_small_yrg"))
             return SignalFunction::block;
     }
+    // A warning head alone is not a block signal. In particular, do not let
+    // the generic route-database flag below turn T_Head_YG / predup into АБ.
+    const bool nab_warning = std::any_of(types.begin(), types.end(), [](const std::string& type) {
+        const auto key = core::fold_case(trim(type));
+        return starts(key, "predup") || starts(key, "predupr") ||
+               starts(key, "t_head_yg") || starts(key, "t_signal_head_yg") ||
+               starts(key, "t_small_yg") || starts(key, "t_signal_small_yg");
+    });
+    if (nab_warning) return SignalFunction::other;
     for (const auto& type : types) {
         const auto key = core::fold_case(trim(type));
         if (starts(key, "vhod") || starts(key, "вход")) return SignalFunction::entry;
