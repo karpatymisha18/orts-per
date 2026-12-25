@@ -1499,14 +1499,26 @@ struct Builder {
                         tr.signals.push_back(found);
                     }
                 }
-                // A real intermediate block signal proves АБ. Do not infer НАБ merely
-                // because no such signal was attached: missing/unnamed/unrecognised route
-                // objects are not evidence of semi-automatic blocking. Keep the type unknown
-                // until positive НАБ evidence can be associated with this exact track.
-                tr.block_system = std::any_of(tr.signals.begin(), tr.signals.end(), [&](const SignalId id) {
+                // АБ is proven by a real intermediate block signal on this track.
+                // НАБ is proven only by a warning/preliminary head physically on this
+                // same stretch track; absence of АБ alone is not enough.
+                const bool has_physical_block = std::any_of(tr.signals.begin(), tr.signals.end(), [&](const SignalId id) {
                     const auto& signal = in.at(id);
                     return signal.kind == SignalKind::block && !signal.als_only;
-                }) ? StretchBlockSystem::automatic : StretchBlockSystem::unknown;
+                });
+                const double stretch_a = potential[c.node_a], stretch_b = potential[c.node_b];
+                const double lo = std::min(stretch_a, stretch_b) - 0.5;
+                const double hi = std::max(stretch_a, stretch_b) + 0.5;
+                std::set<std::uint32_t> stretch_pieces;
+                for (const auto e : c.edges)
+                    if (e < edge_piece.size()) stretch_pieces.insert(edge_piece[e]);
+                const bool has_nab_head = std::any_of(t.signals.begin(), t.signals.end(), [&](const RouteTrack::Signal& signal) {
+                    if (!signal.nab_evidence || signal.piece >= t.pieces.size() || !stretch_pieces.contains(signal.piece)) return false;
+                    const double at = potential_at(signal.piece, signal.offset);
+                    return at >= lo && at <= hi;
+                });
+                tr.block_system = has_physical_block ? StretchBlockSystem::automatic
+                    : has_nab_head ? StretchBlockSystem::semi_automatic : StretchBlockSystem::unknown;
                 tr.sections = std::move(blocks);
                 st.tracks.push_back(std::move(tr));
                 ++report.stretch_tracks;
