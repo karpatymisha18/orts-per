@@ -45,7 +45,7 @@ std::string names(const std::vector<SectionId>& sections, const Infrastructure& 
 bool responsible(const CommandBody& body) {
     return std::visit(overloaded{[](const ArtificialRelease&) { return true; }, [](const ThrowSwitch& c) { return c.auxiliary; },
                                  [](const Invitation& c) { return !c.held; }, [](const CloseTrack& c) { return !c.closed; },
-                                 [](const ShuntBeyond&) { return true; }, [](const auto&) { return false; }},
+                                 [](const ShuntBeyond&) { return true; }, [](const NabArrival& c) { return c.artificial; }, [](const auto&) { return false; }},
                       body);
 }
 
@@ -97,7 +97,11 @@ std::uint64_t body_hash(const CommandBody& body, const Infrastructure&) {
                               h.add(static_cast<std::uint64_t>(ix(c.start)));
                               h.add(static_cast<std::uint64_t>(ix(c.entry)));
                           },
-                          [](const auto&) {}},
+                          [&](const NabArrival& c) {
+                               h.add(static_cast<std::uint64_t>(ix(c.entry)));
+                               h.add(static_cast<std::uint64_t>(c.artificial ? 1 : 0));
+                           },
+                           [](const auto&) {}},
                body);
     return h.digest()[0];
 }
@@ -177,6 +181,11 @@ std::string describe(const CommandBody& body, const Infrastructure& in, const St
                 const auto name = inst && in.at(inst->route).end_signal != SignalId::none ? in.at(in.at(inst->route).end_signal).name : std::string("?");
                 return c.on ? trf("Consent to shunting beyond entry signal %s", name.c_str())
                             : trf("Consent refused: shunting beyond entry signal %s", name.c_str());
+            },
+            [&](const NabArrival& c) {
+                const auto name = known(c.entry, in.signals) ? in.at(c.entry).name : std::string("?");
+                return c.artificial ? trf("Artificial НАБ arrival proving at %s", name.c_str())
+                                    : trf("Arrival block signal from %s", name.c_str());
             },
         },
         body);
@@ -551,6 +560,7 @@ StationId World::Impl::station_of(const CommandBody& body) const {
             [&](const Reopen& c) { return known(c.signal, in.signals) ? in.at(c.signal).station : StationId::none; },
             [&](const ShuntBeyond& c) { return known(c.start, in.signals) ? in.at(c.start).station : StationId::none; },
             [&](const ConsentBeyond& c) { return of_instance(c.instance); },
+            [&](const NabArrival& c) { return known(c.entry, in.signals) ? in.at(c.entry).station : StationId::none; },
         },
         body);
 }
@@ -589,7 +599,8 @@ void World::Impl::touched(const CommandBody& body, std::vector<std::pair<ObjectR
                                   if (const auto sec = past(c.entry); sec != SectionId::none) objects.push_back(ref(sec));
                               }
                           },
-                          [](const auto&) {}},
+                          [&](const NabArrival& c) { objects.push_back(ref(c.entry)); },
+                           [](const auto&) {}},
                body);
     for (const auto& o : objects) revs.emplace_back(o, rev_of(o));
 }
@@ -847,6 +858,19 @@ void World::Impl::conditions(const Command& command, std::vector<Reason>& reason
                 else if (!inst->consent_wanted || consent_of(*inst, command.actor) == 0) reasons.push_back(reason(ReasonCode::already_so));
                 else if (c.on && (inst->consent_missing & ~consent_of(*inst, command.actor)) == 0)
                     beyond_obstacles(in.at(inst->route), inst->id, reasons); // the last consent: the move is let out with it
+            },
+            [&](const NabArrival& c) {
+                if (c.entry == SignalId::none || ix(c.entry) >= in.signals.size() || ix(c.entry) >= nab_sections.size() ||
+                    in.at(c.entry).kind != SignalKind::entry || nab_sections[ix(c.entry)].first == SectionId::none) {
+                    reasons.push_back(reason(ReasonCode::not_built));
+                    return;
+                }
+                const auto& signal = st.signals[ix(c.entry)];
+                if (signal.shown != Aspect::red) {
+                    reasons.push_back(reason(ReasonCode::route_already_set, ref(c.entry)));
+                    return;
+                }
+                if (signal.arrival_proved == c.artificial) reasons.push_back(reason(ReasonCode::already_so));
             },
         },
         command.body);
@@ -1145,6 +1169,18 @@ void World::Impl::execute(const Command& command, Reply& reply) {
                 std::erase_if(st.routes, [&](const RouteInstance& x) { return x.id == id; });
                 log.routes.push_back(id);
             },
+            [&](const NabArrival& c) {
+                auto& signal = st.signals[ix(c.entry)];
+                signal.arrival_proved = c.artificial;
+                nab_detectors[ix(c.entry)].reset();
+                touch(c.entry);
+                if (c.artificial)
+                    say(JournalKind::responsible, in.at(c.entry).station,
+                        trf("Artificial НАБ arrival proving at %s. Reason: %s", in.at(c.entry).name.c_str(), command.reason.c_str()), by);
+                else
+                    say(JournalKind::command, in.at(c.entry).station,
+                        trf("Arrival block signal is sent from %s", in.at(c.entry).name.c_str()), by);
+            },
         },
         command.body);
 }
@@ -1323,6 +1359,7 @@ Reply World::Impl::handle(const Command& command) {
     else if (std::holds_alternative<Invitation>(command.body)) kind = ResponsibleKind::invitation;
     else if (std::holds_alternative<CloseTrack>(command.body)) kind = ResponsibleKind::open_track;
     else if (std::holds_alternative<ShuntBeyond>(command.body)) kind = ResponsibleKind::beyond_entry;
+    else if (const auto* nab = std::get_if<NabArrival>(&command.body); nab && nab->artificial) kind = ResponsibleKind::nab_arrival;
     ++st.responsible[{static_cast<std::uint16_t>(station), static_cast<std::uint8_t>(kind)}];
     log.counters = true;
     return reply;
