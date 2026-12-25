@@ -106,6 +106,9 @@ enum class ReasonCode : std::uint8_t {
     invitation_wrong_track, // no invitation at %s for a departure onto the wrong track
     // Rules 8 (РУ-56-2018, 9.2).
     invitation_no_block, // no invitation at exit signal %s: only onto a double-track stretch with an automatic block
+    // НАБ's arrival proving and the arrival block-signal buttons.
+    nab_not_proved,      // the arrival proving relay ФП is not set
+    signal_not_closed,   // the entry signal is not closed
 };
 
 struct Reason {
