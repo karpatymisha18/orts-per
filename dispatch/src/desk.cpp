@@ -827,12 +827,14 @@ std::vector<Desk::Act> Desk::acts(const diagram::Pick& pick) const {
         if (nab_entry(in, id)) {
             line();
             const bool closed = s.shown == sg::Aspect::red;
+            const bool invitation = s.shown == sg::Aspect::invitation;
+            const bool artificial_allowed = closed || invitation;
             const char* arrival_button = g.dir > 0 ? "НДП" : "ЧДП";
             const char* artificial_button = g.dir > 0 ? "НИФП" : "ЧИФП";
             const std::string arrival_reason = !s.arrival_proved ? tr("ФП has not been proved") : !closed ? tr("the entry signal is not closed") : "";
-            const std::string artificial_reason = s.arrival_proved ? tr("ФП is already set") : !closed ? tr("the entry signal is not closed") : "";
+            const std::string artificial_reason = s.arrival_proved ? tr("ФП is already set") : !artificial_allowed ? tr("the entry signal is not closed") : "";
             add(arrival_button, "desk.nab-arrival:" + k, !(s.arrival_proved && closed), arrival_reason);
-            add(artificial_button, "desk.nab-artificial:" + k, !(!s.arrival_proved && closed), artificial_reason, true);
+            add(artificial_button, "desk.nab-artificial:" + k, !(!s.arrival_proved && artificial_allowed), artificial_reason, true);
         }
         line();
         add(inst && inst->auto_working ? tr("Auto working: switch off") : tr("Auto working: switch on"), "desk.auto:" + k, !inst,
