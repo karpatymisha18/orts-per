@@ -235,7 +235,7 @@ void World::Impl::field(const Field& f) {
     }
     // ФП is proved only by the real 1ІД → overlap with 2ІД → 1ІД clear
     // sequence. An unknown circuit breaks an in-progress sequence; it never
-    // fabricates a proof. A proved relay stays latched until both circuits clear.
+    // fabricates a proof. A proved relay stays latched until НДП/ЧДП is pressed.
     for (std::size_t i = 0; i < nab_sections.size(); ++i) {
         const auto [first, second] = nab_sections[i];
         if (first == SectionId::none || second == SectionId::none) continue;
