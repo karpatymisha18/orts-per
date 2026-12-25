@@ -1526,6 +1526,16 @@ struct Builder {
                 // requires positive warning-head evidence, never mere absence of АБ.
                 tr.block_system = tr.automatic_signal_count > 0 ? StretchBlockSystem::automatic
                     : tr.nab_signal_count > 0 ? StretchBlockSystem::semi_automatic : StretchBlockSystem::unknown;
+                const auto station_a = st.a != StationId::none && ix(st.a) < in.stations.size() ? in.at(st.a).name : std::string{};
+                const auto station_b = st.b != StationId::none && ix(st.b) < in.stations.size() ? in.at(st.b).name : std::string{};
+                for (const auto& setting : opt.block_systems) {
+                    const bool same_ends = (setting.station_a == station_a && setting.station_b == station_b) ||
+                                            (setting.station_a == station_b && setting.station_b == station_a);
+                    if (same_ends && setting.track == tr.name) {
+                        tr.block_system = setting.system;
+                        break;
+                    }
+                }
                 tr.sections = std::move(blocks);
                 st.tracks.push_back(std::move(tr));
                 ++report.stretch_tracks;
