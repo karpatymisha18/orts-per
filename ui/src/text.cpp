@@ -1435,6 +1435,7 @@ const std::unordered_map<std::string_view, const char*>& russian() {
         {"(25 m rails; on stretches of 1 km or more between switches welded strings of about 800 m with 3 or 4 joints 12.5 m apart between them)", "(рельсы по 25 м; на участках от 1 км между стрелками — плети около 800 м, между ними по 3–4 стыка через 12,5 м)"},
         {"(as RTS: a joint every 50 m; on stretches over 2 km four joints 12.5 m apart every 600 m)", "(как в RTS: стык через каждые 50 м; на участках длиннее 2 км — по четыре стыка через 12,5 м каждые 600 м)"},
         {"Level crossings", "Переезды"},
+        {"Level crossings on the line", "Переезды на линии"},
         {"(openRTS: a fixed approach section; a train entering it closes the crossing, and a stopped train holds it closed)", "(openRTS: фиксированный участок приближения; вошедший в него поезд закрывает переезд, а стоящий держит его закрытым)"},
         {"(as RTS: the route's LevelCrParameters and LevelCrTiming every step; a stopped train opens the crossing unless it stands on it)", "(как в RTS: LevelCrParameters и LevelCrTiming маршрута каждый шаг; стоящий поезд открывает переезд, если не стоит на нём)"},
         {"Head motion in the cab", "Движение головы в кабине"},
