@@ -38,6 +38,14 @@ std::string trim(std::string_view s) {
 
 bool starts(std::string_view s, std::string_view prefix) { return s.substr(0, prefix.size()) == prefix; }
 
+// Positive НАБ evidence must identify a distance/warning head, not merely a
+// type whose name begins with YG. In Savelovo_2, T_Head_YG is DISTANCE,
+// while T_Head_YG_R and T_Head_YG_RW are NORMAL three-aspect main signals.
+bool nab_warning_head(std::string_view raw) {
+    const std::string key = core::fold_case(trim(raw));
+    return starts(key, "predup") || key == "t_head_yg" || key == "t_head_ps45_yg";
+}
+
 // A UTF-8 string's letters.
 std::vector<std::string_view> letters(const std::string_view s) {
     std::vector<std::string_view> out;
@@ -190,9 +198,7 @@ SignalFunction classify(const std::string& raw, const std::uint32_t flags, const
         // A mast may carry more than one head. Ignore НАБ warning/repeater
         // heads, but keep looking: a second Y-G-R / Y-R-G head on the same
         // object is still a real intermediate block signal and proves АБ.
-        if (starts(key, "predup") || starts(key, "predupr") ||
-            starts(key, "t_head_yg") || starts(key, "t_signal_head_yg") ||
-            starts(key, "t_small_yg") || starts(key, "t_signal_small_yg"))
+        if (nab_warning_head(key))
             continue;
         if (starts(key, "proh") || starts(key, "prohod") || starts(key, "проход") ||
             starts(key, "t_head_ygr") || starts(key, "t_signal_head_ygr") ||
@@ -203,12 +209,7 @@ SignalFunction classify(const std::string& raw, const std::uint32_t flags, const
     }
     // A warning head alone is not a block signal. In particular, do not let
     // the generic route-database flag below turn T_Head_YG / predup into АБ.
-    const bool nab_warning = std::any_of(types.begin(), types.end(), [](const std::string& type) {
-        const auto key = core::fold_case(trim(type));
-        return starts(key, "predup") || starts(key, "predupr") ||
-               starts(key, "t_head_yg") || starts(key, "t_signal_head_yg") ||
-               starts(key, "t_small_yg") || starts(key, "t_signal_small_yg");
-    });
+    const bool nab_warning = std::any_of(types.begin(), types.end(), nab_warning_head);
     if (nab_warning) return SignalFunction::other;
     for (const auto& type : types) {
         const auto key = core::fold_case(trim(type));
@@ -552,12 +553,7 @@ RouteTrack route_track(const simulation::TrackNetwork& network, const formats::R
         // These are НАБ warning/preliminary heads, not intermediate block signals.
         // Preserve their positive evidence separately so the stretch builder can
         // associate it with the exact physical track (without relying on «св»).
-        s.nab_evidence = std::any_of(types.begin(), types.end(), [](const std::string& type) {
-            const auto key = core::fold_case(trim(type));
-            return starts(key, "predup") || starts(key, "predupr") ||
-                   starts(key, "t_head_yg") || starts(key, "t_signal_head_yg") ||
-                   starts(key, "t_small_yg") || starts(key, "t_signal_small_yg");
-        });
+        s.nab_evidence = std::any_of(types.begin(), types.end(), nab_warning_head);
         s.function = classify(s.name, s.unit_flags, s.lenses, types, s.wrong_track);
         t.signals.push_back(std::move(s));
     }
