@@ -1963,6 +1963,26 @@ void test_diamond() {
     check(got && got->phase != sg::Phase::waiting, "the train gone, it is set");
 }
 
+void test_rtsdb_block_system_roundtrip() {
+    formats::RouteDatabase source;
+    source.block_systems.push_back({"Сосновка", "Березово", "I", 1});
+    source.block_systems.push_back({"Сосновка", "Березово", "II", 0});
+    std::string error;
+    const auto bytes = formats::write_route_database({}, source, error);
+    check(!bytes.empty() && error.empty(), "write .rtsdb with OpenRTS block-system settings: " + error);
+    if (bytes.empty()) return;
+    const auto loaded = formats::parse_route_database(bytes);
+    check(loaded.ok(), "read .rtsdb with OpenRTS block-system settings: " + loaded.error);
+    check(loaded.block_systems.size() == 2, "both АБ/НАБ overrides survive an .rtsdb round trip");
+    if (loaded.block_systems.size() == 2) {
+        check(loaded.block_systems[0].station_a == "Сосновка" && loaded.block_systems[0].station_b == "Березово" &&
+                  loaded.block_systems[0].track == "I" && loaded.block_systems[0].system == 1,
+              "НАБ setting keeps its station pair, track and system");
+        check(loaded.block_systems[1].track == "II" && loaded.block_systems[1].system == 0,
+              "АБ setting keeps its track and system");
+    }
+}
+
 int main(int argc, char** argv) {
     core::Utf8CommandLine command_line(argc, argv);
     core::utf8_console();
@@ -1990,6 +2010,7 @@ int main(int argc, char** argv) {
         for (const auto& name : stations) print_station(*loaded.line, name);
         return 0;
     }
+    test_rtsdb_block_system_roundtrip();
     test_station();
     test_park_on_stretch();
     test_diamond();
