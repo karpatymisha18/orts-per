@@ -762,6 +762,11 @@ Value command_value(const Command& command, const Infrastructure& in) {
             canon::put(v, "instance", enc(c, b.instance));
             canon::put(v, "on", canon::boolean(b.on));
         }
+        void operator()(const NabArrival& b) const {
+            canon::put(v, "cmd", canon::text("nab_arrival"));
+            canon::put(v, "signal", enc(c, b.entry));
+            if (b.artificial) canon::put(v, "artificial", canon::boolean(true));
+        }
     };
     canon::put(v, "as", enc(c, command.actor.role));
     if (command.actor.user != 0) canon::put(v, "user", canon::number(command.actor.user));
@@ -882,6 +887,11 @@ std::string command_from(const Value& v, const Infrastructure& in, Command& comm
         ConsentBeyond b;
         get("instance", b.instance);
         b.on = canon::flag(v.find("on"), true);
+        command.body = b;
+    } else if (cmd == "nab_arrival") {
+        NabArrival b;
+        get("signal", b.entry);
+        b.artificial = canon::flag(v.find("artificial"));
         command.body = b;
     } else {
         return trf("an unknown command «%s» (%s)", cmd.c_str(), v.where().c_str());
