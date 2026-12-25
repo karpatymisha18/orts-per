@@ -518,16 +518,16 @@ RouteTrack route_track(const simulation::TrackNetwork& network, const formats::R
     // Signals: one per mast and way (rts_server.exe's objects), named as its console names them.
     const auto objects = simulation::rts_signal_objects(tdb);
     const auto names = simulation::rts_signal_names(network, database);
-    std::map<std::uint32_t, std::int32_t> unit_of;
-    {
-        const auto by_unit = simulation::rts_signal_name_items(network, database);
-        for (std::size_t u = 0; u < by_unit.size(); ++u)
-            for (const auto item : by_unit[u]) unit_of.emplace(item, static_cast<std::int32_t>(u));
-        const auto plain = formats::rts_signal_units(tdb, database);
-        for (std::size_t item = 0; item < plain.size(); ++item)
-            if (plain[item] >= 0) unit_of.emplace(static_cast<std::uint32_t>(item), plain[item]);
-    }
-    for (const auto& object : objects) {
+    // Match every RTSDB SignalUnit to the server's physical signal object,
+    // including unnamed units and objects moved 20 m by RTS (0x402F80).
+    // Name lookup intentionally omits unnamed units, and raw TDB positions
+    // miss moved objects; neither is suitable for UnitFlags classification.
+    std::vector<std::optional<simulation::TrackPoint>> object_places;
+    object_places.reserve(objects.size());
+    for (const auto& object : objects) object_places.push_back(simulation::rts_object_place(network, object));
+    const auto unit_by_object = simulation::rts_signal_records(objects, object_places, database);
+    for (std::size_t object_index = 0; object_index < objects.size(); ++object_index) {
+        const auto& object = objects[object_index];
         const auto pit = piece_of.find(object.node);
         if (pit == piece_of.end() || object.items.empty()) continue;
         const auto* n = network.node(object.node);
@@ -539,14 +539,16 @@ RouteTrack route_track(const simulation::TrackNetwork& network, const formats::R
             if (ni.item == first) s.offset = ni.offset;
         // TrSignalType direction 0 faces against the vector (a -> b is direction 1).
         s.dir = first < tdb.items.size() && tdb.items[first].signal_direction == 0 ? +1 : -1;
+        if (object_index < unit_by_object.size()) {
+            const auto unit = unit_by_object[object_index];
+            if (unit >= 0 && static_cast<std::size_t>(unit) < database.signal_units.size())
+                s.unit_flags = database.signal_units[static_cast<std::size_t>(unit)].flags;
+        }
         std::vector<std::string> types;
         for (const auto item : object.items) {
             if (item < tdb.items.size()) types.push_back(tdb.items[item].name);
             if (s.name.empty())
                 if (const auto it = names.find(item); it != names.end()) s.name = it->second;
-            if (const auto it = unit_of.find(item); it != unit_of.end() && s.unit_flags == 0 && it->second >= 0 &&
-                static_cast<std::size_t>(it->second) < database.signal_units.size())
-                s.unit_flags = database.signal_units[static_cast<std::size_t>(it->second)].flags;
         }
         s.lenses = lenses_of(types);
         // These are НАБ warning/preliminary heads, not intermediate block signals.
