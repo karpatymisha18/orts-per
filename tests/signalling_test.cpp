@@ -44,12 +44,12 @@ void check(const bool ok, const std::string& what) {
 }
 
 void test_nab_arrival_detector() {
-    signalling::NabArrivalDetector detector;
+    NabArrivalDetector detector;
     check(!detector.observe(false, false).arrival_proved, "НАБ ФП starts clear");
     detector.observe(true, false);
-    check(detector.phase() == signalling::NabArrivalDetector::Phase::first, "НАБ first tact: 1ІД occupied");
+    check(detector.phase() == NabArrivalDetector::Phase::first, "НАБ first tact: 1ІД occupied");
     detector.observe(true, true);
-    check(detector.phase() == signalling::NabArrivalDetector::Phase::overlap, "НАБ second tact: both circuits occupied");
+    check(detector.phase() == NabArrivalDetector::Phase::overlap, "НАБ second tact: both circuits occupied");
     const auto proved = detector.observe(false, true);
     check(proved.newly_proved && proved.arrival_proved, "НАБ third tact: 1ІД clears while 2ІД remains occupied");
     check(detector.observe(false, true).arrival_proved, "ФП remains latched while 2ІД is occupied");
