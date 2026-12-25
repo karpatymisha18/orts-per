@@ -23,8 +23,11 @@ int main() {
     assert(!d.observe(false, true).newly_proved); // one-shot event
     assert(d.arrival_proved());
 
-    // ФП resets only after both circuits are clear.
-    assert(!d.observe(false, false).arrival_proved);
+    // ФП stays latched even after both circuits clear; НДП/ЧДП resets it explicitly.
+    assert(d.observe(false, false).arrival_proved);
+    assert(d.phase() == NabArrivalDetector::Phase::proved);
+    d.reset();
+    assert(!d.arrival_proved());
     assert(d.phase() == NabArrivalDetector::Phase::idle);
 
     // If 2ІД drops before 1ІД, the sequence is not accepted.
