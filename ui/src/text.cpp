@@ -1439,6 +1439,13 @@ const std::unordered_map<std::string_view, const char*>& russian() {
 
         {"Block systems on stretches", "АБ / НАБ на перегонах"},
         {"The type is derived per track from real intermediate block signals; station entry and exit signals are not counted.", "Тип визначається окремо для кожної колії за справжніми прохідними світлофорами; вхідні та вихідні станційні не враховуються."},
+        {"Counts are per physical track: real through heads for АБ and warning/preliminary heads for НАБ. Direction controls are available for both systems.", "Кількість рахується окремо на кожній фізичній колії: справжні прохідні сигнали АБ та попереджувальні сигнали НАБ. Керування напрямком доступне для обох систем."},
+        {"АБ signals", "Сигнали АБ"},
+        {"НАБ signals", "Сигнали НАБ"},
+        {"Change direction", "Змінити напрямок"},
+        {"Force direction change", "Примусово змінити напрямок"},
+        {"Give consent", "Дати згоду"},
+        {"Refuse consent", "Відмовити у згоді"},
         {"No stretches were derived for this route.", "Для цього маршруту не вдалося визначити перегони."},
         {"Automatic block (АБ)", "Автоблокування (АБ)"},
         {"Semi-automatic block (НАБ)", "Напівавтоматичне блокування (НАБ)"},
