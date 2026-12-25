@@ -5,6 +5,7 @@
 // mirror kept by the session's messages, snapshots and the files' versions.
 
 #include <openrts/signalling/canonical.hpp>
+#include <openrts/signalling/nab_arrival.hpp>
 #include <openrts/signalling/profile.hpp>
 #include <openrts/signalling/session.hpp>
 #include <openrts/signalling/sim/local_session.hpp>
@@ -40,6 +41,32 @@ void check(const bool ok, const std::string& what) {
         std::fprintf(stderr, "FAIL: %s\n", what.c_str());
         ++failures;
     }
+}
+
+void test_nab_arrival_detector() {
+    signalling::NabArrivalDetector detector;
+    check(!detector.observe(false, false).arrival_proved, "НАБ ФП starts clear");
+    detector.observe(true, false);
+    check(detector.phase() == signalling::NabArrivalDetector::Phase::first, "НАБ first tact: 1ІД occupied");
+    detector.observe(true, true);
+    check(detector.phase() == signalling::NabArrivalDetector::Phase::overlap, "НАБ second tact: both circuits occupied");
+    const auto proved = detector.observe(false, true);
+    check(proved.newly_proved && proved.arrival_proved, "НАБ third tact: 1ІД clears while 2ІД remains occupied");
+    check(detector.observe(false, true).arrival_proved, "ФП remains latched while 2ІД is occupied");
+    check(!detector.observe(false, false).arrival_proved, "ФП resets only after both circuits clear");
+
+    detector.reset();
+    detector.observe(true, false);
+    check(!detector.observe(false, false).arrival_proved, "a short shunt on 1ІД does not prove arrival");
+    detector.reset();
+    detector.observe(false, true);
+    detector.observe(false, false);
+    check(!detector.arrival_proved(), "occupying only 2ІД does not prove arrival");
+    detector.reset();
+    detector.observe(true, false);
+    detector.observe(true, true);
+    detector.reset(); // an unknown circuit invalidates the partial sequence
+    check(!detector.observe(false, true).arrival_proved, "a reset/unknown circuit cannot complete a stale sequence");
 }
 
 struct Rig {
@@ -3205,6 +3232,7 @@ int main(int argc, char** argv) {
         dump(*loaded.line);
         return 0;
     }
+    test_nab_arrival_detector();
     test_line(loaded.line);
     test_route(loaded.line);
     test_aspects(loaded.line);
