@@ -99,6 +99,7 @@ struct SignalState {
     Aspect shown = Aspect::red;
     bool blocked = false;
     LampFault fault = LampFault::none;
+    bool arrival_proved = false; // НАБ's ФП: the three-tact arrival has been proved
     friend bool operator==(const SignalState&, const SignalState&) = default;
 };
 
