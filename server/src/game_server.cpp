@@ -4928,6 +4928,11 @@ void GameServer::set_content(const core::Vfs* vfs, core::VirtualPath route, cons
             ++crossing_tiles;
             for (const auto& object : tile.objects) {
                 if (object.kind != formats::WorldObjectKind::level_crossing) continue;
+                // Only the crossing's parent shape is a dispatcher crossing.
+                // Gates, lamps and other LevelCr-related scenery are not
+                // separate controllable objects.
+                const auto shape_name = object.shape_file.filename().string();
+                if (!shape_name.starts_with("R-rrcros_")) continue;
                 impl_->crossings->add(object);
                 ++crossing_objects;
             }
