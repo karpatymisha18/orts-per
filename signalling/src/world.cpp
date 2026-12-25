@@ -233,15 +233,7 @@ void World::Impl::field(const Field& f) {
         if (first == SectionId::none || second == SectionId::none) continue;
         const auto first_occupancy = st.sections[ix(first)].occupancy;
         const auto second_occupancy = st.sections[ix(second)].occupancy;
-        if (first_occupancy == Occupancy::free && second_occupancy == Occupancy::free) {
-            nab_detectors[i].reset();
-            if (st.signals[i].arrival_proved) {
-                st.signals[i].arrival_proved = false;
-                touch(static_cast<SignalId>(i));
-            }
-            continue;
-        }
-        if (st.signals[i].arrival_proved) continue; // a restored ФП stays latched until both circuits clear
+        if (st.signals[i].arrival_proved) continue; // ФП stays latched until НДП/ЧДП is pressed
         if (first_occupancy == Occupancy::unknown || second_occupancy == Occupancy::unknown) {
             nab_detectors[i].reset();
             continue;
