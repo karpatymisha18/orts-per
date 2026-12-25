@@ -2241,7 +2241,8 @@ struct Workplace::Impl {
             }
             ImGui::TextDisabled("%s", tr("Згода, фактичне прибуття та повне прибуття відображатимуться після реалізації окремих станів НАБ на сервері."));
                 const auto target = current.dir > 0 ? stretch.b : stretch.a;
-                const std::string target_name = target != sg::StationId::none ? in.at(target).name : tr("кінець лінії");
+                const bool target_valid = target != sg::StationId::none && ix(target) < in.stations.size();
+                const std::string target_name = target_valid ? in.at(target).name : tr("кінець лінії");
                 ImGui::TextColored(ImVec4(1,1,1,1), "→ %s", target_name.c_str());
                 if (current.changing_until > st.tick) ImGui::TextColored(ImVec4(1,0.75f,0.2f,1), "%s", tr("Зміна напрямку триває"));
                 else if (current.asked != 0) ImGui::TextColored(ImVec4(1,0.75f,0.2f,1), "%s", tr("Очікується згода сусідньої станції"));
