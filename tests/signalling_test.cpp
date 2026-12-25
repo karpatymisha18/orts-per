@@ -148,7 +148,35 @@ void test_nab_world_integration() {
     restored.tick(still_occupied, restored_output);
     check(restored.state().signals[0].arrival_proved, "restored ФП stays latched while 2ІД remains occupied");
     tick_with({});
-    check(!world.state().signals[0].arrival_proved, "server ФП clears after both НАБ circuits clear");
+    check(world.state().signals[0].arrival_proved, "ФП stays lit after both circuits clear until НДП/ЧДП");
+
+    Command arrival;
+    arrival.id = 1;
+    arrival.actor.role = Role::server;
+    arrival.body = NabArrival{static_cast<SignalId>(0), false};
+    world.submit(arrival);
+    tick_with({});
+    check(!world.state().signals[0].arrival_proved, "НДП/ЧДП sends the arrival block signal and clears ФП");
+
+    Command artificial;
+    artificial.id = 2;
+    artificial.actor.role = Role::server;
+    artificial.body = NabArrival{static_cast<SignalId>(0), true};
+    artificial.reason = "test sealed НИФП";
+    world.submit(artificial);
+    tick_with({});
+    check(!output.replies.empty() && output.replies.back().outcome == Outcome::needs_confirmation,
+          "НИФП/ЧИФП requires responsible confirmation");
+    artificial.id = 3;
+    artificial.confirm = output.replies.back().confirm_token;
+    world.submit(artificial);
+    tick_with({});
+    check(world.state().signals[0].arrival_proved, "confirmed НИФП/ЧИФП artificially sets ФП");
+    check(world.state().responsible_count(StationId::none) == 1, "artificial ФП operation is counted");
+    arrival.id = 4;
+    world.submit(arrival);
+    tick_with({});
+    check(!world.state().signals[0].arrival_proved, "НДП/ЧДП resets an artificially set ФП");
 }
 
 struct Rig {
