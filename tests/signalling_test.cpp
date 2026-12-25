@@ -111,7 +111,7 @@ void test_nab_world_integration() {
     mirror.apply(Snapshot{initial_state(*shared)});
     TickOutput output;
     Tick previous = 0;
-    const auto tick_with = [&](std::vector<std::uint32_t> edges) mutable {
+    const auto tick_with = [&](std::vector<std::uint32_t> edges) {
         Field field;
         if (!edges.empty()) {
             TrainExtent train;
