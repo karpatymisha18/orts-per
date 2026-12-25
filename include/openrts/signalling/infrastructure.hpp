@@ -204,6 +204,8 @@ struct StretchTrack {
     // direction control only; it does not identify the signalling system (АБ or НАБ).
     bool one_way = false;
     StretchBlockSystem block_system = StretchBlockSystem::unknown;
+    std::uint32_t automatic_signal_count = 0; // real intermediate АБ signals on this track
+    std::uint32_t nab_signal_count = 0;       // НАБ warning/preliminary masts on this track
     std::vector<SectionId> sections; // a → b
     std::vector<SignalId> signals;   // all on it
 };
