@@ -2173,7 +2173,7 @@ struct Workplace::Impl {
         if (in.stretches.empty()) {
             ui::wrapped_hint(tr("No stretches were derived for this route."));
         } else {
-            ui::wrapped_hint(tr("The type is derived per track from real intermediate block signals; station entry and exit signals are not counted."));
+            ui::wrapped_hint(tr("Counts are per physical track: real through heads for АБ and warning/preliminary heads for НАБ. Direction controls are available for both systems."));
             for (std::size_t i = 0; i < in.stretches.size(); ++i) {
                 const auto& stretch = in.stretches[i];
                 ImGui::PushID(static_cast<int>(i));
@@ -2186,14 +2186,32 @@ struct Workplace::Impl {
                         : track.block_system == sg::StretchBlockSystem::semi_automatic
                             ? tr("Semi-automatic block (НАБ)") : tr("Undetermined");
                     ImGui::Text("%s · %s", track.name.c_str(), system);
+                    ImGui::TextDisabled("%s: %u    %s: %u", tr("АБ signals"), track.automatic_signal_count,
+                                        tr("НАБ signals"), track.nab_signal_count);
                     if (i < st.stretches.size() && k < st.stretches[i].size()) {
                         const auto& current = st.stretches[i][k];
-                        ImGui::SameLine();
-                        ImGui::TextDisabled("— %s", current.dir > 0 ? tr("Direction: odd") : tr("Direction: even"));
+                        ImGui::TextDisabled("%s", current.dir > 0 ? tr("Direction: odd") : tr("Direction: even"));
                         if (current.changing_until > st.tick)
-                            ImGui::TextDisabled("%s", tr("Direction is changing"));
+                            ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "%s", tr("Direction is changing"));
                         else if (current.asked != 0)
-                            ImGui::TextDisabled("%s", tr("Direction change requested"));
+                            ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "%s", tr("Direction change requested"));
+                        const auto stretch_id = static_cast<sg::StretchId>(i);
+                        const auto track_id = static_cast<std::uint8_t>(k);
+                        if (ImGui::SmallButton(tr("Change direction")))
+                            client->session.send(sg::ChangeDirection{stretch_id, track_id});
+                        ImGui::SameLine();
+                        if (ImGui::SmallButton(tr("Force direction change")))
+                            client->session.send(sg::ForceChangeDirection{stretch_id, track_id});
+                        if (current.asked != 0 && current.changing_until == 0) {
+                            const auto sender = current.dir > 0 ? stretch.a : stretch.b;
+                            if (sender != sg::StationId::none && client->commands(sender)) {
+                                if (ImGui::SmallButton(tr("Give consent")))
+                                    client->session.send(sg::GiveConsent{stretch_id, track_id, true});
+                                ImGui::SameLine();
+                                if (ImGui::SmallButton(tr("Refuse consent")))
+                                    client->session.send(sg::GiveConsent{stretch_id, track_id, false});
+                            }
+                        }
                     }
                     ImGui::PopID();
                 }
