@@ -23,8 +23,7 @@ NabArrivalDetector::Update NabArrivalDetector::observe(const bool first, const b
         }
         break;
     case Phase::proved:
-        // ФП is latched until both approach circuits are clear.
-        if (!first && !second) phase_ = Phase::idle;
+        // ФП is held until the dispatcher sends НДП/ЧДП or uses the sealed НИФП/ЧИФП circuit.
         break;
     }
     return {phase_, phase_ == Phase::proved, newly_proved};
