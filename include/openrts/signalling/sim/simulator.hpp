@@ -224,6 +224,7 @@ public:
     void set_outside();
     [[nodiscard]] bool outside() const;
     void set_field(Field field);
+    void set_nab_detectors(std::vector<NabDetectorBinding> bindings);
     // A switch as it lies on site before the interlocking has thrown it (World::set_switch).
     void set_switch(SwitchId sw, bool minus);
     void set_automation(StationId station, bool on);
