@@ -214,7 +214,8 @@ void test_nab_world_integration() {
     arrival.id = 4;
     world.submit(arrival);
     tick_with({});
-    check(!world.state().signals[0].arrival_proved, "НДП/ЧДП resets an artificially set ФП");
+    check(!world.state().signals[0].arrival_proved && !world.state().signals[0].arrival_pedal_seen,
+          "НДП/ЧДП resets an artificially set ФП and clears the pedal latch");
 
     Command nab_control;
     nab_control.actor.role = Role::server;
