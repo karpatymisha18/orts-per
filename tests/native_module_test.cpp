@@ -157,16 +157,16 @@ hello.CountSteps()
 time.Step:Connect(function() util.Debug('steps', hello.Steps()) end)
 )luau";
 
-// Keep the watchdog test's setup deliberately small: its 40 ms budget is
-// for the 150 ms native call on the first Step, not for loading every sample
-// API and running all the other native-module assertions.
+// Keep the watchdog test's setup deliberately small. Its budget must leave
+// enough room for Windows CI to load the native DLL and start the mod; the
+// longer native call below is still well beyond that budget.
 const char* const busy_user = R"luau(
 local time = require('@openrts/time')
 local util = require('@openrts/util')
 local hello = require('@native/hello')
 util.Debug('loaded', 'yes')
 time.Step:Connect(function()
-    hello.Busy(0.15)
+    hello.Busy(1.5)
     util.Debug('busy', 'done')
 end)
 )luau";
@@ -477,7 +477,7 @@ void reloads(const fs::path& root, const std::string& hash, const std::string& d
 // call past the watchdog pauses the mod.
 void time_measured(const fs::path& root, const std::string& hash) {
     mods::Limits limits;
-    limits.hang = std::chrono::milliseconds(40);
+    limits.hang = std::chrono::milliseconds(500);
     Run run(mods::Side::server, limits);
     run.host.set_native(policy(root, true, {hash}));
     run.host.load(mods::load_order(mods::server_mods(root, {"busy_hello"})).mods, run.seen);
@@ -486,7 +486,7 @@ void time_measured(const fs::path& root, const std::string& hash) {
     run.tick();
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
     const auto status = status_of(run.host, "busy_hello");
-    check(ms >= 140.0, "time: the native call ran to its end (150 ms asked, the watchdog 40 ms): " + std::to_string(ms) + " ms");
+    check(ms >= 1450.0, "time: the native call ran to its end (1500 ms asked, the watchdog 500 ms): " + std::to_string(ms) + " ms");
     check(status.state == mods::ModState::paused, "time: the mod is paused after it: " + errors_of(status));
     check(debug_of(run.host, "busy_hello", "busy").empty(), "time: its Luau code after the call did not go on");
 }
