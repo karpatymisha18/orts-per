@@ -429,8 +429,10 @@ RouteLineResult build_route_line(const simulation::TrackNetwork& network, const 
         if (near_edge != no_edge && line->infra->edges[near_edge].section == second) {
             const auto outer_node = line->infra->far_node(near_edge, -signal.dir);
             const auto* outer_edges = line->infra->out(outer_node, -signal.dir);
-            for (const auto outer_edge : *outer_edges)
+            for (int branch = 0; branch < 2; ++branch) {
+                const auto outer_edge = outer_edges[branch];
                 if (outer_edge != no_edge && line->infra->edges[outer_edge].section == first) first_is_adjacent = true;
+            }
         }
         if (a.kind != SectionKind::block || b.kind != SectionKind::block ||
             a.stretch != near.stretch || b.stretch != near.stretch ||
