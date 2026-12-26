@@ -17,10 +17,12 @@ int main() {
     // The three required tacts.
     d.observe(true, false);
     assert(!d.observe(true, true).newly_proved);
-    const auto proved = d.observe(false, true);
+    const auto circuits_done = d.observe(false, true, false);
+    assert(!circuits_done.newly_proved && !circuits_done.arrival_proved); // circuits alone do not light ФП
+    const auto proved = d.observe(false, true, true); // the separate physical pedal has now operated
     assert(proved.newly_proved && proved.arrival_proved);
     assert(d.phase() == NabArrivalDetector::Phase::proved);
-    assert(!d.observe(false, true).newly_proved); // one-shot event
+    assert(!d.observe(false, true, true).newly_proved); // one-shot event
     assert(d.arrival_proved());
 
     // ФП stays latched even after both circuits clear; НДП/ЧДП resets it explicitly.
