@@ -105,6 +105,7 @@ struct Signal {
     SignalKind kind = SignalKind::exit;
     bool wrong_track = false; // an entry from the wrong track (НД, ЧД)
     bool als_only = false;    // no mast: a block's border for trains running by the cab signal
+    bool preliminary = false; // a pre-entry/warning mast stays lit when the stretch is used in the opposite direction
     std::string lenses;
     StationId station = StationId::none;
     StretchId stretch = StretchId::none;
