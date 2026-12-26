@@ -793,7 +793,6 @@ Geometry draw(ImDrawList* list, const ImRect& rect, const Layout& layout, const 
     // («поверни как было», the same dispatcher).
     const float r_l = std::clamp(U * 0.22f, 4.0f, 7.0f);
     for (const auto& s : layout.signals) {
-        if (options.stretch_arrows && s.kind == SignalKind::block) continue; // the ДСП's console: no block signals
         SignalState state;
         if (const auto it = st.signals.find(s.name); it != st.signals.end()) state = it->second;
         Aspect aspect = state.aspect.value_or(s.kind == SignalKind::shunt ? Aspect::blue : s.kind == SignalKind::block ? Aspect::green : Aspect::red);
