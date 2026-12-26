@@ -77,6 +77,11 @@ void test_nab_world_integration() {
     infra->edges.resize(2);
     infra->sections.resize(2);
     infra->stretches.resize(1);
+    infra->stations.resize(2);
+    infra->stations[0].name = "Station A";
+    infra->stations[1].name = "Station B";
+    infra->stretches[0].a = static_cast<StationId>(0);
+    infra->stretches[0].b = static_cast<StationId>(1);
     infra->sections[0].key = "A:I/1";
     infra->sections[0].kind = SectionKind::block;
     infra->sections[0].stretch = static_cast<StretchId>(0);
@@ -205,6 +210,45 @@ void test_nab_world_integration() {
     world.submit(arrival);
     tick_with({});
     check(!world.state().signals[0].arrival_proved, "НДП/ЧДП resets an artificially set ФП");
+
+    Command nab_control;
+    nab_control.actor.role = Role::server;
+    nab_control.id = 5;
+    nab_control.body = NabControl{static_cast<StretchId>(0), 0, static_cast<StationId>(0), 0};
+    Command decoded_nab;
+    check(command_from(command_value(nab_control, *shared), *shared, decoded_nab).empty() &&
+              std::holds_alternative<NabControl>(decoded_nab.body) &&
+              std::get<NabControl>(decoded_nab.body).action == 0,
+          "НАБ consent command survives canonical network encoding");
+    world.submit(nab_control);
+    tick_with({});
+    check(world.state().stretches[0][0].nab_consent_b_to_a,
+          "station A's НДС gives station B consent to dispatch toward A");
+    nab_control.id = 6;
+    nab_control.body = NabControl{static_cast<StretchId>(0), 0, static_cast<StationId>(0), 1};
+    world.submit(nab_control);
+    tick_with({});
+    check(!world.state().stretches[0][0].nab_consent_b_to_a,
+          "cancelling consent clears both НДС and the neighbour's НПС state");
+    nab_control.id = 7;
+    nab_control.body = NabControl{static_cast<StretchId>(0), 0, static_cast<StationId>(0), 2};
+    world.submit(nab_control);
+    tick_with({});
+    check(world.state().stretches[0][0].nab_call_a, "КВ sets the outgoing neighbour call");
+    nab_control.id = 8;
+    nab_control.body = NabControl{static_cast<StretchId>(0), 0, static_cast<StationId>(0), 3};
+    world.submit(nab_control);
+    tick_with({});
+    check(!world.state().stretches[0][0].nab_call_a, "КО cancels the outgoing neighbour call");
+    nab_control.id = 9;
+    nab_control.body = NabControl{static_cast<StretchId>(0), 0, static_cast<StationId>(0), 4};
+    world.submit(nab_control);
+    tick_with({});
+    check(world.state().stretches[0][0].nab_aux_count == 1, "ВК is retained as a journalled auxiliary operation");
+    World nab_restored(shared, game_settings(), 10);
+    check(nab_restored.load(world.save()).empty() &&
+              nab_restored.state().stretches[0][0].nab_aux_count == 1,
+          "НАБ station state survives server save and restore");
 
     auto ab_infra = std::make_shared<Infrastructure>(*infra);
     ab_infra->stretches[0].tracks[0].block_system = StretchBlockSystem::automatic;
