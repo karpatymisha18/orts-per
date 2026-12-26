@@ -2223,7 +2223,7 @@ struct Workplace::Impl {
                 ImGui::TableNextColumn();
                 ImGui::TextColored(occupied > 0 ? red : unknown > 0 ? amber : green, "●");
                 ImGui::SameLine();
-                ImGui::TextWrapped("%s", tr("Перегін"));
+                ImGui::TextWrapped("%s", tr("Зайнятість колії"));
                 ImGui::TextColored(occupied > 0 ? red : unknown > 0 ? amber : green, "%s",
                                    occupied > 0 ? tr("ЗАЙНЯТИЙ") : unknown > 0 ? tr("НЕВІДОМО") : tr("ВІЛЬНИЙ"));
                 ImGui::TableNextColumn();
@@ -2286,6 +2286,9 @@ struct Workplace::Impl {
                 if (ImGui::SmallButton(tr("КО")))
                     client->session.send(sg::NabControl{sid, static_cast<std::uint8_t>(k), station, 3});
                 ImGui::EndDisabled();
+                ImGui::SameLine();
+                if (ImGui::SmallButton(tr("ВК")))
+                    client->session.send(sg::NabControl{sid, static_cast<std::uint8_t>(k), station, 4});
 
                 for (const auto signal_id : track.signals) {
                     if (ix(signal_id) >= in.signals.size() || ix(signal_id) >= st.signals.size()) continue;
@@ -2300,10 +2303,17 @@ struct Workplace::Impl {
                                        signal_state.arrival_proved ? "●" : "○");
                     const bool can_arrive = signal_state.arrival_pedal_seen && signal_state.arrival_proved &&
                                             signal_state.shown == sg::Aspect::red && can_control;
-                    ImGui::BeginDisabled(!can_arrive);
+                    ImGui::BeginDisabled(!can_arrive || !desk);
                     ImGui::SameLine();
-                    if (ImGui::SmallButton(entry.dir > 0 ? "НДП" : "ЧДП"))
-                        client->session.send(sg::NabArrival{signal_id, false});
+                    if (ImGui::SmallButton(entry.dir > 0 ? "НДП · Дача прибуття" : "ЧДП · Дача прибуття"))
+                        desk->perform("desk.nab-arrival:" + entry.name);
+                    ImGui::EndDisabled();
+                    const bool can_artificial = !signal_state.arrival_proved &&
+                        (signal_state.shown == sg::Aspect::red || signal_state.shown == sg::Aspect::invitation);
+                    ImGui::BeginDisabled(!can_control || !can_artificial || !desk);
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton(entry.dir > 0 ? "НІФП · Штучна дача прибуття" : "ЧІФП · Штучна дача прибуття"))
+                        desk->perform("desk.nab-artificial:" + entry.name);
                     ImGui::EndDisabled();
                 }
                 ImGui::NewLine();
@@ -2342,23 +2352,8 @@ struct Workplace::Impl {
                 if (track.block_system == sg::StretchBlockSystem::semi_automatic) {
                     ImGui::TextDisabled("%s: %u    %s: %u", tr("Сигнали АБ"), track.automatic_signal_count,
                                         tr("Сигнали НАБ"), track.nab_signal_count);
-                    const auto track_id = static_cast<std::uint8_t>(k);
-                    const auto sender = current.dir > 0 ? stretch.a : stretch.b;
-                    if (!track.one_way && station == sender && current.asked == 0 && current.changing_until == 0) {
-                        if (ImGui::SmallButton(tr("Запросити зміну напрямку")))
-                            client->session.send(sg::ChangeDirection{sid, track_id});
-                    }
-                    if (current.asked != 0 && current.changing_until == 0) {
-                        const auto request_sender = current.asked > 0 ? stretch.a : stretch.b;
-                        const auto receiver = request_sender == stretch.a ? stretch.b : stretch.a;
-                        if (station == receiver) {
-                            if (ImGui::SmallButton(tr("Дати згоду")))
-                                client->session.send(sg::GiveConsent{sid, track_id, true});
-                            ImGui::SameLine();
-                            if (ImGui::SmallButton(tr("Відмовити у згоді")))
-                                client->session.send(sg::GiveConsent{sid, track_id, false});
-                        }
-                    }
+                    // НАБ does not use the АБ direction-change command. Direction is fixed by
+                    // the НАБ consent / departure / arrival sequence shown above.
                     // The station's existing route table remains the source of departure routes.
                     for (std::size_t ri = 0; ri < in.routes.size(); ++ri) {
                         const auto& route = in.routes[ri];
@@ -2371,6 +2366,21 @@ struct Workplace::Impl {
                             sg::RouteEnd end;
                             end.signal = route.end_signal != sg::SignalId::none ? route.end_signal : route.next_signal;
                             client->session.send(sg::SetRoute{route.start, end, route.kind, true, false, static_cast<sg::RouteId>(ri)});
+                        }
+                    }
+                    if (desk) {
+                        for (const auto& instance : st.routes) {
+                            if (instance.phase == sg::Phase::ended || instance.phase == sg::Phase::refused ||
+                                instance.phase == sg::Phase::cancelling || ix(instance.route) >= in.routes.size()) continue;
+                            const auto& departure = in.at(instance.route);
+                            if (departure.cls != sg::RouteClass::departure || departure.kind != sg::RouteKind::train ||
+                                departure.station != station || departure.stretch != sid || departure.stretch_track != k ||
+                                departure.start == sg::SignalId::none || ix(departure.start) >= in.signals.size()) continue;
+                            ImGui::SameLine();
+                            const std::string cancel_label = tr("Скасувати відправлення") + std::string(" · ") +
+                                in.at(departure.start).name + "##nab_cancel_" + std::to_string(ix(instance.id));
+                            if (ImGui::SmallButton(cancel_label.c_str()))
+                                desk->perform("desk.cancel:" + in.at(departure.start).name);
                         }
                     }
                 }
@@ -2394,13 +2404,10 @@ struct Workplace::Impl {
                     if (lamp.fault != sg::LampFault::none)
                         ImGui::TextColored(ImVec4(1,0.2f,0.2f,1), "%s: %s", tr("ПК — несправність лампи"), signal.name.c_str());
                 }
-                ImGui::TextDisabled("%s: %d    %s: %d", tr("Зайняті ділянки"), occupied, tr("Невідомі ділянки"), unknown);
                 ImGui::PopID();
             }
             ImGui::PopID();
         }
-        ImGui::Separator();
-        ui::wrapped_hint(tr("КП та ВК будуть активовані лише після додавання окремого захищеного стану прибуття і допоміжного підтвердження на сервері. Тут вони не підміняються штучним звільненням перегону."));
         ImGui::End();
     }
 
