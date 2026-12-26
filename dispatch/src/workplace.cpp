@@ -1377,7 +1377,7 @@ struct Workplace::Impl {
                 say(tr("The scenario is started anew"), Tone::ok);
             }
             // The trainer's other lines: the one chosen starts its own scenario.
-            if (!embedded && lines.size() > 1 && ImGui::BeginMenu(tr("Training line"), simulator != nullptr)) {
+            if (!embedded && !lines.empty() && ImGui::BeginMenu(tr("Training line"), simulator != nullptr)) {
                 const LineChoice* asked = nullptr;
                 for (const auto& choice : lines) {
                     const bool current = local_line && utf8(choice.file.stem()) == local_line->file;
