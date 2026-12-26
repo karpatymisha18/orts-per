@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdio>
 #include <map>
+#include <optional>
 #include <exception>
 #include <string_view>
 
@@ -373,6 +374,65 @@ RouteLineResult build_route_line(const simulation::TrackNetwork& network, const 
     }
     line->infra = std::move(built.infra);
     line->binding = std::move(built.binding);
+
+    // Resolve explicit .rtsdb НАБ items to the graph the World occupies.
+    // Missing or misplaced item IDs are never guessed from proximity.
+    const auto item_place = [&](const std::uint32_t item) -> std::optional<std::pair<std::uint32_t, double>> {
+        if (item == 0xFFFFFFFFu || item >= tdb.items.size()) return std::nullopt;
+        for (const auto& node : tdb.nodes)
+            if (node.kind == formats::TrackNodeKind::vector &&
+                std::find(node.items.begin(), node.items.end(), item) != node.items.end())
+                return std::pair{node.index, static_cast<double>(tdb.items[item].distance)};
+        return std::nullopt;
+    };
+    const auto section_of_item = [&](const std::uint32_t item) -> SectionId {
+        const auto place = item_place(item);
+        if (!place) return SectionId::none;
+        const auto edge = line->binding.edge_at(place->first, place->second);
+        if (edge == no_edge || edge >= line->infra->edges.size()) return SectionId::none;
+        return line->infra->edges[edge].section;
+    };
+    for (const auto& config : database.nab_directions) {
+        const auto first = section_of_item(config.first_circuit);
+        const auto second = section_of_item(config.second_circuit);
+        const auto pedal = item_place(config.arrival_pedal);
+        if (first == SectionId::none || second == SectionId::none || first == second || !pedal) {
+            line->report.notes.push_back("НАБ " + config.station_from + " → " + config.station_to + " (" + config.track +
+                                         "): рейкові кола або педаль не прив'язані до TDB");
+            continue;
+        }
+        SignalId entry = SignalId::none;
+        for (std::size_t i = 0; i < line->infra->signals.size(); ++i) {
+            const auto& signal = line->infra->signals[i];
+            if (signal.kind != SignalKind::entry || signal.name != config.entry_signal || signal.station == StationId::none ||
+                signal.behind == SectionId::none) continue;
+            const auto& behind = line->infra->at(signal.behind);
+            if (behind.stretch == StretchId::none || behind.stretch_track >= line->infra->at(behind.stretch).tracks.size()) continue;
+            const auto& stretch = line->infra->at(behind.stretch);
+            const auto& track = stretch.tracks[behind.stretch_track];
+            if (track.name != config.track || line->infra->at(signal.station).name != config.station_to) continue;
+            const auto from = signal.station == stretch.a ? stretch.b : stretch.a;
+            if (from == StationId::none || line->infra->at(from).name != config.station_from) continue;
+            entry = static_cast<SignalId>(i);
+            break;
+        }
+        if (entry == SignalId::none) {
+            line->report.notes.push_back("НАБ " + config.entry_signal + ": вхідний світлофор не знайдений у заданому напрямку");
+            continue;
+        }
+        const auto& a = line->infra->at(first);
+        const auto& b = line->infra->at(second);
+        const auto& signal = line->infra->at(entry);
+        const auto& near = line->infra->at(signal.behind);
+        if (a.kind != SectionKind::block || b.kind != SectionKind::block ||
+            a.stretch != near.stretch || b.stretch != near.stretch ||
+            a.stretch_track != near.stretch_track || b.stretch_track != near.stretch_track ||
+            second != signal.behind) {
+            line->report.notes.push_back("НАБ " + config.entry_signal + ": 1ІД/2ІД не відповідають блок-ділянкам цього входу");
+            continue;
+        }
+        line->nab_detectors.push_back({entry, first, second, pedal->first, pedal->second});
+    }
     result.line = std::move(line);
     return result;
 }
