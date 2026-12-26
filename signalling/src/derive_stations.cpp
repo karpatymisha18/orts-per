@@ -38,14 +38,6 @@ std::string trim(std::string_view s) {
 
 bool starts(std::string_view s, std::string_view prefix) { return s.substr(0, prefix.size()) == prefix; }
 
-// Positive НАБ evidence must identify a distance/warning head, not merely a
-// type whose name begins with YG. In Savelovo_2, T_Head_YG is DISTANCE,
-// while T_Head_YG_R and T_Head_YG_RW are NORMAL three-aspect main signals.
-bool nab_warning_head(std::string_view raw) {
-    const std::string key = core::fold_case(trim(raw));
-    return starts(key, "predup") || key == "t_head_yg" || key == "t_head_ps45_yg";
-}
-
 // A UTF-8 string's letters.
 std::vector<std::string_view> letters(const std::string_view s) {
     std::vector<std::string_view> out;
@@ -111,137 +103,49 @@ std::string track_number(std::string n) {
 
 bool main_number(const std::string_view n) { return starts(n, "I") || starts(n, "V") || starts(n, "X"); }
 
-// ------------------------------------------------------------ signal heads
+// ------------------------------------------------------------ signal units
 
-// A head type's lenses top to bottom as letters (Y G R W B, x: a place this
-// head does not light), empty for a logical head (no lights of its own).
-std::string head_letters(const std::string_view type) {
-    const std::string low = core::fold_case(type);
-    if (starts(low, "t_always") || starts(low, "t_stop") || starts(low, "t_barrier") || low.find("route") != std::string::npos ||
-        low.find("_back") != std::string::npos || low == "t_head_also" || low == "t_head_also_pred" || low.find("also_pred") != std::string::npos)
-        return {};
-    std::size_t at = std::string::npos;
-    for (const std::string_view prefix : {"t_signal_head_", "t_signal_small_", "t_head_", "t_small_", "t_tunnel_"})
-        if (starts(low, prefix)) {
-            at = prefix.size();
-            break;
-        }
-    if (at == std::string::npos) return {};
-    std::string core(type.substr(at));
-    if (const auto dash = core.find('-'); dash != std::string::npos) core.resize(dash);
-    std::vector<std::string> groups;
-    std::size_t start = 0;
-    for (std::size_t i = 0; i <= core.size(); ++i)
-        if (i == core.size() || core[i] == '_') {
-            groups.push_back(core.substr(start, i - start));
-            start = i + 1;
-        }
-    // Variants of a model, not lenses.
-    std::erase_if(groups, [](const std::string& g) {
-        const std::string k = core::fold_case(g);
-        return k == "new" || k == "speciale" || k == "old" || k == "also" || k.empty() || (k.size() == 1 && k[0] >= '0' && k[0] <= '9');
-    });
-    if (groups.size() >= 2 && (groups.back() == "G" || groups.back() == "GG")) groups.pop_back(); // a green stripe
-    std::string out;
-    for (const auto& g : groups) {
-        for (const auto letter : letters(g)) {
-            if (letter == "Y" || letter == "G" || letter == "R" || letter == "W" || letter == "B") out += letter;
-            else if (letter == "x" || letter == "X" || letter == "х" || letter == "Х") out += 'x';
-            else if (letter == "I") out += 'W'; // the invitation's own white lens
-        }
-    }
-    if (out.find_first_not_of('x') == std::string::npos) return {};
-    return out;
-}
-
-std::string lenses_of(const std::vector<std::string>& types) {
-    std::string merged;
-    for (const auto& type : types) {
-        const auto h = head_letters(type);
-        if (h.size() > merged.size()) merged.resize(h.size(), 'x');
-        for (std::size_t i = 0; i < h.size(); ++i)
-            if (merged[i] == 'x' && h[i] != 'x') merged[i] = h[i];
-    }
-    std::string out;
-    for (const char c : merged) {
-        switch (c) {
-        case 'Y': out += "Ж"; break;
-        case 'G': out += "З"; break;
-        case 'R': out += "К"; break;
-        case 'W': out += "Б"; break;
-        case 'B': out += "С"; break;
-        default: break;
-        }
-    }
-    return out;
-}
-
+// Signal function is derived from the matched RTSDB SignalUnit. UnitFlags
+// 1 and 5 designate station entries; 4 designates a physical block signal.
+// The RTSDB Name (signal liter) is the only fallback for other roles.
+// TDB/sigcfg model names and visual head families are not inspected.
 bool roman_or_digit(const std::string_view letter) {
     return (letter.size() == 1 && ((letter[0] >= '0' && letter[0] <= '9') || letter[0] == 'I' || letter[0] == 'V' || letter[0] == 'X')) ||
            letter == "І";
 }
 
-SignalFunction classify(const std::string& raw, const std::uint32_t flags, const std::string& lenses,
-                        const std::vector<std::string>& types, bool& wrong_track) {
+SignalFunction classify(const std::string& raw, const std::uint32_t flags, bool& wrong_track) {
     wrong_track = false;
-    // Signal type names in sigcfg/TDB differ between routes. Use semantic
-    // prefixes before the route-database flags and signal-letter heuristics:
-    // proh3L, proh3LT, proh3L_AB3 -> through/block; PredVhod* -> pre-entry.
-    // Do not treat generic "vhod" or "predupr" warning types as pre-entry.
-    for (const auto& type : types) {
-        const auto key = core::fold_case(trim(type));
-        if (starts(key, "predvhod") || starts(key, "предвход") || starts(key, "pred_vhod") ||
-            starts(key, "предвхід")) return SignalFunction::pre_entry;
-    }
-    // A warning/distance head alone is not a block signal. In particular,
-    // the visual head family (T_Head_YGR / T_Head_YRG) describes its lamps,
-    // not its railway function: the same family is used by entry, exit and
-    // intermediate signals in Savelovo_2. Do not infer АБ from the model name.
-    const bool nab_warning = std::any_of(types.begin(), types.end(), nab_warning_head);
-    if (nab_warning) return SignalFunction::other;
-
-    // The route database's UnitFlags=4 is the explicit physical block-signal
-    // designation. It takes precedence over the visual head model. Routes
-    // without a matching RTSDB record can still use explicit "prohod*" types
-    // or the signal-letter fallback below.
-    if (flags == 4) return SignalFunction::block;
-
-    for (const auto& type : types) {
-        const auto key = core::fold_case(trim(type));
-        if (starts(key, "proh") || starts(key, "prohod") || starts(key, "проход"))
-            return SignalFunction::block;
-    }
-    for (const auto& type : types) {
-        const auto key = core::fold_case(trim(type));
-        if (starts(key, "vhod") || starts(key, "вход")) return SignalFunction::entry;
-    }
     const std::string name = cyrillic_lookalikes(raw);
     const auto l = letters(name);
-    const bool train_lenses = lenses.find("Ж") != std::string::npos || lenses.find("З") != std::string::npos;
-    // Uspensk's «IН», «IIЧ»: a track's Roman numeral before the letter.
+    if (flags == 4) return SignalFunction::block;
+    if (flags == 1 || flags == 5) {
+        std::size_t lead = 0;
+        while (lead < l.size() && (l[lead] == "I" || l[lead] == "V" || l[lead] == "X")) ++lead;
+        const std::string_view first = lead < l.size() ? l[lead] : std::string_view{};
+        const std::string_view second = lead + 1 < l.size() ? l[lead + 1] : std::string_view{};
+        wrong_track = (first == "Н" || first == "Ч") &&
+                      (second == "Д" || (second == "Н" && lead + 2 < l.size() && l[lead + 2] == "Д"));
+        return SignalFunction::entry;
+    }
+    if (l.empty()) return SignalFunction::other;
+    if (l[0] == "М") return SignalFunction::shunt;
     std::size_t lead = 0;
     while (lead < l.size() && (l[lead] == "I" || l[lead] == "V" || l[lead] == "X")) ++lead;
     const std::string_view first = lead < l.size() ? l[lead] : std::string_view{};
     const std::string_view second = lead + 1 < l.size() ? l[lead + 1] : std::string_view{};
-    if (flags == 1 || flags == 5) {
-        wrong_track = (first == "Н" || first == "Ч") && (second == "Д" || second == "д" || (second == "Н" && lead + 2 < l.size() && l[lead + 2] == "Д"));
-        return SignalFunction::entry;
-    }
-    if (l.empty()) return train_lenses ? SignalFunction::exit : lenses.empty() ? SignalFunction::other : SignalFunction::shunt;
-    if (l[0] == "М") return SignalFunction::shunt;
     if ((first == "Н" || first == "Ч") && second == "М") return SignalFunction::route;
     if (first == "Н" || first == "Ч") {
-        if (second.empty() || second == "Д" || second == "д") {
+        if (second.empty() || second == "Д") {
             wrong_track = !second.empty();
             return SignalFunction::entry;
         }
         if (roman_or_digit(second)) return SignalFunction::exit;
-        return train_lenses ? SignalFunction::exit : SignalFunction::shunt;
+        return SignalFunction::other;
     }
     if (roman_or_digit(l[0]) && l[0] != "I" && l[0] != "V" && l[0] != "X") return SignalFunction::block;
     if (l[0] == "Г") return SignalFunction::shunt;
-    if (train_lenses) return SignalFunction::exit;
-    return lenses.empty() ? SignalFunction::other : SignalFunction::shunt;
+    return SignalFunction::other;
 }
 
 // ------------------------------------------------------------ paths on the pieces
@@ -544,18 +448,13 @@ RouteTrack route_track(const simulation::TrackNetwork& network, const formats::R
             if (unit >= 0 && static_cast<std::size_t>(unit) < database.signal_units.size())
                 s.unit_flags = database.signal_units[static_cast<std::size_t>(unit)].flags;
         }
-        std::vector<std::string> types;
         for (const auto item : object.items) {
-            if (item < tdb.items.size()) types.push_back(tdb.items[item].name);
             if (s.name.empty())
                 if (const auto it = names.find(item); it != names.end()) s.name = it->second;
         }
-        s.lenses = lenses_of(types);
-        // These are НАБ warning/preliminary heads, not intermediate block signals.
-        // Preserve their positive evidence separately so the stretch builder can
-        // associate it with the exact physical track (without relying on «св»).
-        s.nab_evidence = std::any_of(types.begin(), types.end(), nab_warning_head);
-        s.function = classify(s.name, s.unit_flags, s.lenses, types, s.wrong_track);
+        // Signal model names are deliberately ignored; only the matched RTSDB
+        // record (UnitFlags and Name) participates in classification.
+        s.function = classify(s.name, s.unit_flags, s.wrong_track);
         t.signals.push_back(std::move(s));
     }
     std::sort(t.signals.begin(), t.signals.end(), [](const auto& a, const auto& b) {
