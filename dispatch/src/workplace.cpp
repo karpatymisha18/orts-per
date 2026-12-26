@@ -2197,6 +2197,41 @@ struct Workplace::Impl {
                 const char* system = track.block_system == sg::StretchBlockSystem::semi_automatic ? "НАБ / РНБ"
                     : track.block_system == sg::StretchBlockSystem::automatic ? "АБ" : tr("Система не визначена");
                 ImGui::Text("%s · %s", track.name.c_str(), system);
+
+                // Reflect the interlocking's real key-staff lock. A live
+                // Phase::beyond instance of a BeyondKind::staff route means
+                // the staff is with the shunting move until the responsible cancel.
+                bool key_staff_required = false;
+                bool key_staff_out = false;
+                for (const auto signal_id : track.signals) {
+                    if (ix(signal_id) >= in.signals.size()) continue;
+                    const auto& entry = in.at(signal_id);
+                    if (entry.kind != sg::SignalKind::entry || entry.behind == sg::SectionId::none ||
+                        ix(entry.behind) >= in.sections.size()) continue;
+                    const auto& behind = in.at(entry.behind);
+                    if (behind.stretch != sid || behind.stretch_track != k ||
+                        sg::beyond_kind(in, st, signal_id) != sg::BeyondKind::staff) continue;
+                    key_staff_required = true;
+                    for (const auto& instance : st.routes) {
+                        if (instance.phase != sg::Phase::beyond || ix(instance.route) >= in.routes.size()) continue;
+                        const auto& beyond_route = in.at(instance.route);
+                        if (beyond_route.beyond_entry && beyond_route.end_signal == signal_id) {
+                            key_staff_out = true;
+                            break;
+                        }
+                    }
+                    if (key_staff_out) break;
+                }
+                if (key_staff_required) {
+                    const ImVec4 key_colour = key_staff_out ? ImVec4(1.0f, 0.25f, 0.22f, 1.0f)
+                                                              : ImVec4(0.25f, 0.90f, 0.42f, 1.0f);
+                    ImGui::TextColored(key_colour, "%s: %s", tr("Ключ-жезл"),
+                                       key_staff_out ? tr("ВИЛУЧЕНИЙ · ПЕРЕГІН ЗАБЛОКОВАНИЙ")
+                                                     : tr("В АПАРАТІ · БЛОКУВАННЯ ДОЗВОЛЯЄ ОПЕРАЦІЮ"));
+                } else {
+                    ImGui::TextDisabled("%s: %s", tr("Ключ-жезл"), tr("Не застосовується для цього напрямку"));
+                }
+
                 int occupied = 0, unknown = 0;
                 for (const auto sec : track.sections) {
                     if (ix(sec) >= st.sections.size()) continue;
