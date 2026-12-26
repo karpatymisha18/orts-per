@@ -119,6 +119,22 @@ jobs:
       - name: Build
         run: cmake --build build --config Release --parallel
 
+      - name: Diagnose native module PE architecture
+        if: always()
+        shell: pwsh
+        run: |
+          $dll = "build/sdk-native-hello/Release/hello.win64.dll"
+          $test = "build/tests/Release/openrts_native_module_test.exe"
+          foreach ($path in @($dll, $test)) {
+            if (-not (Test-Path $path)) {
+              Write-Error "Expected native-module test file is missing: $path"
+              exit 1
+            }
+            Write-Host "`n===== PE headers: $path ====="
+            dumpbin /headers $path | Select-String -Pattern "machine|DLL|characteristics|magic"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
       - name: Compiler cache
         if: always()
         run: sccache --show-stats
