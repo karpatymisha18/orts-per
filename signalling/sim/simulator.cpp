@@ -1832,7 +1832,8 @@ struct Simulator::Impl {
             if (before == after) continue;
             for (std::size_t si = 0; si < in.signals.size(); ++si) {
                 const auto& signal = in.signals[si];
-                if (signal.kind != SignalKind::entry || signal.behind == SectionId::none || t.dir != signal.dir) continue;
+                if (signal.kind != SignalKind::entry || signal.behind == SectionId::none ||
+                    signal.node >= in.nodes.size() || t.dir != signal.dir) continue;
                 const auto& near = in.at(signal.behind);
                 if (near.kind != SectionKind::block || near.stretch == StretchId::none ||
                     ix(near.stretch) >= in.stretches.size() || near.stretch_track >= in.at(near.stretch).tracks.size() ||
