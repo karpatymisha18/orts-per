@@ -630,7 +630,7 @@ bool World::Impl::permits(SignalId id) const {
     if (s.kind == SignalKind::block) {
         if (s.stretch == StretchId::none) return false;
         const auto& t = st.stretches[ix(s.stretch)][s.stretch_track];
-        if (t.dir != s.dir || t.changing_until != 0) return false;
+        if (!s.preliminary && (t.dir != s.dir || t.changing_until != 0)) return false;
         return s.ahead != SectionId::none && !occupied(s.ahead);
     }
     const auto* inst = st.from_signal(in, id);
@@ -719,8 +719,10 @@ Aspect World::Impl::aspect(SignalId id) const {
     if (s.kind == SignalKind::block) {
         if (s.stretch == StretchId::none) return Aspect::off;
         const auto& t = st.stretches[ix(s.stretch)][s.stretch_track];
-        // Against the stretch's direction its signals are dark.
-        if (t.dir != s.dir || t.changing_until != 0) return Aspect::off;
+        // Ordinary block masts are dark against the selected stretch direction.
+        // A preliminary/warning mast remains illuminated: an opposing movement
+        // must not extinguish its warning indication.
+        if (!s.preliminary && (t.dir != s.dir || t.changing_until != 0)) return Aspect::off;
         if (s.ahead == SectionId::none || occupied(s.ahead) || ss.fault == LampFault::permissive) {
             a = Aspect::red;
         } else if (s.next != SignalId::none && !permits(s.next)) {
