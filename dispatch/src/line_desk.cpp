@@ -435,8 +435,55 @@ void LineDesk::draw(const Fonts& fonts, const double time, const bool bar) {
         tools[2].width = 176.0f;
         tools[2].action = "line.zoom";
         draw_items(tools, context);
+        const bool has_nab = std::any_of(in.stretches.begin(), in.stretches.end(), [](const sg::Stretch& stretch) {
+            return std::any_of(stretch.tracks.begin(), stretch.tracks.end(), [](const sg::StretchTrack& track) {
+                return track.block_system == sg::StretchBlockSystem::semi_automatic;
+            });
+        });
+        const float nab_strip = has_nab ? ImGui::GetTextLineHeightWithSpacing() * 2.6f : 0.0f;
         const float legend = line_legend_height(6, ImGui::GetContentRegionAvail().x) + ImGui::GetStyle().ItemSpacing.y;
-        draw_line(view_, context, {0.0f, std::max(120.0f, ImGui::GetContentRegionAvail().y - legend)});
+        draw_line(view_, context, {0.0f, std::max(120.0f, ImGui::GetContentRegionAvail().y - legend - nab_strip)});
+        if (has_nab) {
+            ImGui::Separator();
+            ImGui::TextColored(ImVec4(0.95f, 0.70f, 0.24f, 1.0f), "%s", "НАБ · ІНДИКАЦІЯ ПЕРЕГОНУ");
+            ImGui::SameLine();
+            for (std::size_t si = 0; si < in.stretches.size(); ++si) {
+                const auto& stretch = in.stretches[si];
+                for (std::size_t ti = 0; ti < stretch.tracks.size(); ++ti) {
+                    const auto& track = stretch.tracks[ti];
+                    if (track.block_system != sg::StretchBlockSystem::semi_automatic) continue;
+                    const auto& live = st.stretches[si][ti];
+                    bool occupied = false;
+                    bool unknown = track.sections.empty();
+                    for (const auto section : track.sections) {
+                        const auto occupancy = st.sections[ix(section)].occupancy;
+                        occupied = occupied || occupancy == sg::Occupancy::occupied;
+                        unknown = unknown || occupancy == sg::Occupancy::unknown;
+                    }
+                    const ImVec4 state_colour = occupied ? ImVec4(0.94f, 0.25f, 0.25f, 1.0f)
+                                               : unknown ? ImVec4(0.75f, 0.36f, 0.86f, 1.0f)
+                                                         : ImVec4(0.25f, 0.82f, 0.48f, 1.0f);
+                    const char* state_text = occupied ? "ЗАЙНЯТИЙ" : unknown ? "НЕМАЄ ДАНИХ" : "ВІЛЬНИЙ";
+                    ImGui::Text("%s · %s ·", stretch.name.c_str(), track.name.c_str());
+                    ImGui::SameLine();
+                    ImGui::TextColored(state_colour, "%s", state_text);
+                    ImGui::SameLine();
+                    const auto consent_lamp = [](const char* label, const bool on) {
+                        ImGui::TextColored(on ? ImVec4(0.25f, 0.86f, 0.42f, 1.0f) : ImVec4(0.42f, 0.44f, 0.48f, 1.0f),
+                                           "%s %s", on ? "●" : "○", label);
+                        ImGui::SameLine();
+                    };
+                    consent_lamp("А→Б", live.nab_consent_a_to_b);
+                    consent_lamp("Б→А", live.nab_consent_b_to_a);
+                    if (live.nab_departed_a_to_b || live.nab_departed_b_to_a) {
+                        ImGui::TextColored(ImVec4(0.94f, 0.25f, 0.25f, 1.0f), "%s",
+                                           live.nab_departed_a_to_b ? "ПОЇЗД А→Б" : "ПОЇЗД Б→А");
+                        ImGui::SameLine();
+                    }
+                    ImGui::NewLine();
+                }
+            }
+        }
         draw_line_legend(context, 6, +1);
     }
     ImGui::End();
