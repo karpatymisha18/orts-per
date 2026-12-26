@@ -554,34 +554,61 @@ void LineDesk::draw(const Fonts& fonts, const double time, const bool bar) {
             }
             ImGui::EndTable();
         }
-        if (valid && ImGui::BeginTable("##stretches", 3, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg)) {
-            ImGui::TableSetupColumn(tr("Stretch"), ImGuiTableColumnFlags_WidthStretch);
-            ImGui::TableSetupColumn(tr("Track I"), ImGuiTableColumnFlags_WidthStretch);
-            ImGui::TableSetupColumn(tr("Track II"), ImGuiTableColumnFlags_WidthStretch);
-            ImGui::TableHeadersRow();
+        if (valid && ImGui::BeginChild("##stretch_indications", ImVec2(0, 0), false, ImGuiWindowFlags_HorizontalScrollbar)) {
+            ImGui::TextUnformatted(tr("Stretch block-system indication · live track circuits"));
+            ImGui::Separator();
             for (std::size_t s = 0; s < in.stretches.size(); ++s) {
                 const auto& stretch = in.stretches[s];
-                ImGui::TableNextRow();
-                ImGui::TableNextColumn();
                 ImGui::TextUnformatted(stretch.name.c_str());
-                for (std::size_t k = 0; k < 2; ++k) {
-                    ImGui::TableNextColumn();
-                    if (k >= stretch.tracks.size()) continue;
-                    const auto& t = st.stretches[s][k];
-                    int busy = 0;
-                    for (const auto section : stretch.tracks[k].sections) busy += st.sections[ix(section)].occupancy != sg::Occupancy::free ? 1 : 0;
-                    const auto to = t.dir > 0 ? stretch.b : stretch.a;
-                    std::string text = to == sg::StationId::none ? std::string(tr("to the line's end")) : trf("towards %s", in.at(to).name.c_str());
-                    text += busy > 0 ? trf("; occupied %d of %d", busy, static_cast<int>(stretch.tracks[k].sections.size())) : std::string("; ") + tr("free");
-                    const bool pending = t.asked != 0 || t.changing_until != 0;
-                    if (pending) text += std::string("; ") + (t.changing_until != 0 ? tr("the direction is changing") : tr("a change waits for consent"));
-                    ImGui::PushStyleColor(ImGuiCol_Text, tone_colour(pending ? Tone::warn : Tone::normal));
-                    ui::wrapped_text(text.c_str());
-                    ImGui::PopStyleColor();
+                for (std::size_t k = 0; k < stretch.tracks.size(); ++k) {
+                    const auto& track = stretch.tracks[k];
+                    const auto& live = st.stretches[s][k];
+                    ImGui::Indent(12.0f);
+                    ImGui::Text("%s", trf("Track %s", track.name.c_str()).c_str());
+                    ImGui::SameLine();
+                    const char* system = track.block_system == sg::StretchBlockSystem::automatic ? "АБ"
+                                       : track.block_system == sg::StretchBlockSystem::semi_automatic ? "НАБ" : "—";
+                    const ImVec4 system_colour = track.block_system == sg::StretchBlockSystem::automatic ? ImVec4(0.25f, 0.82f, 0.48f, 1.0f)
+                                               : track.block_system == sg::StretchBlockSystem::semi_automatic ? ImVec4(0.95f, 0.70f, 0.24f, 1.0f)
+                                                                                                               : ImVec4(0.65f, 0.68f, 0.72f, 1.0f);
+                    ImGui::TextColored(system_colour, "%s", system);
+                    ImGui::SameLine();
+                    const auto to = live.dir > 0 ? stretch.b : stretch.a;
+                    ImGui::Text("%s", to == sg::StationId::none ? tr("towards the line's end") : trf("→ %s", in.at(to).name.c_str()).c_str());
+                    if (live.asked != 0 || live.changing_until != 0) {
+                        ImGui::SameLine();
+                        ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.22f, 1.0f), "%s",
+                                           live.changing_until != 0 ? tr("direction changing") : tr("consent requested"));
+                    }
+                    ImGui::SameLine();
+                    ImGui::TextUnformatted("│");
+                    for (const auto section : track.sections) {
+                        const auto& section_info = in.at(section);
+                        const auto& section_state = st.sections[ix(section)];
+                        const ImVec2 p = ImGui::GetCursorScreenPos();
+                        const ImU32 lamp = section_state.occupancy == sg::Occupancy::occupied ? IM_COL32(235, 65, 65, 255)
+                                           : section_state.occupancy == sg::Occupancy::unknown ? IM_COL32(190, 90, 220, 255)
+                                                                                              : IM_COL32(70, 205, 125, 255);
+                        ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(p.x + 5.0f, p.y + ImGui::GetTextLineHeight() * 0.55f), 4.5f, lamp, 16);
+                        ImGui::Dummy(ImVec2(12.0f, ImGui::GetTextLineHeight()));
+                        ImGui::SameLine(0.0f, 1.0f);
+                        ImGui::TextUnformatted(section_info.name.c_str());
+                        ImGui::SameLine(0.0f, 8.0f);
+                    }
+                    ImGui::Unindent(12.0f);
                 }
+                ImGui::Separator();
             }
-            ImGui::EndTable();
+            ImGui::TextColored(ImVec4(0.25f, 0.82f, 0.48f, 1.0f), "●");
+            ImGui::SameLine(); ImGui::TextUnformatted(tr("free"));
+            ImGui::SameLine();
+            ImGui::TextColored(ImVec4(0.92f, 0.25f, 0.25f, 1.0f), "●");
+            ImGui::SameLine(); ImGui::TextUnformatted(tr("occupied"));
+            ImGui::SameLine();
+            ImGui::TextColored(ImVec4(0.75f, 0.36f, 0.86f, 1.0f), "●");
+            ImGui::SameLine(); ImGui::TextUnformatted(tr("no data"));
         }
+        ImGui::EndChild();
     }
     ImGui::End();
 
