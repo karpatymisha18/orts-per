@@ -786,8 +786,11 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
                 room->step();
                 ++ticks;
                 take_output();
-                // A throw or a run-through is told once.
+                // One-shot field events (pedal impulses as well as throws)
+                // belong to this tick only, even when the host catches up
+                // several signalling ticks from one game-frame sample.
                 field.thrown.clear();
+                field.pedal_passages.clear();
             }
             step_ways();
             write_game();
