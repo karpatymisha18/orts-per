@@ -257,8 +257,9 @@ void World::Impl::field(const Field& f) {
             continue;
         }
         const auto update = nab_detectors[i].observe(first_occupancy == Occupancy::occupied,
-                                                      second_occupancy == Occupancy::occupied);
-        if (update.arrival_proved && st.signals[i].arrival_pedal_seen && !st.signals[i].arrival_proved) {
+                                                      second_occupancy == Occupancy::occupied,
+                                                      st.signals[i].arrival_pedal_seen);
+        if (update.arrival_proved && !st.signals[i].arrival_proved) {
             st.signals[i].arrival_proved = true;
             touch(static_cast<SignalId>(i));
             say(JournalKind::event, in.at(static_cast<SignalId>(i)).station,
