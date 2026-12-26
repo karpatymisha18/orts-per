@@ -255,6 +255,22 @@ void test_station() {
     if (ab_stretch != sg::StretchId::none)
         for (const auto& track : in.at(ab_stretch).tracks)
             check(track.block_system == sg::StretchBlockSystem::automatic, "physical intermediate signals classify the stretch as АБ");
+    // The editor writes station and track names as authored; Unicode case
+    // differences must not make the server silently fall back to АБ.
+    sg::RouteBuildOptions nab_options;
+    nab_options.block_systems.push_back({"а", "б", "i", sg::StretchBlockSystem::semi_automatic});
+    const auto configured_nab = sg::build_route(l.m.t, l.m.rs, {}, nab_options);
+    check(configured_nab.ok(), "the explicitly configured НАБ training stretch builds: " + configured_nab.error);
+    if (configured_nab.ok()) {
+        const auto configured = configured_nab.infra->stretch("А — Б");
+        check(configured != sg::StretchId::none, "the explicitly configured training stretch exists");
+        if (configured != sg::StretchId::none) {
+            check(configured_nab.infra->at(configured).tracks[0].block_system == sg::StretchBlockSystem::semi_automatic,
+                  ".rtsdb НАБ override survives case differences in Cyrillic station names and track number");
+            check(configured_nab.infra->at(configured).tracks[1].block_system == sg::StretchBlockSystem::automatic,
+                  "the НАБ override applies only to the selected track");
+        }
+    }
     // Without physical intermediate signals, ALS-only borders are not enough to prove НАБ.
     auto nab_line = double_track(false);
     std::erase_if(nab_line.m.t.signals, [](const sg::RouteTrack::Signal& signal) { return signal.function == sg::SignalFunction::block; });
