@@ -437,7 +437,12 @@ void test_nab_training_line(const std::shared_ptr<const sim::Line>& line) {
           "the approach track at Берёзово is configured as НАБ");
     if (near.stretch == StretchId::none || near.stretch_track >= in.at(near.stretch).tracks.size()) return;
 
-    const auto near_edge = in.out(signal.node, -signal.dir)[0];
+    std::uint32_t near_edge = no_edge;
+    const auto* approach_edges = in.out(signal.node, -signal.dir);
+    for (int branch = 0; branch < 2; ++branch) {
+        const auto edge = approach_edges[branch];
+        if (edge != no_edge && in.edges[edge].section == signal.behind) { near_edge = edge; break; }
+    }
     check(near_edge != no_edge, "the entry signal has a physical 2ІД edge");
     if (near_edge == no_edge) return;
     const auto outer_node = in.far_node(near_edge, -signal.dir);
