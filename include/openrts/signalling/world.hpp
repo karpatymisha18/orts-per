@@ -64,7 +64,7 @@ struct NabDetectorBinding {
     SignalId entry = SignalId::none;
     SectionId first_circuit = SectionId::none;  // 1ІД, farther from the station
     SectionId second_circuit = SectionId::none; // 2ІД, nearer the station
-    std::uint32_t pedal_node = 0;
+    std::uint32_t pedal_node = 0xFFFFFFFFu;
     double pedal_offset = 0.0;
     bool pedal_forward = true; // increasing TDB offset follows the graph's + direction
 };
