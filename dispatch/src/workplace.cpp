@@ -2169,7 +2169,7 @@ struct Workplace::Impl {
         ImGui::End();
     }
 
-    // The DSP's separate РНБ panel. Its lamps mirror the server's actual track occupancy,
+    // The DSP's «Перегін» panel. Its lamps mirror the interlocking's actual track occupancy,
     // entry approaches, signal aspects and direction state; departure buttons set real routes.
     void rnb_window() {
         if (!rnb_open || role != sg::Role::dsp || !client || station == sg::StationId::none) return;
@@ -2298,7 +2298,7 @@ struct Workplace::Impl {
                         client->session.send(sg::ChangeDirection{sid, track_id});
                     ImGui::EndDisabled();
                     ImGui::SameLine();
-                    ImGui::BeginDisabled(!can_control || track.one_way || current.asked == -current.dir || current.changing_until != 0);
+                    ImGui::BeginDisabled(!can_control || track.one_way || (current.asked != 0 && current.asked != -current.dir) || current.changing_until != 0);
                     if (ImGui::SmallButton(tr("Примусова зміна напрямку")))
                         client->session.send(sg::ForceChangeDirection{sid, track_id});
                     ImGui::EndDisabled();
