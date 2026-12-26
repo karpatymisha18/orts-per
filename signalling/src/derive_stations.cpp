@@ -120,14 +120,19 @@ SignalFunction classify(const std::string& raw, const std::uint32_t flags, bool&
     const std::string name = cyrillic_lookalikes(raw);
     std::string model = name;
     std::transform(model.begin(), model.end(), model.begin(), [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    // Repeater / pre-entry heads remain visible to the ARM but are not
-    // intermediate AB block signals and must not drive block lamps.
-    if (starts(model, "predupr") || starts(model, "predup") || starts(model, "t_head_yg"))
+    // Repeater and preliminary heads stay visible in the dispatcher diagram,
+    // but they are not physical intermediate AB signals.
+    if (starts(model, "predupr") || starts(model, "predup") || starts(model, "t_head_yg") ||
+        starts(model, "t_head_ps45_yg") || starts(model, "predvhod") || starts(model, "предвход"))
         return SignalFunction::pre_entry;
-    // Known physical automatic-block signal families.
-    if (starts(model, "predvhod") || starts(model, "prod") || starts(model, "t_head_yrg") ||
-        starts(model, "t_head_ygr") || starts(model, "proh3l"))
+    // Explicit model families for physical intermediate AB signals.
+    if (starts(model, "prod") || starts(model, "t_head_yrg") ||
+        starts(model, "t_head_ygr") || starts(model, "proh") || starts(model, "проход"))
         return SignalFunction::block;
+    // Some route packs omit UnitFlags on entry heads; their model/liter still
+    // identifies the entrance unambiguously.
+    if (starts(model, "vhod") || starts(model, "вход"))
+        return SignalFunction::entry;
     const auto l = letters(name);
     if (flags == 4) return SignalFunction::block;
     if (flags == 1 || flags == 5) {
@@ -466,6 +471,16 @@ RouteTrack route_track(const simulation::TrackNetwork& network, const formats::R
         // Signal model names are deliberately ignored; only the matched RTSDB
         // record (UnitFlags and Name) participates in classification.
         s.function = classify(s.name, s.unit_flags, s.wrong_track);
+        // Retain the identity even when this head must not become an
+        // interlocking joint. It is drawn from the route's diagram source.
+        const auto folded_name = ui::search_form(s.name);
+        std::size_t lead = 0;
+        while (lead < folded_name.size() &&
+               (folded_name[lead] == 'i' || folded_name[lead] == 'v' || folded_name[lead] == 'x')) ++lead;
+        const auto parity_name = std::string_view(folded_name).substr(lead);
+        const bool parity_liter = parity_name.starts_with("n") || parity_name.starts_with("h") || parity_name.starts_with("ch");
+        s.repeater = s.function == SignalFunction::pre_entry ||
+                     (s.function == SignalFunction::block && s.name.starts_with("П") && parity_liter);
         t.signals.push_back(std::move(s));
     }
     std::sort(t.signals.begin(), t.signals.end(), [](const auto& a, const auto& b) {
