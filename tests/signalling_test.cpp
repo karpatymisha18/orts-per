@@ -255,7 +255,7 @@ void test_nab_world_integration() {
     World nab_restored(shared, game_settings(), 10);
     std::fprintf(stderr, "NABTRACE 7a restored world constructed\n");
     const auto nab_save = world.save();
-    std::fprintf(stderr, "NABTRACE 7b save captured (%zu bytes)\n", nab_save.size());
+    std::fprintf(stderr, "NABTRACE 7b save captured\n");
     const auto nab_load_error = nab_restored.load(nab_save);
     std::fprintf(stderr, "NABTRACE 7c load returned (%zu chars)\n", nab_load_error.size());
     check(nab_load_error.empty() &&
