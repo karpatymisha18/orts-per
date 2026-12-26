@@ -472,6 +472,9 @@ RouteTrack route_track(const simulation::TrackNetwork& network, const formats::R
             if (model_name.empty() && item < tdb.items.size() && tdb.items[item].kind == formats::TrackItemKind::signal)
                 model_name = tdb.items[item].name;
         }
+        // A few route packs have no named RTSDB unit for a repeater. Keep
+        // its TDB model as a visible fallback label rather than dropping it.
+        if (s.name.empty()) s.name = model_name;
         s.function = classify(s.name, model_name, s.unit_flags, s.wrong_track);
         // Retain the identity even when this head must not become an
         // interlocking joint. It is drawn from the route's diagram source.
