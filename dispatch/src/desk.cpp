@@ -892,7 +892,7 @@ std::vector<Desk::Act> Desk::acts(const diagram::Pick& pick) const {
                 add(trf("%s: %s", from_a ? "ЧПП" : "НПП", departed_neighbour ? tr("on") : tr("off")), "", true);
                 add(trf("Neighbour call: %s", incoming ? tr("incoming") : calling ? tr("calling") : tr("none")), "", true);
                 add(consent ? tr("Cancel НАБ consent") : tr("Give НАБ consent"), "desk.nab-control:" + ids + (consent ? "1" : "0"),
-                    consent && (departed_local || departed_neighbour), departed_local || departed_neighbour ? tr("a train has already been dispatched") : "");
+                    departed_local || departed_neighbour, departed_local || departed_neighbour ? tr("a train has already been dispatched") : "");
                 add(calling ? tr("КО · cancel call") : tr("КВ · call neighbour"), "desk.nab-control:" + ids + (calling ? "3" : "2"));
                 add(tr("ВК · auxiliary control"), "desk.nab-control:" + ids + "4");
                 break;
