@@ -897,6 +897,23 @@ std::vector<Desk::Act> Desk::acts(const diagram::Pick& pick) const {
                     !consent ? tr("no НАБ consent to cancel") : departed_local || departed_neighbour ? tr("a train has already been dispatched") : "");
                 add(calling ? tr("КО · cancel call") : tr("КВ · call neighbour"), "desk.nab-control:" + ids + (calling ? "3" : "2"));
                 add(tr("ВК · auxiliary control"), "desk.nab-control:" + ids + "4");
+
+                // НАБ arrival is given from the station's block panel as well as
+                // from the entry signal's context menu, so the trainee can find
+                // the command while working with the stretch.
+                for (std::size_t n = 0; n < in.signals.size(); ++n) {
+                    const auto entry = static_cast<sg::SignalId>(n);
+                    const auto& signal = in.at(entry);
+                    if (signal.behind != id || !nab_entry(in, entry)) continue;
+                    const bool closed = st.signals[n].shown == sg::Aspect::red;
+                    const bool proved = st.signals[n].arrival_proved;
+                    const char* arrival = signal.dir > 0 ? "НДП" : "ЧДП";
+                    const std::string why = !proved ? tr("ФП has not been proved")
+                                                     : !closed ? tr("the entry signal is not closed") : "";
+                    add(trf("Give arrival (%s)", arrival), "desk.nab-arrival:" + signal.name,
+                        !(proved && closed), why);
+                    break;
+                }
                 break;
             }
             const auto sender = t.dir > 0 ? stretch.a : stretch.b;
