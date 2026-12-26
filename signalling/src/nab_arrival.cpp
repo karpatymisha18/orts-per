@@ -3,7 +3,6 @@
 namespace openrts::signalling {
 
 NabArrivalDetector::Update NabArrivalDetector::observe(const bool first, const bool second, const bool pedal_seen) noexcept {
-    bool newly_proved = false;
     switch (phase_) {
     case Phase::idle:
         if (first && !second) phase_ = Phase::first;
@@ -15,7 +14,6 @@ NabArrivalDetector::Update NabArrivalDetector::observe(const bool first, const b
     case Phase::overlap:
         if (!first && second) {
             phase_ = Phase::proved;
-            newly_proved = true;
         } else if (!first && !second) {
             phase_ = Phase::idle; // both cleared without the required third tact
         } else if (first && !second) {
