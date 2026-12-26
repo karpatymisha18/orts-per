@@ -109,6 +109,7 @@ enum class ReasonCode : std::uint8_t {
     // НАБ's arrival proving and the arrival block-signal buttons.
     nab_not_proved,      // the arrival proving relay ФП is not set
     signal_not_closed,   // the entry signal is not closed
+    nab_consent_missing, // the receiving station has not given НАБ consent for this departure
 };
 
 struct Reason {
