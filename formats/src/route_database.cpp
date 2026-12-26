@@ -275,7 +275,7 @@ std::string write_route_database(const std::string_view original, const RouteDat
     // Replace old НАБ wiring too; otherwise each editor save would append
     // another copy of every direction and make the active binding ambiguous.
     for (;;) {
-        const block = block_extent(lowered(text), "openrtsnabdirection", 0);
+        const auto block = block_extent(lowered(text), "openrtsnabdirection", 0);
         if (!block) break;
         auto begin = block->begin;
         while (begin > 0 && (text[begin - 1] == ' ' || text[begin - 1] == '\t')) --begin;
