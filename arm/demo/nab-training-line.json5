@@ -1,0 +1,27 @@
+// A compact two-station НАБ exercise for the simulator.
+// Both stations belong to the trainee so consent can be exchanged in both directions.
+// The only inter-station track is explicitly configured as semi-automatic (НАБ).
+{
+  name: "Навчальна лінія НАБ · Сосновка — Берёзово",
+  stations: [
+    {name: "Сосновка", km: 0.0, layout: "sim-passing.layout.json5", axis: 22},
+    {name: "Берёзово", km: 7.4, layout: "berezovo.layout.json5", axis: 30},
+  ],
+  stretches: [
+    {name: "підхід до Сосновки", b: "Сосновка", block_m: 1200},
+    {name: "Сосновка — Берёзово", a: "Сосновка", b: "Берёзово", middle: 1, block_system: "nab",
+      running: {passenger: 300, freight: 420, suburban: 360}},
+    {name: "підхід до Берёзово", a: "Берёзово", block_m: 1200},
+  ],
+  scenario: {
+    start: "08:00",
+    seed: 1,
+    rules: "game",
+    controls: {"Сосновка": "dsp", "Берёзово": "dsp"},
+    trains: [
+      {number: "301", kind: "passenger", dir: +1, at: 5, stops: {"Берёзово": 60}, length: 350, speed: 100},
+      {number: "2402", kind: "freight", dir: -1, at: 40, stops: {"Сосновка": 60}, length: 650, speed: 70},
+      {number: "302", kind: "passenger", dir: -1, at: 300, stops: {"Сосновка": 60}, length: 350, speed: 100},
+    ],
+  },
+}
