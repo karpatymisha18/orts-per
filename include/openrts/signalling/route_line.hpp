@@ -15,6 +15,7 @@
 #include <openrts/diagram/builder.hpp>
 #include <openrts/signalling/derive_stations.hpp>
 #include <openrts/signalling/route_infrastructure.hpp>
+#include <openrts/signalling/world.hpp>
 
 #include <map>
 #include <memory>
@@ -46,6 +47,7 @@ struct RouteLine {
     std::vector<Diagram> diagrams;
     // UID, TDB vector node and distance for every rail item of a LevelCr.
     std::vector<std::tuple<std::uint32_t, std::uint32_t, double>> level_crossings;
+    std::vector<NabDetectorBinding> nab_detectors; // explicit .rtsdb circuit and pedal item bindings
     RouteNames names;
     std::shared_ptr<const Infrastructure> infra;
     RouteBinding binding;
