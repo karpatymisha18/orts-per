@@ -162,7 +162,7 @@ Value infrastructure_value(const Infrastructure& in, const RouteSearch& search) 
         Value r = canon::array();
         r.items = {canon::text(s.key), canon::text(s.name), canon::number(s.node), canon::number(s.dir), canon::number(static_cast<double>(s.kind)),
                    canon::number(s.wrong_track ? 1 : 0), canon::number(s.als_only ? 1 : 0), canon::text(s.lenses), id_value(s.station),
-                   id_value(s.stretch), canon::number(s.stretch_track)};
+                   id_value(s.stretch), canon::number(s.stretch_track), canon::number(s.preliminary ? 1 : 0)};
         signals.items.push_back(std::move(r));
     }
     canon::put(root, "signals", std::move(signals));
@@ -313,6 +313,7 @@ std::string infrastructure_from(const Value& root, std::shared_ptr<Infrastructur
             s.station = r.id<StationId>(n_stations);
             s.stretch = r.id<StretchId>(n_stretches);
             s.stretch_track = static_cast<std::uint8_t>(r.whole());
+            if (r.at < r.v.items.size()) s.preliminary = r.whole() != 0; // old infrastructure rows have no final flag
             if (!r.ok || s.node == no_edge || kind < 0 || kind > 4) return bad("signal", i);
             s.kind = static_cast<SignalKind>(kind);
             in.signals.push_back(std::move(s));
