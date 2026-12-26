@@ -371,10 +371,9 @@ void LineDesk::draw(const Fonts& fonts, const double time, const bool bar) {
             if (bar_.commands[i].chosen) clicked = static_cast<int>(i);
         const auto& io = ImGui::GetIO();
         if (!io.WantTextInput && client_.link) {
-            if (key_pressed(ImGuiKey_F8)) clicked = 1;
-            if (key_pressed(ImGuiKey_F7)) clicked = 2;
-            if (key_pressed(ImGuiKey_F4)) clicked = 3;
-            if (key_pressed(ImGuiKey_F6)) clicked = 4;
+            if (key_pressed(ImGuiKey_F7)) clicked = 1;
+            if (key_pressed(ImGuiKey_F4)) clicked = 2;
+            if (key_pressed(ImGuiKey_F6)) clicked = 3;
         }
         if (clicked == 0) {
             if (const auto id = chosen_station()) open_station = *id;
@@ -391,7 +390,8 @@ void LineDesk::draw(const Fonts& fonts, const double time, const bool bar) {
         } else if (clicked == 2) {
             graph_asked = true;
         } else if (clicked == 3) {
-            selector_asked = true;        }
+            selector_asked = true;
+        }
     }
 
     // The line.
@@ -411,9 +411,7 @@ void LineDesk::draw(const Fonts& fonts, const double time, const bool bar) {
         tools[2].width = 176.0f;
         tools[2].action = "line.zoom";
         draw_items(tools, context);
-        const float legend = line_legend_height(6, ImGui::GetContentRegionAvail().x) + ImGui::GetStyle().ItemSpacing.y;
-        draw_line(view_, context, {0.0f, std::max(120.0f, ImGui::GetContentRegionAvail().y - legend)});
-        draw_line_legend(context, 6, +1);        draw_line_legend(context, 6, +1);
+        draw_line_legend(context, 6, +1);
     }
     ImGui::End();
     actions.insert(actions.end(), context.actions.begin(), context.actions.end());
@@ -441,7 +439,6 @@ void LineDesk::draw(const Fonts& fonts, const double time, const bool bar) {
                                      : trf("Controlled by: %s. Another dispatch section: its own DNC commands it.", holder(client_, s).c_str()),
                                  std::move(buttons)));
         }
-        for (std::size_t i = 0; i < in.stations.size(); ++i) {        }
         for (std::size_t i = 0; i < in.stations.size(); ++i) {
             const auto& s = st.stations[i];
             const std::string n = std::to_string(i);
@@ -459,7 +456,7 @@ void LineDesk::draw(const Fonts& fonts, const double time, const bool bar) {
                 ++alarms_;
             }
         }
-        for (std::size_t i = 0; i < in.switches.size(); ++i) {        for (std::size_t i = 0; i < in.switches.size(); ++i) {
+        for (std::size_t i = 0; i < in.switches.size(); ++i) {
             const auto& w = st.switches[i];
             if (!w.run_through && w.position != sg::Position::lost) continue;
             cards.push_back(card(Tone::error, trf("%s: switch %s has no control", in.at(in.switches[i].station).name.c_str(), in.switches[i].number.c_str()),
@@ -476,7 +473,7 @@ void LineDesk::draw(const Fonts& fonts, const double time, const bool bar) {
     }
     if (ImGui::Begin((trf("Requests and alarms (%d)", alarms_) + "###line_alerts").c_str())) {
         if (!valid) ui::wrapped_hint(tr("No data yet."));
-        else if (cards.empty()) ui::wrapped_hint(tr("No requests and no alarms. Choose a station or a stretch's track on the line to see its commands here."));
+        else if (cards.empty()) ui::wrapped_hint(tr("No requests and no alarms. Choose a station on the line to see its commands here."));
         draw_blocks(cards, context);
     }
     ImGui::End();
@@ -514,7 +511,6 @@ void LineDesk::draw(const Fonts& fonts, const double time, const bool bar) {
             ImGui::EndTable();
         }
     }
-    ImGui::End();    }
     ImGui::End();
 
     // The line's journal: every station's lines.
