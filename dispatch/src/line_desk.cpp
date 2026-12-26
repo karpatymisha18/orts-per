@@ -618,9 +618,10 @@ void LineDesk::draw(const Fonts& fonts, const double time, const bool bar) {
                             if (behind.stretch != static_cast<sg::StretchId>(s) || behind.stretch_track != k) continue;
                             const auto& indication = st.signals[si];
                             ImGui::SameLine();
-                            ImGui::TextColored(indication.arrival_proved ? ImVec4(0.95f, 0.95f, 1.0f, 1.0f)
+                            const char* arrival_lamp = signal.dir > 0 ? "НП" : "ЧП";
+                            ImGui::TextColored(indication.arrival_proved ? ImVec4(0.96f, 0.96f, 0.98f, 1.0f)
                                                                          : ImVec4(0.48f, 0.50f, 0.54f, 1.0f),
-                                               "%s", indication.arrival_proved ? "● ФП / НП" : "○ ФП / НП");
+                                               "%s ФП / %s", indication.arrival_proved ? "●" : "○", arrival_lamp);
                             const bool can_arrive = indication.arrival_proved && indication.shown == sg::Aspect::red &&
                                                     client_.commands(signal.station) && client_.link;
                             ImGui::BeginDisabled(!can_arrive);
@@ -630,20 +631,24 @@ void LineDesk::draw(const Fonts& fonts, const double time, const bool bar) {
                             ImGui::EndDisabled();
                         }
                         const auto& nab = st.stretches[s][k];
-                        const auto lamp = [](const char* name, bool on) {
-                            ImGui::TextColored(on ? ImVec4(0.95f, 0.88f, 0.35f, 1.0f) : ImVec4(0.42f, 0.44f, 0.48f, 1.0f),
+                        const auto lamp = [](const char* name, bool on, ImVec4 colour) {
+                            ImGui::TextColored(on ? colour : ImVec4(0.42f, 0.44f, 0.48f, 1.0f),
                                                "%s %s", on ? "●" : "○", name);
                             ImGui::SameLine();
                         };
+                        const ImVec4 consent_colour(0.96f, 0.82f, 0.24f, 1.0f); // НДС / ЧДС
+                        const ImVec4 received_colour(0.25f, 0.86f, 0.42f, 1.0f); // НПС / ЧПС
+                        const ImVec4 occupied_colour(0.94f, 0.25f, 0.25f, 1.0f); // НПО/ЧПО, НПП/ЧПП
+                        const ImVec4 call_colour(0.72f, 0.76f, 0.82f, 1.0f);
                         const auto controls = [&](sg::StationId station, const char* title, bool consent, bool call) {
                             if (station == sg::StationId::none) return;
                             ImGui::Text("НАБ · %s:", title);
-                            lamp(title[0] == 'A' ? "НДС" : "ЧДС", consent);
-                            lamp(title[0] == 'A' ? "ЧПС" : "НПС", title[0] == 'A' ? nab.nab_consent_a_to_b : nab.nab_consent_b_to_a);
-                            lamp(title[0] == 'A' ? "НПО" : "ЧПО", title[0] == 'A' ? nab.nab_departed_a_to_b : nab.nab_departed_b_to_a);
-                            lamp(title[0] == 'A' ? "ЧПП" : "НПП", title[0] == 'A' ? nab.nab_departed_b_to_a : nab.nab_departed_a_to_b);
-                            lamp("КВ", call);
-                            lamp("виклик сусіда", title[0] == 'A' ? nab.nab_call_b : nab.nab_call_a);
+                            lamp(title[0] == 'A' ? "НДС" : "ЧДС", consent, consent_colour);
+                            lamp(title[0] == 'A' ? "ЧПС" : "НПС", title[0] == 'A' ? nab.nab_consent_a_to_b : nab.nab_consent_b_to_a, received_colour);
+                            lamp(title[0] == 'A' ? "НПО" : "ЧПО", title[0] == 'A' ? nab.nab_departed_a_to_b : nab.nab_departed_b_to_a, occupied_colour);
+                            lamp(title[0] == 'A' ? "ЧПП" : "НПП", title[0] == 'A' ? nab.nab_departed_b_to_a : nab.nab_departed_a_to_b, occupied_colour);
+                            lamp("КВ", call, call_colour);
+                            lamp("виклик сусіда", title[0] == 'A' ? nab.nab_call_b : nab.nab_call_a, call_colour);
                             ImGui::NewLine();
                             const bool departure_in_progress = nab.nab_departed_a_to_b || nab.nab_departed_b_to_a;
                             const bool allowed = client_.link && client_.commands(station);
