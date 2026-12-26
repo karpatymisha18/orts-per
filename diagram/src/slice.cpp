@@ -22,7 +22,8 @@ SignalKind kind_of(const signalling::SignalFunction f) {
     case signalling::SignalFunction::entry: return SignalKind::entry;
     case signalling::SignalFunction::exit: return SignalKind::exit;
     case signalling::SignalFunction::route: return SignalKind::route;
-    case signalling::SignalFunction::block: return SignalKind::block;
+    case signalling::SignalFunction::block:
+    case signalling::SignalFunction::pre_entry: return SignalKind::block;
     case signalling::SignalFunction::shunt:
     case signalling::SignalFunction::other: return SignalKind::shunt;
     }
