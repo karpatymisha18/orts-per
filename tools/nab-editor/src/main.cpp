@@ -6,6 +6,7 @@
 #include <openrts/signalling/route_line.hpp>
 #include <openrts/signalling/derive_stations.hpp>
 #include <openrts/simulation/track_network.hpp>
+#include <openrts/ui/text.hpp>
 
 #include <algorithm>
 #include <cstdio>
@@ -37,10 +38,28 @@ const char* system_name(const sg::StretchBlockSystem system) {
     return "не визначено";
 }
 
+std::string setting_key(std::string_view value) {
+    std::string folded = openrts::ui::search_form(value);
+    std::string out;
+    bool space = false;
+    for (const unsigned char c : folded) {
+        if (c == ' ' || c == '\\t' || c == '\\r' || c == '\\n') {
+            space = !out.empty();
+            continue;
+        }
+        if (space) out.push_back(' ');
+        space = false;
+        out.push_back(static_cast<char>(c));
+    }
+    return out;
+}
+
 bool same_ends(const openrts::formats::RouteBlockSystem& setting, const std::string& a, const std::string& b,
                const std::string& track) {
-    return setting.track == track &&
-           ((setting.station_a == a && setting.station_b == b) || (setting.station_a == b && setting.station_b == a));
+    const auto sa = setting_key(setting.station_a), sb = setting_key(setting.station_b);
+    const auto ka = setting_key(a), kb = setting_key(b);
+    return setting_key(setting.track) == setting_key(track) &&
+           ((sa == ka && sb == kb) || (sa == kb && sb == ka));
 }
 
 void show_graph(const sg::Infrastructure& in, const std::vector<openrts::formats::RouteBlockSystem>& settings) {
