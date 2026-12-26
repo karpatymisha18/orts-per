@@ -820,6 +820,23 @@ void World::Impl::signals() {
         const auto* inst = st.instance(id);
         if (!inst) continue;
         const auto& r = in.at(inst->route);
+        if (r.cls == RouteClass::departure && r.stretch != StretchId::none &&
+            ix(r.stretch) < in.stretches.size() && r.stretch_track < in.at(r.stretch).tracks.size() &&
+            in.at(r.stretch).tracks[r.stretch_track].block_system == StretchBlockSystem::semi_automatic) {
+            auto& track = st.stretches[ix(r.stretch)][r.stretch_track];
+            const bool a_to_b = r.dir > 0;
+            if (a_to_b) {
+                track.nab_departed_a_to_b = true; // НПО at A; НПП at B
+                track.nab_consent_a_to_b = false; // НПС/ЧПС goes out when the outgoing signal opens
+            } else {
+                track.nab_departed_b_to_a = true; // ЧПО at B; ЧПП at A
+                track.nab_consent_b_to_a = false;
+            }
+            touch(r.stretch, r.stretch_track);
+            say(JournalKind::event, r.station,
+                trf("НАБ: outgoing signal %s opened; departure indication is set and received consent is cleared",
+                    in.at(r.start).name.c_str()));
+        }
         say(JournalKind::event, r.station,
             trf("Signal %s is open: %s", in.at(r.start).name.c_str(), aspect_words(st.signals[ix(r.start)].shown)));
     }
