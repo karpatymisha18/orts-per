@@ -157,6 +157,20 @@ hello.CountSteps()
 time.Step:Connect(function() util.Debug('steps', hello.Steps()) end)
 )luau";
 
+// Keep the watchdog test's setup deliberately small: its 40 ms budget is
+// for the 150 ms native call on the first Step, not for loading every sample
+// API and running all the other native-module assertions.
+const char* const busy_user = R"luau(
+local time = require('@openrts/time')
+local util = require('@openrts/util')
+local hello = require('@native/hello')
+util.Debug('loaded', 'yes')
+time.Step:Connect(function()
+    hello.Busy(0.15)
+    util.Debug('busy', 'done')
+end)
+)luau";
+
 struct Run {
     mods::ModHost host;
     NoWorld world;
@@ -568,7 +582,7 @@ int main(int argc, char** argv) {
     write(mods_folder / "native_hello" / "native" / "client" / "hello.win64.dll", dll);
     // The same with a call that works past the watchdog.
     write(mods_folder / "busy_hello" / "mod.json5", manifest("busy_hello", native));
-    write(mods_folder / "busy_hello" / "server" / "main.luau", std::string("BUSY = 0.15\n") + user);
+    write(mods_folder / "busy_hello" / "server" / "main.luau", busy_user);
     write(mods_folder / "busy_hello" / "native" / "server" / "hello.win64.dll", dll);
     write(mods_folder / "reload_hello" / "mod.json5", manifest("reload_hello", native));
     write(mods_folder / "reload_hello" / "server" / "main.luau", strict_user);
