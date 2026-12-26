@@ -32,6 +32,30 @@ namespace {
 
 [[nodiscard]] std::string lower(std::string_view text) { return core::fold_case(text); }
 
+[[nodiscard]] std::string block_setting_key(std::string_view text) {
+    const std::string folded = ui::search_form(text);
+    std::string key;
+    key.reserve(folded.size());
+    bool pending_space = false;
+    for (const unsigned char c : folded) {
+        if (c == ' ' || c == '\\t' || c == '\\r' || c == '\\n') {
+            pending_space = !key.empty();
+            continue;
+        }
+        if (pending_space) key.push_back(' ');
+        pending_space = false;
+        key.push_back(static_cast<char>(c));
+    }
+    return key;
+}
+
+[[nodiscard]] bool same_block_setting(const formats::RouteBlockSystem& a, const formats::RouteBlockSystem& b) {
+    const auto aa = block_setting_key(a.station_a), ab = block_setting_key(a.station_b);
+    const auto ba = block_setting_key(b.station_a), bb = block_setting_key(b.station_b);
+    return block_setting_key(a.track) == block_setting_key(b.track) &&
+           ((aa == ba && ab == bb) || (aa == bb && ab == ba));
+}
+
 const formats::TrackDatabase& database_of(const simulation::TrackNetwork& network) { return network.database(); }
 
 // Every world Signal of the route (the shapes' heads come with them).
@@ -229,9 +253,7 @@ std::unique_ptr<ServerRoute> ServerRoute::load(const std::filesystem::path& root
             if (r.route_database_.ok() && installed_database.ok()) {
                 for (const auto& setting : installed_database.block_systems) {
                     std::erase_if(r.route_database_.block_systems, [&](const auto& old) {
-                        const bool same_ends = (old.station_a == setting.station_a && old.station_b == setting.station_b) ||
-                                                (old.station_a == setting.station_b && old.station_b == setting.station_a);
-                        return same_ends && old.track == setting.track;
+                        return same_block_setting(old, setting);
                     });
                     r.route_database_.block_systems.push_back(setting);
                 }
