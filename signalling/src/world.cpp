@@ -749,7 +749,14 @@ Aspect World::Impl::aspect(SignalId id) const {
                 // (p. 13). A departure onto the wrong track, run there by the cab signal: the same
                 // with the lunar white (3.2.4, p. 7; pp. 14, 21, 66).
                 const bool next_open = permits(r.next_signal);
-                if (two_yellows(in, r)) a = next_open ? Aspect::two_yellow_flashing : Aspect::two_yellow;
+                const bool nab_departure = r.cls == RouteClass::departure && r.stretch != StretchId::none &&
+                    ix(r.stretch) < in.stretches.size() && r.stretch_track < in.at(r.stretch).tracks.size() &&
+                    in.at(r.stretch).tracks[r.stretch_track].block_system == StretchBlockSystem::semi_automatic;
+                // НАБ departure permission is proved by the block apparatus and consent,
+                // not by the next station's entry signal. A red entry at the far end must
+                // therefore not downgrade an opened НАБ exit signal to yellow.
+                if (nab_departure) a = Aspect::green;
+                else if (two_yellows(in, r)) a = next_open ? Aspect::two_yellow_flashing : Aspect::two_yellow;
                 else if (!next_open) a = Aspect::yellow;
                 else a = reduced(r.next_signal) ? Aspect::yellow_flashing : Aspect::green;
                 if (by_cab_signal(r)) a = with_white(a);
