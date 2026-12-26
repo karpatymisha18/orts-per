@@ -132,10 +132,19 @@ struct NabArrival {
     bool artificial = false;
 };
 
+// Independent НАБ panel controls. Actions: 0 give consent, 1 cancel consent,
+// 2 call neighbour (КВ), 3 cancel call (КО), 4 auxiliary ВК (journalled).
+struct NabControl {
+    StretchId stretch = StretchId::none;
+    std::uint8_t track = 0;
+    StationId station = StationId::none;
+    std::uint8_t action = 0;
+};
+
 // New kinds go to the end: a confirmation's hash holds a kind's place here.
 using CommandBody = std::variant<SetRoute, CancelRoute, ArtificialRelease, ThrowSwitch, Block, Invitation, ChangeDirection,
                                  GiveConsent, CloseTrack, SetAutoWorking, Handover, RequestControl, AcceptControl, Reopen,
-                                 ShuntBeyond, ConsentBeyond, ForceChangeDirection, NabArrival>;
+                                 ShuntBeyond, ConsentBeyond, ForceChangeDirection, NabArrival, NabControl>;
 
 struct Command {
     std::uint64_t id = 0;
