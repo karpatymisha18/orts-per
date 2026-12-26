@@ -106,33 +106,33 @@ bool main_number(const std::string_view n) { return starts(n, "I") || starts(n, 
 
 // ------------------------------------------------------------ signal units
 
-// Signal function is derived from the matched RTSDB SignalUnit. UnitFlags
-// 1 and 5 designate station entries; 4 designates a physical block signal.
-// The RTSDB Name (signal liter) is the only fallback for other roles.
-// TDB/sigcfg model names and visual head families are not inspected.
+// Signal function uses both the matched RTSDB SignalUnit (name and
+// UnitFlags) and the TDB signal type. Some route packs identify repeater and
+// warning heads only by their T_Head_* model, not by the signal liter.
 bool roman_or_digit(const std::string_view letter) {
     return (letter.size() == 1 && ((letter[0] >= '0' && letter[0] <= '9') || letter[0] == 'I' || letter[0] == 'V' || letter[0] == 'X')) ||
            letter == "І";
 }
 
-SignalFunction classify(const std::string& raw, const std::uint32_t flags, bool& wrong_track) {
+SignalFunction classify(const std::string& raw, const std::string& raw_model, const std::uint32_t flags, bool& wrong_track) {
     wrong_track = false;
     const std::string name = cyrillic_lookalikes(raw);
-    // search_form folds case and Cyrillic/Latin look-alikes alike, so both
-    // "PredVhod" and "ПРЕДВХОД" reach the same family rule.
-    const std::string model = ui::search_form(name);
-    // Repeater and preliminary heads stay visible in the dispatcher diagram,
-    // but they are not physical intermediate AB signals.
-    if (starts(model, "predupr") || starts(model, "predup") || starts(model, "t_head_yg") ||
-        starts(model, "t_head_ps45_yg") || starts(model, "predvhod"))
+    // RTSDB Name is a signal liter; TrackItem::name is the TDB signal model.
+    // Both are folded so route packs using Latin look-alikes work as well.
+    const std::string liter = ui::search_form(name);
+    const std::string model = ui::search_form(cyrillic_lookalikes(raw_model));
+    const auto has = [&](const std::string_view prefix) { return starts(liter, prefix) || starts(model, prefix); };
+    // Ukrainian/Russian preliminary and repeater heads. T_Head_YG and
+    // T_Head_PS45_YG are exact families: do not swallow T_Head_YG_R/RW or
+    // T_Head_YGR (the latter belongs to automatic block signalling).
+    if (has("predupr") || has("predup") || has("predvhod") ||
+        liter == "t_head_yg" || model == "t_head_yg" ||
+        liter == "t_head_ps45_yg" || model == "t_head_ps45_yg")
         return SignalFunction::pre_entry;
-    // Explicit model families for physical intermediate AB signals.
-    if (starts(model, "prod") || starts(model, "t_head_yrg") ||
-        starts(model, "t_head_ygr") || starts(model, "proh"))
+    // Explicit model/liter families for physical intermediate AB signals.
+    if (has("prod") || has("t_head_yrg") || has("t_head_ygr") || has("proh"))
         return SignalFunction::block;
-    // Some route packs omit UnitFlags on entry heads; their model/liter still
-    // identifies the entrance unambiguously.
-    if (starts(model, "vhod"))
+    if (has("vhod"))
         return SignalFunction::entry;
     const auto l = letters(name);
     if (flags == 4) return SignalFunction::block;
@@ -465,13 +465,14 @@ RouteTrack route_track(const simulation::TrackNetwork& network, const formats::R
             if (unit >= 0 && static_cast<std::size_t>(unit) < database.signal_units.size())
                 s.unit_flags = database.signal_units[static_cast<std::size_t>(unit)].flags;
         }
+        std::string model_name;
         for (const auto item : object.items) {
             if (s.name.empty())
                 if (const auto it = names.find(item); it != names.end()) s.name = it->second;
+            if (model_name.empty() && item < tdb.items.size() && tdb.items[item].kind == formats::TrackItemKind::signal)
+                model_name = tdb.items[item].name;
         }
-        // Signal model names are deliberately ignored; only the matched RTSDB
-        // record (UnitFlags and Name) participates in classification.
-        s.function = classify(s.name, s.unit_flags, s.wrong_track);
+        s.function = classify(s.name, model_name, s.unit_flags, s.wrong_track);
         // Retain the identity even when this head must not become an
         // interlocking joint. It is drawn from the route's diagram source.
         const auto folded_name = ui::search_form(s.name);
@@ -482,8 +483,11 @@ RouteTrack route_track(const simulation::TrackNetwork& network, const formats::R
                (parity_name[lead] == 'i' || parity_name[lead] == 'v' || parity_name[lead] == 'x')) ++lead;
         parity_name.remove_prefix(lead);
         const bool parity_liter = parity_name.starts_with("n") || parity_name.starts_with("h") || parity_name.starts_with("ch");
+        // search_form turns both «ПН/ПЧ» and Latin «PN/PC» spellings into
+        // the same p+n/p+ch family; testing the original UTF-8 prefix missed
+        // route packs whose RTSDB names are Latin.
         s.repeater = s.function == SignalFunction::pre_entry ||
-                     (s.function == SignalFunction::block && s.name.starts_with("П") && parity_liter);
+                     (s.function == SignalFunction::block && folded_name.starts_with("p") && parity_liter);
         t.signals.push_back(std::move(s));
     }
     std::sort(t.signals.begin(), t.signals.end(), [](const auto& a, const auto& b) {
