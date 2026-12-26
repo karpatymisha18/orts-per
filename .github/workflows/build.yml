@@ -223,6 +223,9 @@ jobs:
             '7. Лента скоростемера без игры (таблица, профиль, автоанализ): tools\openrts-tape.exe.',
             '   The speed recorder tape without the game (table, profile, analysis): tools\openrts-tape.exe.',
             '',
+            '8. Редактор графа перегонов АБ / НАБ: tools\openrts-nab-editor.exe.',
+            '   Edit each stretch track as АБ or НАБ and configure both НАБ directions, 1ІД/2ІД and the pedal.',
+            '',
             'Подробности / details: INSTALL.md (русский), INSTALL_EN.md (English).'
           ) | Out-File -Encoding utf8BOM "$out/README_FIRST.txt"
 
