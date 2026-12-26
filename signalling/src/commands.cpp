@@ -1282,7 +1282,7 @@ void World::Impl::execute(const Command& command, Reply& reply) {
                     break;
                 case 4:
                     ++track.nab_aux_count;
-                    say(JournalKind::responsible, c.station,
+                    say(JournalKind::command, c.station,
                         trf("НАБ: auxiliary ВК operated at %s, track %s (operation %u)", in.at(c.station).name.c_str(), track_name.c_str(), track.nab_aux_count), by);
                     break;
                 default: break;
