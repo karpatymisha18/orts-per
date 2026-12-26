@@ -8,6 +8,9 @@
 #include <openrts/simulation/track_network.hpp>
 
 #include <algorithm>
+#include <cstdio>
+#include <cwchar>
+#include <memory>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -169,6 +172,8 @@ bool save_database(const fs::path& path, const std::string& original,
 #define GLFW_INCLUDE_NONE
 #include <windows.h>
 #include <shlobj.h>
+#include <objbase.h>
+#include <GL/gl.h>
 #include <GLFW/glfw3.h>
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
@@ -179,7 +184,7 @@ std::string utf8_name(const fs::path& p) {
     return std::string(reinterpret_cast<const char*>(u.data()), u.size());
 }
 
-std::optional<fs::path> choose_folder(const fs::path& initial) {
+std::optional<fs::path> choose_folder() {
     BROWSEINFOW bi{};
     bi.lpszTitle = L"Виберіть кореневу папку RTS";
     bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
@@ -197,7 +202,7 @@ struct NabEditorApp {
     fs::path root;
     std::string route;
     std::vector<std::string> routes;
-    openrts::core::Vfs vfs;
+    std::unique_ptr<openrts::core::Vfs> vfs;
     std::unique_ptr<openrts::simulation::TrackNetwork> network;
     openrts::formats::RouteDatabase database;
     std::shared_ptr<const sg::RouteLine> line;
@@ -232,18 +237,19 @@ struct NabEditorApp {
         if (root.empty() || route.empty()) { error = "Вкажіть папку RTS і маршрут."; return false; }
         std::error_code ec;
         if (!fs::is_directory(root / "ROUTES", ec)) { error = "У вибраній папці немає ROUTES."; return false; }
-        openrts::core::mount_installation(vfs, root, openrts::core::load_installation_config(root));
-        vfs.build_index();
+        vfs = std::make_unique<openrts::core::Vfs>();
+        openrts::core::mount_installation(*vfs, root, openrts::core::load_installation_config(root));
+        vfs->build_index();
         const auto vp = openrts::core::VirtualPath::parse("ROUTES/" + route);
         if (!vp) { error = "Некоректна назва маршруту."; return false; }
-        network = openrts::simulation::TrackNetwork::load(vfs, *vp, &error);
+        network = openrts::simulation::TrackNetwork::load(*vfs, *vp, &error);
         if (!network) return false;
-        const auto db = openrts::formats::route_database_file(vfs, *vp);
+        const auto db = openrts::formats::route_database_file(*vfs, *vp);
         if (!db) { error = "У маршруті не знайдено .rtsdb."; return false; }
-        const auto origin = vfs.origin(*db);
+        const auto origin = vfs->origin(*db);
         if (!origin || origin->archive) { error = "Маршрут у ZIP. Для редагування розпакуйте його в ROUTES."; return false; }
         database_path = origin->location;
-        const auto bytes = vfs.read(*db, &error);
+        const auto bytes = vfs->read(*db, &error);
         if (!bytes) return false;
         original = *bytes;
         database = openrts::formats::parse_route_database(original);
@@ -386,7 +392,7 @@ struct NabEditorApp {
         if (ImGui::InputText("##root", root_text, sizeof(root_text))) root = openrts::core::utf8_path(root_text);
         ImGui::SameLine();
         if (ImGui::Button("Огляд...")) {
-            if (auto selected = choose_folder(root)) {
+            if (auto selected = choose_folder()) {
                 root = *selected;
                 const auto u = root.u8string();
                 const std::string value(reinterpret_cast<const char*>(u.data()), u.size());
@@ -497,7 +503,7 @@ int run_graphical_editor(int argc, char** argv) {
         glfwSwapBuffers(window);
     }
     if (app.changed) {
-        const int answer = MessageBoxW(glfwGetWin32Window(window), L"Є незбережені зміни. Зберегти їх перед виходом?", L"Редактор АБ / НАБ", MB_YESNO | MB_ICONQUESTION);
+        const int answer = MessageBoxW(nullptr, L"Є незбережені зміни. Зберегти їх перед виходом?", L"Редактор АБ / НАБ", MB_YESNO | MB_ICONQUESTION);
         if (answer == IDYES) app.save();
     }
     ImGui_ImplOpenGL3_Shutdown();
