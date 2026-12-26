@@ -2406,6 +2406,10 @@ void Simulator::set_field(Field field) {
     impl_->outside_field = std::move(field);
 }
 
+void Simulator::set_nab_detectors(std::vector<NabDetectorBinding> bindings) {
+    impl_->world.set_nab_detectors(std::move(bindings));
+}
+
 void Simulator::set_switch(const SwitchId sw, const bool minus) {
     impl_->world.set_switch(sw, minus);
 }
