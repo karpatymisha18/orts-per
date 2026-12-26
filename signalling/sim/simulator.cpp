@@ -1812,10 +1812,9 @@ struct Simulator::Impl {
         arrivals(now);
         bots(now);
         automation(now);
-        // Remember each train head before this tick. The simulator has no RTS
-        // TrainPlace stream, so it reports the physical НАБ pedal itself when
-        // the head crosses the configured TDB item (real route) or the entry
-        // signal node (a hand-drawn training line).
+        // Remember each train head before this tick. The simulator reports
+        // the physical НАБ pedal when the head crosses the mapped TDB item on
+        // a real route, or the entry-signal node on a hand-drawn training line.
         std::map<TrainId, std::int64_t> head_before;
         for (const auto& t : trains)
             if (!t.edges.empty() && t.loco) head_before.emplace(t.id, at_mm(t));
@@ -1839,24 +1838,13 @@ struct Simulator::Impl {
                     ix(near.stretch) >= in.stretches.size() || near.stretch_track >= in.at(near.stretch).tracks.size() ||
                     in.at(near.stretch).tracks[near.stretch_track].block_system != StretchBlockSystem::semi_automatic) continue;
 
-                std::uint32_t pedal_node = signal.node;
-                double pedal_offset = 0.0;
-                bool pedal_forward = true;
-                const auto configured = std::find_if(line->nab_detectors.begin(), line->nab_detectors.end(),
-                    [&](const NabDetectorBinding& binding) { return binding.entry == static_cast<SignalId>(si); });
-                if (configured != line->nab_detectors.end()) {
-                    pedal_node = configured->pedal_node;
-                    pedal_offset = configured->pedal_offset;
-                    pedal_forward = configured->pedal_forward;
-                }
-                if (pedal_node == 0xFFFFFFFFu || pedal_node >= in.nodes.size()) continue;
-                const auto offset_mm = static_cast<std::int64_t>(std::llround(pedal_offset * 1000.0));
-                const auto pedal_mm = in.nodes[pedal_node].at_mm + (pedal_forward ? offset_mm : -offset_mm);
-                const bool crossed = (before < pedal_mm && after >= pedal_mm) || (before > pedal_mm && after <= pedal_mm);
-                const bool moved_increasing = after > before;
-                const bool expected_increasing = (signal.dir > 0) == pedal_forward;
-                if (crossed && moved_increasing == expected_increasing)
-                    field.pedal_passages.push_back(static_cast<SignalId>(si));
+                const auto configured = std::find_if(line->nab_pedals.begin(), line->nab_pedals.end(),
+                    [&](const NabPedalBinding& binding) { return binding.entry == static_cast<SignalId>(si); });
+                const auto pedal_mm = configured != line->nab_pedals.end()
+                    ? configured->at_mm : in.nodes[signal.node].at_mm;
+                const bool crossed = t.dir > 0 ? (before < pedal_mm && after >= pedal_mm)
+                                               : (before > pedal_mm && after <= pedal_mm);
+                if (crossed) field.pedal_passages.push_back(static_cast<SignalId>(si));
             }
         }
         std::sort(field.pedal_passages.begin(), field.pedal_passages.end());
