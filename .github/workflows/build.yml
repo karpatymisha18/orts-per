@@ -219,6 +219,8 @@ jobs:
             '',
             '6. АРМ ДСП / ДНЦ (пульт диспетчера и его тренажёр): openrts-arm.exe.',
             '   The АРМ ДСП / ДНЦ (the dispatcher console and its trainer): openrts-arm.exe.',
+            '   АБ-тренажёр: openrts-arm.exe --sim --line ".\arm-demo\sim-line.json5".',
+            '   НАБ-тренажёр (отдельная смешанная линия АБ/НАБ): openrts-arm.exe --sim --line ".\arm-demo\nab-training-line.json5".',
             '',
             '7. Лента скоростемера без игры (таблица, профиль, автоанализ): tools\openrts-tape.exe.',
             '   The speed recorder tape without the game (table, profile, analysis): tools\openrts-tape.exe.',
