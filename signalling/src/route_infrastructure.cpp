@@ -444,7 +444,20 @@ struct Builder {
     // A repeater («ПНI» before НI, «ПЧМ2» before ЧМ2): it shows another signal's aspect and ends
     // no section. The files give it a block signal's function; it stands inside a station.
     [[nodiscard]] bool repeater(const RouteTrack::Signal& s) const {
-        if (!s.repeater || s.piece >= t.pieces.size()) return false;
+        if (s.piece >= t.pieces.size()) return false;
+        bool is_repeater = s.repeater;
+        if (!is_repeater && s.function == SignalFunction::block) {
+            const auto folded = ui::search_form(s.name);
+            std::string_view parity = folded;
+            if (parity.starts_with("p")) parity.remove_prefix(1);
+            std::size_t lead = 0;
+            while (lead < parity.size() &&
+                   (parity[lead] == 'i' || parity[lead] == 'v' || parity[lead] == 'x')) ++lead;
+            parity.remove_prefix(lead);
+            const bool parity_liter = parity.starts_with("n") || parity.starts_with("h") || parity.starts_with("ch");
+            is_repeater = s.name.starts_with("П") && parity_liter;
+        }
+        if (!is_repeater) return false;
         return station_at(s.piece, std::clamp(s.offset, 0.0, t.pieces[s.piece].length)) != StationId::none;
     }
 
