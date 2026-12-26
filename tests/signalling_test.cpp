@@ -510,6 +510,11 @@ void test_nab_training_line(const std::shared_ptr<const sim::Line>& line) {
     set.route = straight_id;
     const auto opened = departure.command(set, {}, 0, &server);
     check(opened.outcome == Outcome::done, "the НАБ departure route opens: " + departure.why(opened));
+    // The command locks the route immediately; signal aspects are refreshed by world ticks.
+    departure.run(30);
+    const auto* departure_instance = departure.st().instance(opened.instance);
+    check(departure_instance && departure_instance->phase == Phase::open,
+          "the НАБ departure route reaches the open phase after locking");
     const auto departure_aspect = departure.st().signals[ix(straight->start)].shown;
     check(departure_aspect == Aspect::green,
           "an opened straight НАБ departure signal shows green, not yellow (actual=" +
