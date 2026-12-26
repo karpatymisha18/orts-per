@@ -1405,8 +1405,8 @@ struct Workplace::Impl {
             script_menu.clear();
         }
         if (ImGui::BeginMenu(tr("View"))) {
-            if (role == sg::Role::dsp && on_line) {
-                if (ImGui::MenuItem(tr("РНБ — керування перегоном"), nullptr, rnb_open)) {
+            if (role == sg::Role::dsp && client && station != sg::StationId::none) {
+                if (ImGui::MenuItem(tr("Перегін"), nullptr, rnb_open)) {
                     rnb_open = !rnb_open;
                     if (rnb_open) front.push_back("###rnb_panel");
                 }
@@ -2172,7 +2172,7 @@ struct Workplace::Impl {
     // The DSP's separate РНБ panel. Its lamps mirror the server's actual track occupancy,
     // entry approaches, signal aspects and direction state; departure buttons set real routes.
     void rnb_window() {
-        if (!rnb_open || role != sg::Role::dsp || !on_line || !client || station == sg::StationId::none) return;
+        if (!rnb_open || role != sg::Role::dsp || !client || station == sg::StationId::none) return;
         if (!ImGui::Begin((std::string(tr("РНБ — керування перегоном")) + "###rnb_panel").c_str(), &rnb_open)) {
             ImGui::End();
             return;
@@ -2287,6 +2287,31 @@ struct Workplace::Impl {
                     client->session.send(sg::NabControl{sid, static_cast<std::uint8_t>(k), station, 3});
                 ImGui::EndDisabled();
 
+                if (track.block_system == sg::StretchBlockSystem::automatic) {
+                    // АБ direction controls live in the same «Перегін» panel as НАБ controls.
+                    const auto track_id = static_cast<std::uint8_t>(k);
+                    const auto sender = current.dir > 0 ? stretch.a : stretch.b;
+                    const bool can_control = client->link && client->commands(station);
+                    ImGui::SeparatorText(tr("Керування АБ"));
+                    ImGui::BeginDisabled(!can_control || track.one_way || current.asked != 0 || current.changing_until != 0);
+                    if (ImGui::SmallButton(tr("Запросити зміну напрямку")))
+                        client->session.send(sg::ChangeDirection{sid, track_id});
+                    ImGui::EndDisabled();
+                    ImGui::SameLine();
+                    ImGui::BeginDisabled(!can_control || track.one_way || current.asked == -current.dir || current.changing_until != 0);
+                    if (ImGui::SmallButton(tr("Примусова зміна напрямку")))
+                        client->session.send(sg::ForceChangeDirection{sid, track_id});
+                    ImGui::EndDisabled();
+                    if (current.asked != 0 && current.changing_until == 0 && sender == station) {
+                        ImGui::BeginDisabled(!can_control);
+                        if (ImGui::SmallButton(tr("Дати згоду на зміну напрямку")))
+                            client->session.send(sg::GiveConsent{sid, track_id, true});
+                        ImGui::SameLine();
+                        if (ImGui::SmallButton(tr("Відмовити у згоді")))
+                            client->session.send(sg::GiveConsent{sid, track_id, false});
+                        ImGui::EndDisabled();
+                    }
+                }
                 for (const auto signal_id : track.signals) {
                     if (ix(signal_id) >= in.signals.size() || ix(signal_id) >= st.signals.size()) continue;
                     const auto& entry = in.at(signal_id);
