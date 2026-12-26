@@ -249,6 +249,20 @@ void test_nab_world_integration() {
     check(nab_restored.load(world.save()).empty() &&
               nab_restored.state().stretches[0][0].nab_aux_count == 1,
           "НАБ station state survives server save and restore");
+    Command direction_change;
+    direction_change.id = 10;
+    direction_change.actor.role = Role::server;
+    direction_change.body = ChangeDirection{static_cast<StretchId>(0), 0};
+    world.submit(direction_change);
+    tick_with({});
+    check(!output.replies.empty() && output.replies.back().outcome == Outcome::refused,
+          "АБ direction-change command is refused on a НАБ track");
+    direction_change.id = 11;
+    direction_change.body = GiveConsent{static_cast<StretchId>(0), 0, true};
+    world.submit(direction_change);
+    tick_with({});
+    check(!output.replies.empty() && output.replies.back().outcome == Outcome::refused,
+          "АБ direction-change consent is refused on a НАБ track");
 
     auto ab_infra = std::make_shared<Infrastructure>(*infra);
     ab_infra->stretches[0].tracks[0].block_system = StretchBlockSystem::automatic;
@@ -271,6 +285,14 @@ void test_nab_world_integration() {
     ab_tick({1, 0});
     ab_tick({0});
     check(!ab_world.state().signals[0].arrival_proved, "АБ never uses the НАБ arrival proving detector");
+    Command ab_nab;
+    ab_nab.id = 1;
+    ab_nab.actor.role = Role::server;
+    ab_nab.body = NabControl{static_cast<StretchId>(0), 0, static_cast<StationId>(0), 0};
+    ab_world.submit(ab_nab);
+    ab_tick({});
+    check(!ab_output.replies.empty() && ab_output.replies.back().outcome == Outcome::refused,
+          "НАБ consent controls are unavailable on an АБ track");
 }
 
 struct Rig {
