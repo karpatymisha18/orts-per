@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <cwchar>
 #include <memory>
 #include <optional>
@@ -449,7 +450,7 @@ struct NabEditorApp {
             const auto& selected_track_data = selected.tracks[selected_track];
             const std::string station_a = station_name(in, selected.a);
             const std::string station_b = station_name(in, selected.b);
-            auto edit_direction = [&](const char* title, const std::string& from, const std::string& to, const char* suffix) {
+            auto edit_direction = [&](const char* title, const std::string& from, const std::string& to, const char* suffix, const std::size_t direction_index) {
                 ImGui::PushID(suffix);
                 ImGui::Text("%s: %s → %s · колія %s", title, from.c_str(), to.c_str(), selected_track_data.name.c_str());
                 auto it = std::find_if(database.nab_directions.begin(), database.nab_directions.end(), [&](const auto& d) {
@@ -462,34 +463,37 @@ struct NabEditorApp {
                     it = std::prev(database.nab_directions.end());
                     changed = true;
                 }
-                static char entry[128]{}, exit_signal[128]{};
-                static char editor_key[512]{};
-                static std::uint32_t first = 0xFFFFFFFFu, second = 0xFFFFFFFFu, pedal = 0xFFFFFFFFu;
+                static char entry[2][128]{}, exit_signal[2][128]{};
+                static char editor_key[2][512]{};
+                static std::uint32_t first[2]{0xFFFFFFFFu, 0xFFFFFFFFu};
+                static std::uint32_t second[2]{0xFFFFFFFFu, 0xFFFFFFFFu};
+                static std::uint32_t pedal[2]{0xFFFFFFFFu, 0xFFFFFFFFu};
+                const auto d = direction_index;
                 char key[512]{};
                 std::snprintf(key, sizeof(key), "%s|%s|%s", from.c_str(), to.c_str(), selected_track_data.name.c_str());
-                if (std::strcmp(editor_key, key) != 0) {
-                    std::snprintf(editor_key, sizeof(editor_key), "%s", key);
-                    std::snprintf(entry, sizeof(entry), "%s", it->entry_signal.c_str());
-                    std::snprintf(exit_signal, sizeof(exit_signal), "%s", it->exit_signal.c_str());
-                    first = it->first_circuit; second = it->second_circuit; pedal = it->arrival_pedal;
+                if (std::strcmp(editor_key[d], key) != 0) {
+                    std::snprintf(editor_key[d], sizeof(editor_key[d]), "%s", key);
+                    std::snprintf(entry[d], sizeof(entry[d]), "%s", it->entry_signal.c_str());
+                    std::snprintf(exit_signal[d], sizeof(exit_signal[d]), "%s", it->exit_signal.c_str());
+                    first[d] = it->first_circuit; second[d] = it->second_circuit; pedal[d] = it->arrival_pedal;
                 }
                 bool edited = false;
-                edited |= ImGui::InputText("Вхідний сигнал (назва)", entry, sizeof(entry));
-                edited |= ImGui::InputText("Вихідний сигнал (назва)", exit_signal, sizeof(exit_signal));
+                edited |= ImGui::InputText("Вхідний сигнал (назва)", entry[d], sizeof(entry[d]));
+                edited |= ImGui::InputText("Вихідний сигнал (назва)", exit_signal[d], sizeof(exit_signal[d]));
                 ImGui::Text("ID рейкових кіл / педалі — TrItem ID з TDB; FFFFFFFF = не задано");
-                edited |= ImGui::InputScalar("Перше коло (1ІД)", ImGuiDataType_U32, &first);
-                edited |= ImGui::InputScalar("Друге коло (2ІД)", ImGuiDataType_U32, &second);
-                edited |= ImGui::InputScalar("Педаль прибуття", ImGuiDataType_U32, &pedal);
+                edited |= ImGui::InputScalar("Перше коло (1ІД)", ImGuiDataType_U32, &first[d]);
+                edited |= ImGui::InputScalar("Друге коло (2ІД)", ImGuiDataType_U32, &second[d]);
+                edited |= ImGui::InputScalar("Педаль прибуття", ImGuiDataType_U32, &pedal[d]);
                 if (edited) {
-                    it->entry_signal = entry; it->exit_signal = exit_signal;
-                    it->first_circuit = first; it->second_circuit = second; it->arrival_pedal = pedal;
+                    it->entry_signal = entry[d]; it->exit_signal = exit_signal[d];
+                    it->first_circuit = first[d]; it->second_circuit = second[d]; it->arrival_pedal = pedal[d];
                     changed = true;
                 }
                 ImGui::Separator();
                 ImGui::PopID();
             };
-            edit_direction("Напрямок 1", station_a, station_b, "nab_a_b");
-            edit_direction("Напрямок 2", station_b, station_a, "nab_b_a");
+            edit_direction("Напрямок 1", station_a, station_b, "nab_a_b", 0);
+            edit_direction("Напрямок 2", station_b, station_a, "nab_b_a", 1);
         }
         ImGui::Text("Легенда: зелений — АБ за маршрутом; синій — примусово АБ; жовтий — НАБ; * — ручне налаштування.");
         ImGui::Text("Після збереження перезапустіть сервер або перебудуйте лінію, щоб застосувати зміни.");
