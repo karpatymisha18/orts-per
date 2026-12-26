@@ -1393,7 +1393,6 @@ std::span<const TextPair> signalling_texts() {
         {"Arrival block signal is sent from %s", "Блокировочный сигнал прибытия передан от %s"},
         {"the arrival proving relay ФП is not set", "реле подтверждения прибытия ФП не включено"},
         {"the neighbouring station has not given НАБ consent for %s", "соседняя станция не дала согласие НАБ для %s"},
-        {"the neighbouring station has not given НАБ consent for %s", "соседняя станция не дала согласие НАБ для %s"},
         {"give consent", "дать согласие"},
         {"cancel consent", "отменить согласие"},
         {"call neighbour", "вызвать соседнюю станцию"},
