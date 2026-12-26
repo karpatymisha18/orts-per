@@ -80,7 +80,13 @@ std::vector<LineChoice> trainer_lines(const fs::path& folder) {
     for (const auto& entry : fs::directory_iterator(folder, ec)) {
         if (!entry.is_regular_file(ec)) continue;
         const std::string name = utf8(entry.path().filename());
-        if (!name.starts_with("sim-") || !name.ends_with(".json5") || name.ends_with(".layout.json5")) continue;
+        // Both the original simulator exercises (sim-*.json5) and named
+        // training lines such as nab-training-line.json5 are selectable from
+        // File → Training line. JSON is a valid subset of JSON5 here.
+        const bool training_name = name.starts_with("sim-") || name == "nab-training-line.json5" ||
+                                   name == "nab-training-line.json";
+        const bool training_extension = name.ends_with(".json5") || name.ends_with(".json");
+        if (!training_name || !training_extension || name.ends_with(".layout.json5")) continue;
         const auto text = read_file(entry.path());
         if (!text) continue;
         const auto parsed = core::json5::parse(*text);
