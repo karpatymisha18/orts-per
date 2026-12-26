@@ -158,6 +158,22 @@ RouteDatabase parse_route_database(const std::string_view bytes) {
         from.begin = block->end + 1;
         if (from.begin >= from.end) break;
     }
+    // OpenRTS НАБ detector wiring: one record per direction and track.
+    for (TextRange from{0, t.size()}; const auto block = rts_find(t, "openrtsnabdirection", from);) {
+        RouteNabDirection direction;
+        direction.station_from = text_of(*block, "stationfrom");
+        direction.station_to = text_of(*block, "stationto");
+        direction.track = text_of(*block, "track");
+        direction.entry_signal = text_of(*block, "entrysignal");
+        direction.exit_signal = text_of(*block, "exitsignal");
+        direction.first_circuit = number_of(*block, "firstcircuit", 10);
+        direction.second_circuit = number_of(*block, "secondcircuit", 10);
+        direction.arrival_pedal = number_of(*block, "arrivalpedal", 10);
+        if (!direction.station_from.empty() && !direction.station_to.empty() && !direction.track.empty())
+            database.nab_directions.push_back(std::move(direction));
+        from.begin = block->end + 1;
+        if (from.begin >= from.end) break;
+    }
     return database;
 }
 
@@ -298,6 +314,20 @@ std::string write_route_database(const std::string_view original, const RouteDat
         text += "\tStationB ( \"" + setting.station_b + "\" )\r\n";
         text += "\tTrack ( \"" + setting.track + "\" )\r\n";
         text += "\tSystem ( " + std::to_string(setting.system == 0 ? 0 : 1) + " )\r\n";
+        text += ")\r\n";
+    }
+    // Persist explicit НАБ wiring. IDs are TrackDatabase item IDs; the
+    // sentinel 0xFFFFFFFF means that a detector input has not been assigned.
+    for (const auto& direction : database.nab_directions) {
+        text += "\r\nOpenRTSNabDirection (\r\n";
+        text += "\tStationFrom ( \"" + direction.station_from + "\" )\r\n";
+        text += "\tStationTo ( \"" + direction.station_to + "\" )\r\n";
+        text += "\tTrack ( \"" + direction.track + "\" )\r\n";
+        text += "\tEntrySignal ( \"" + direction.entry_signal + "\" )\r\n";
+        text += "\tExitSignal ( \"" + direction.exit_signal + "\" )\r\n";
+        text += "\tFirstCircuit ( " + std::to_string(direction.first_circuit) + " )\r\n";
+        text += "\tSecondCircuit ( " + std::to_string(direction.second_circuit) + " )\r\n";
+        text += "\tArrivalPedal ( " + std::to_string(direction.arrival_pedal) + " )\r\n";
         text += ")\r\n";
     }
     // The types after the header line (and the blank lines after it).
