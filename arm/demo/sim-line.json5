@@ -35,7 +35,7 @@
   ],
   stretches: [
     {name: "подход к Сосновке", b: "Сосновка", block_m: 1200},
-    {name: "Сосновка — Берёзово", a: "Сосновка", b: "Берёзово", middle: 1, block_system: "nab", running: {passenger: 300, freight: 420, suburban: 360}},
+    {name: "Сосновка — Берёзово", a: "Сосновка", b: "Берёзово", middle: 1, running: {passenger: 300, freight: 420, suburban: 360}},
     {name: "Берёзово — Липовая", a: "Берёзово", b: "Липовая", middle: 2, running: {passenger: 360, freight: 480, suburban: 420}},
     {name: "Липовая — Кедровая", a: "Липовая", b: "Кедровая", middle: 2, running: {passenger: 300, freight: 480, suburban: 420}},
     {name: "подход к Кедровой", a: "Кедровая", block_m: 1200},
