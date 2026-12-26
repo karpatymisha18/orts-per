@@ -156,6 +156,7 @@ std::string describe(const Reason& r, const Infrastructure& in, const State* st)
                    s.c_str());
     case ReasonCode::nab_not_proved: return tr("the arrival proving relay ФП is not set");
     case ReasonCode::signal_not_closed: return trf("entry signal %s is not closed", s.c_str());
+    case ReasonCode::nab_consent_missing: return trf("the neighbouring station has not given НАБ consent for %s", s.c_str());
     }
     return {};
 }
