@@ -517,6 +517,58 @@ struct NabEditorApp {
             edit_direction("Напрямок 1", station_a, station_b, "nab_a_b", 0);
             edit_direction("Напрямок 2", station_b, station_a, "nab_b_a", 1);
         }
+        ImGui::Separator();
+        ImGui::Text("Таблиця прив'язок НАБ — усі напрямки маршруту");
+        ImGui::TextWrapped("Кожен рядок — один напрямок однієї колії. ID 1ІД, 2ІД і педалі — TrItem ID з TDB. Зміни потрапляють у .rtsdb після натискання «Зберегти .rtsdb».");
+        const ImGuiTableFlags nab_table_flags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
+            ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp;
+        if (ImGui::BeginTable("nab_direction_bindings", 8, nab_table_flags, ImVec2(0, 260))) {
+            ImGui::TableSetupColumn("Станція від", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+            ImGui::TableSetupColumn("Станція до", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+            ImGui::TableSetupColumn("Колія", ImGuiTableColumnFlags_WidthFixed, 65.0f);
+            ImGui::TableSetupColumn("Вхідний СВ", ImGuiTableColumnFlags_WidthStretch, 0.9f);
+            ImGui::TableSetupColumn("Вихідний СВ", ImGuiTableColumnFlags_WidthStretch, 0.9f);
+            ImGui::TableSetupColumn("1ІД · TDB ID", ImGuiTableColumnFlags_WidthFixed, 105.0f);
+            ImGui::TableSetupColumn("2ІД · TDB ID", ImGuiTableColumnFlags_WidthFixed, 105.0f);
+            ImGui::TableSetupColumn("Педаль · TDB ID", ImGuiTableColumnFlags_WidthFixed, 110.0f);
+            ImGui::TableHeadersRow();
+            for (std::size_t row = 0; row < database.nab_directions.size(); ++row) {
+                auto& d = database.nab_directions[row];
+                ImGui::PushID(static_cast<int>(row));
+                ImGui::TableNextRow();
+                ImGui::TableSetColumnIndex(0);
+                char from[192]{};
+                std::snprintf(from, sizeof(from), "%s", d.station_from.c_str());
+                if (ImGui::InputText("##from", from, sizeof(from))) { d.station_from = from; changed = true; }
+                ImGui::TableSetColumnIndex(1);
+                char to[192]{};
+                std::snprintf(to, sizeof(to), "%s", d.station_to.c_str());
+                if (ImGui::InputText("##to", to, sizeof(to))) { d.station_to = to; changed = true; }
+                ImGui::TableSetColumnIndex(2);
+                char track[48]{};
+                std::snprintf(track, sizeof(track), "%s", d.track.c_str());
+                if (ImGui::InputText("##track", track, sizeof(track))) { d.track = track; changed = true; }
+                ImGui::TableSetColumnIndex(3);
+                char entry[128]{};
+                std::snprintf(entry, sizeof(entry), "%s", d.entry_signal.c_str());
+                if (ImGui::InputText("##entry", entry, sizeof(entry))) { d.entry_signal = entry; changed = true; }
+                ImGui::TableSetColumnIndex(4);
+                char exit_signal[128]{};
+                std::snprintf(exit_signal, sizeof(exit_signal), "%s", d.exit_signal.c_str());
+                if (ImGui::InputText("##exit", exit_signal, sizeof(exit_signal))) { d.exit_signal = exit_signal; changed = true; }
+                ImGui::TableSetColumnIndex(5);
+                std::uint32_t first = d.first_circuit;
+                if (ImGui::InputScalar("##first", ImGuiDataType_U32, &first)) { d.first_circuit = first; changed = true; }
+                ImGui::TableSetColumnIndex(6);
+                std::uint32_t second = d.second_circuit;
+                if (ImGui::InputScalar("##second", ImGuiDataType_U32, &second)) { d.second_circuit = second; changed = true; }
+                ImGui::TableSetColumnIndex(7);
+                std::uint32_t pedal = d.arrival_pedal;
+                if (ImGui::InputScalar("##pedal", ImGuiDataType_U32, &pedal)) { d.arrival_pedal = pedal; changed = true; }
+                ImGui::PopID();
+            }
+            ImGui::EndTable();
+        }
         ImGui::Text("Легенда: зелений — АБ за маршрутом; синій — примусово АБ; жовтий — НАБ; * — ручне налаштування.");
         ImGui::Text("Після збереження перезапустіть сервер або перебудуйте лінію, щоб застосувати зміни.");
         ImGui::End();
