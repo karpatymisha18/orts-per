@@ -466,14 +466,20 @@ RouteTrack route_track(const simulation::TrackNetwork& network, const formats::R
                 s.unit_flags = database.signal_units[static_cast<std::size_t>(unit)].flags;
         }
         std::string model_name;
+        std::vector<std::string> signal_models;
         for (const auto item : object.items) {
+            if (item < tdb.items.size() && tdb.items[item].kind == formats::TrackItemKind::signal) {
+                signal_models.push_back(tdb.items[item].name);
+                if (model_name.empty()) model_name = tdb.items[item].name;
+            }
             if (s.name.empty())
                 if (const auto it = names.find(item); it != names.end()) s.name = it->second;
-            if (model_name.empty() && item < tdb.items.size() && tdb.items[item].kind == formats::TrackItemKind::signal)
-                model_name = tdb.items[item].name;
         }
-        // A few route packs have no named RTSDB unit for a repeater. Keep
-        // its TDB model as a visible fallback label rather than dropping it.
+        // Keep the original v0.76.1 lens extraction from every TDB signal
+        // item. SignalUnits supply the liter/function; the TDB model supplies
+        // the head's lenses and remains a fallback for unnamed route-pack
+        // repeaters and warning heads.
+        s.lenses = lenses_of(signal_models);
         if (s.name.empty()) s.name = model_name;
         s.function = classify(s.name, model_name, s.unit_flags, s.wrong_track);
         // Retain the identity even when this head must not become an
