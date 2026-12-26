@@ -286,7 +286,10 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
                         const auto previous = previous_heads.find(t.id);
                         if (previous == previous_heads.end() || previous->second.first != head.node) continue;
                         const double before = previous->second.second, after = head_offset, pedal = detector.pedal_offset;
-                        if ((before < pedal && after >= pedal) || (before > pedal && after <= pedal))
+                        const bool crossed = (before < pedal && after >= pedal) || (before > pedal && after <= pedal);
+                        const bool moved_increasing = after > before;
+                        const bool expected_increasing = (in.at(detector.entry).dir > 0) == detector.pedal_forward;
+                        if (crossed && moved_increasing == expected_increasing)
                             field.pedal_passages.push_back(detector.entry);
                     }
                 }
