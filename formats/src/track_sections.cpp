@@ -201,12 +201,33 @@ TrackSectionLibrary parse_track_sections(const std::string_view bytes) {
 }
 
 TrackSectionLibrary load_track_sections(const core::Vfs& vfs, const core::VirtualPath& route) {
+    const auto global_path = core::VirtualPath::parse("GLOBAL/tsection.dat");
+    if (!global_path)
+        return {.error = "internal error: cannot form GLOBAL/tsection.dat"};
+    if (!vfs.exists(*global_path))
+        return {.error = "missing GLOBAL/tsection.dat. Install the global track-section library required by this route (XTracks 3.20 or the route author's specified track library) into the game's GLOBAL folder."};
+
     std::string error;
-    const auto global = vfs.read(*core::VirtualPath::parse("GLOBAL/tsection.dat"), &error);
-    if (!global) return {.error = error};
+    const auto global = vfs.read(*global_path, &error);
+    if (!global)
+        return {.error = "cannot read GLOBAL/tsection.dat: " + error};
     auto library = parse_track_sections(*global);
-    if (const auto local = route.resolve(std::string_view("tsection.dat"))) {
-        if (const auto bytes = vfs.read(*local)) library.merge(parse_track_sections(*bytes));
+    if (!library.ok())
+        return {.error = "cannot parse GLOBAL/tsection.dat: " + library.error};
+    if (library.sections.empty())
+        return {.error = "GLOBAL/tsection.dat contains no TrackSection definitions; install a complete global track-section library (the route documentation requires XTracks 3.20)."};
+
+    if (const auto local = route.resolve(std::string_view("tsection.dat")); local && vfs.exists(*local)) {
+        const auto bytes = vfs.read(*local, &error);
+        if (!bytes)
+            return {.error = "cannot read route-local tsection.dat: " + error};
+        auto additions = parse_track_sections(*bytes);
+        if (!additions.ok())
+            return {.error = "cannot parse route-local tsection.dat: " + additions.error};
+        // A route-local file may contain only a small list of additions. Its
+        // definitions override GLOBAL by index; the TDB check below verifies
+        // that every section/shape actually used by this route exists.
+        library.merge(std::move(additions));
     }
     return library;
 }
