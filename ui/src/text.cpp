@@ -20,6 +20,9 @@ std::atomic<UiLanguage> current{UiLanguage::russian};
 const std::unordered_map<std::string_view, const char*>& russian() {
     static std::unordered_map<std::string_view, const char*> table{
         {"Track control (Ctrl+Alt+F7)", "Трек-контроль (Ctrl+Alt+F7)"},
+        {"the interlocking on the route: %zu НАБ direction(s) bound to real 1ІД/2ІД circuits and a TDB pedal", "%zu направлений НАБ привязано к реальным рельсовым цепям 1ІД/2ІД и педали TDB"},
+        {"НАБ: arrival pedal at %s operated", "НАБ: сработала педаль прибытия у %s"},
+        {"НАБ: ФП proved at %s after the circuit sequence and arrival pedal", "НАБ: ФП подтверждена у %s после последовательности рельсовых цепей и педали прибытия"},
         {"A train here may have several owners: a coupling or the dispatcher makes a player one; each sits in his own cab.",
          "Здесь у поезда может быть несколько владельцев: совладельцем делает сцепка или диспетчер; каждый сидит в своей кабине."},
         {"You drive train %s; the server computes it.", "Вы машинист поезда %s; поезд считает сервер."},
