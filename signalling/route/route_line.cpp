@@ -424,11 +424,19 @@ RouteLineResult build_route_line(const simulation::TrackNetwork& network, const 
         const auto& b = line->infra->at(second);
         const auto& signal = line->infra->at(entry);
         const auto& near = line->infra->at(signal.behind);
+        const auto near_edge = line->infra->out(signal.node, -signal.dir)[0];
+        bool first_is_adjacent = false;
+        if (near_edge != no_edge && line->infra->edges[near_edge].section == second) {
+            const auto outer_node = line->infra->far_node(near_edge, -signal.dir);
+            const auto* outer_edges = line->infra->out(outer_node, -signal.dir);
+            for (const auto outer_edge : *outer_edges)
+                if (outer_edge != no_edge && line->infra->edges[outer_edge].section == first) first_is_adjacent = true;
+        }
         if (a.kind != SectionKind::block || b.kind != SectionKind::block ||
             a.stretch != near.stretch || b.stretch != near.stretch ||
             a.stretch_track != near.stretch_track || b.stretch_track != near.stretch_track ||
-            second != signal.behind) {
-            line->report.notes.push_back("НАБ " + config.entry_signal + ": 1ІД/2ІД не відповідають блок-ділянкам цього входу");
+            second != signal.behind || !first_is_adjacent) {
+            line->report.notes.push_back("НАБ " + config.entry_signal + ": 1ІД має бути сусідньою блок-ділянкою перед 2ІД");
             continue;
         }
         const auto pedal_edge = line->binding.edge_at(pedal->first, pedal->second);
