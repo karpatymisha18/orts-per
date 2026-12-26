@@ -25,6 +25,24 @@ std::int64_t milli(double metres) {
     return std::llround(metres * 1000.0);
 }
 
+// .rtsdb names are authored text. Ignore harmless case and spacing differences
+// when joining OpenRTSBlockSystem records to the topology-derived stretch.
+std::string block_key(std::string_view value) {
+    std::string key;
+    key.reserve(value.size());
+    bool pending_space = false;
+    for (const unsigned char c : value) {
+        if (c == ' ' || c == '\\t' || c == '\\r' || c == '\\n') {
+            pending_space = !key.empty();
+            continue;
+        }
+        if (pending_space) key.push_back(' ');
+        pending_space = false;
+        key.push_back(c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : static_cast<char>(c));
+    }
+    return key;
+}
+
 // Union-find with parity: way[e] = parity * way[root].
 struct ParityUnion {
     std::vector<std::uint32_t> parent;
@@ -1528,10 +1546,15 @@ struct Builder {
                     : tr.nab_signal_count > 0 ? StretchBlockSystem::semi_automatic : StretchBlockSystem::unknown;
                 const auto station_a = st.a != StationId::none && ix(st.a) < in.stations.size() ? in.at(st.a).name : std::string{};
                 const auto station_b = st.b != StationId::none && ix(st.b) < in.stations.size() ? in.at(st.b).name : std::string{};
+                const auto key_a = block_key(station_a);
+                const auto key_b = block_key(station_b);
+                const auto key_track = block_key(tr.name);
                 for (const auto& setting : opt.block_systems) {
-                    const bool same_ends = (setting.station_a == station_a && setting.station_b == station_b) ||
-                                            (setting.station_a == station_b && setting.station_b == station_a);
-                    if (same_ends && setting.track == tr.name) {
+                    const auto setting_a = block_key(setting.station_a);
+                    const auto setting_b = block_key(setting.station_b);
+                    const bool same_ends = (setting_a == key_a && setting_b == key_b) ||
+                                            (setting_a == key_b && setting_b == key_a);
+                    if (same_ends && block_key(setting.track) == key_track) {
                         tr.block_system = setting.system;
                         break;
                     }
