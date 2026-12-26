@@ -1416,7 +1416,7 @@ struct Workplace::Impl {
                     crossings_open = !crossings_open;
                     if (crossings_open) front.push_back("###line_crossings");
                 }
-                if (ImGui::MenuItem(tr("Block systems on stretches"), nullptr, block_systems_open)) {
+                if (ImGui::MenuItem(tr("Інформація про системи блокування"), nullptr, block_systems_open)) {
                     block_systems_open = !block_systems_open;
                     if (block_systems_open) front.push_back("###stretch_block_systems");
                 }
@@ -2416,7 +2416,7 @@ struct Workplace::Impl {
     // The DNC's view of each stretch's derived signalling system.
     void block_systems_window() {
         if (!block_systems_open || role != sg::Role::dnc || !on_line || !line || !line->infra) return;
-        if (!ImGui::Begin((std::string(tr("Block systems on stretches")) + "###stretch_block_systems").c_str(), &block_systems_open)) {
+        if (!ImGui::Begin((std::string(tr("Інформація про системи блокування")) + "###stretch_block_systems").c_str(), &block_systems_open)) {
             ImGui::End();
             return;
         }
@@ -2425,7 +2425,7 @@ struct Workplace::Impl {
         if (in.stretches.empty()) {
             ui::wrapped_hint(tr("No stretches were derived for this route."));
         } else {
-            ui::wrapped_hint(tr("Counts are per physical track: real through heads for АБ and warning/preliminary heads for НАБ. Direction controls are available for both systems."));
+            ui::wrapped_hint(tr("Read-only overview of АБ and НАБ by physical track. All dispatcher controls are in the shared «Перегін» window."));
             for (std::size_t i = 0; i < in.stretches.size(); ++i) {
                 const auto& stretch = in.stretches[i];
                 ImGui::PushID(static_cast<int>(i));
@@ -2447,23 +2447,6 @@ struct Workplace::Impl {
                             ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "%s", tr("Direction is changing"));
                         else if (current.asked != 0)
                             ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "%s", tr("Direction change requested"));
-                        const auto stretch_id = static_cast<sg::StretchId>(i);
-                        const auto track_id = static_cast<std::uint8_t>(k);
-                        if (ImGui::SmallButton(tr("Change direction")))
-                            client->session.send(sg::ChangeDirection{stretch_id, track_id});
-                        ImGui::SameLine();
-                        if (ImGui::SmallButton(tr("Force direction change")))
-                            client->session.send(sg::ForceChangeDirection{stretch_id, track_id});
-                        if (current.asked != 0 && current.changing_until == 0) {
-                            const auto sender = current.dir > 0 ? stretch.a : stretch.b;
-                            if (sender != sg::StationId::none && client->commands(sender)) {
-                                if (ImGui::SmallButton(tr("Give consent")))
-                                    client->session.send(sg::GiveConsent{stretch_id, track_id, true});
-                                ImGui::SameLine();
-                                if (ImGui::SmallButton(tr("Refuse consent")))
-                                    client->session.send(sg::GiveConsent{stretch_id, track_id, false});
-                            }
-                        }
                     }
                     ImGui::PopID();
                 }
