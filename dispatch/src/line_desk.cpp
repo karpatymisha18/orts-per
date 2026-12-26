@@ -639,9 +639,11 @@ void LineDesk::draw(const Fonts& fonts, const double time, const bool bar) {
                             if (station == sg::StationId::none) return;
                             ImGui::Text("НАБ · %s:", title);
                             lamp(title[0] == 'A' ? "НДС" : "ЧДС", consent);
-                            lamp(title[0] == 'A' ? "ЧПС" : "НПС", title[0] == 'A' ? nab.nab_consent_b_to_a : nab.nab_consent_a_to_b);
+                            lamp(title[0] == 'A' ? "ЧПС" : "НПС", title[0] == 'A' ? nab.nab_consent_a_to_b : nab.nab_consent_b_to_a);
                             lamp(title[0] == 'A' ? "НПО" : "ЧПО", title[0] == 'A' ? nab.nab_departed_a_to_b : nab.nab_departed_b_to_a);
                             lamp(title[0] == 'A' ? "ЧПП" : "НПП", title[0] == 'A' ? nab.nab_departed_b_to_a : nab.nab_departed_a_to_b);
+                            lamp("КВ", call);
+                            lamp("виклик сусіда", title[0] == 'A' ? nab.nab_call_b : nab.nab_call_a);
                             ImGui::NewLine();
                             const bool allowed = client_.link && client_.commands(station);
                             ImGui::BeginDisabled(!allowed);
@@ -659,8 +661,8 @@ void LineDesk::draw(const Fonts& fonts, const double time, const bool bar) {
                             ImGui::EndDisabled();
                             ImGui::NewLine();
                         };
-                        controls(stretch.a, "A", nab.nab_consent_a_to_b, nab.nab_call_a);
-                        controls(stretch.b, "B", nab.nab_consent_b_to_a, nab.nab_call_b);
+                        controls(stretch.a, "A", nab.nab_consent_b_to_a, nab.nab_call_a);
+                        controls(stretch.b, "B", nab.nab_consent_a_to_b, nab.nab_call_b);
                     }
                     ImGui::Unindent(12.0f);
                 }
