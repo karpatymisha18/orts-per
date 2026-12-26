@@ -755,8 +755,12 @@ Aspect World::Impl::aspect(SignalId id) const {
                 // НАБ departure permission is proved by the block apparatus and consent,
                 // not by the next station's entry signal. A red entry at the far end must
                 // therefore not downgrade an opened НАБ exit signal to yellow.
-                if (nab_departure) a = Aspect::green;
-                else if (two_yellows(in, r)) a = next_open ? Aspect::two_yellow_flashing : Aspect::two_yellow;
+                if (nab_departure) {
+                    // The far station's entry signal does not govern a straight НАБ departure.
+                    // A diverging route still retains its two-yellow indication.
+                    if (two_yellows(in, r)) a = next_open ? Aspect::two_yellow_flashing : Aspect::two_yellow;
+                    else a = reduced(r.next_signal) ? Aspect::yellow_flashing : Aspect::green;
+                } else if (two_yellows(in, r)) a = next_open ? Aspect::two_yellow_flashing : Aspect::two_yellow;
                 else if (!next_open) a = Aspect::yellow;
                 else a = reduced(r.next_signal) ? Aspect::yellow_flashing : Aspect::green;
                 if (by_cab_signal(r)) a = with_white(a);
