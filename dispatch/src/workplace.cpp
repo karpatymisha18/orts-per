@@ -2293,10 +2293,13 @@ struct Workplace::Impl {
                     const auto& signal_state = st.signals[ix(signal_id)];
                     if (entry.station != station || entry.kind != sg::SignalKind::entry) continue;
                     ImGui::SameLine();
+                    ImGui::TextColored(signal_state.arrival_pedal_seen ? white : dim, "%s %s",
+                                       signal_state.arrival_pedal_seen ? "●" : "○", entry.dir > 0 ? "НП" : "ЧП");
+                    ImGui::SameLine();
                     ImGui::TextColored(signal_state.arrival_proved ? white : dim, "%s ФП",
                                        signal_state.arrival_proved ? "●" : "○");
-                    const bool can_arrive = signal_state.arrival_proved && signal_state.shown == sg::Aspect::red &&
-                                            can_control;
+                    const bool can_arrive = signal_state.arrival_pedal_seen && signal_state.arrival_proved &&
+                                            signal_state.shown == sg::Aspect::red && can_control;
                     ImGui::BeginDisabled(!can_arrive);
                     ImGui::SameLine();
                     if (ImGui::SmallButton(entry.dir > 0 ? "НДП" : "ЧДП"))
