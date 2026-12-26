@@ -431,7 +431,16 @@ RouteLineResult build_route_line(const simulation::TrackNetwork& network, const 
             line->report.notes.push_back("НАБ " + config.entry_signal + ": 1ІД/2ІД не відповідають блок-ділянкам цього входу");
             continue;
         }
-        line->nab_detectors.push_back({entry, first, second, pedal->first, pedal->second});
+        const auto pedal_edge = line->binding.edge_at(pedal->first, pedal->second);
+        const auto pedal_spans = line->binding.pieces.find(pedal->first);
+        if (pedal_edge == no_edge || pedal_spans == line->binding.pieces.end()) {
+            line->report.notes.push_back("НАБ " + config.entry_signal + ": педаль не лежить на прив'язаній ділянці колії");
+            continue;
+        }
+        const auto pedal_span = std::find_if(pedal_spans->second.begin(), pedal_spans->second.end(),
+                                             [&](const RouteBinding::Span& span) { return span.edge == pedal_edge; });
+        if (pedal_span == pedal_spans->second.end()) continue;
+        line->nab_detectors.push_back({entry, first, second, pedal->first, pedal->second, pedal_span->forward});
     }
     result.line = std::move(line);
     return result;
