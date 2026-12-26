@@ -647,11 +647,17 @@ void LineDesk::draw(const Fonts& fonts, const double time, const bool bar) {
                             ImGui::NewLine();
                             const bool departure_in_progress = nab.nab_departed_a_to_b || nab.nab_departed_b_to_a;
                             const bool allowed = client_.link && client_.commands(station);
-                            ImGui::BeginDisabled(!allowed || departure_in_progress);
+                            ImGui::BeginDisabled(!allowed || departure_in_progress || consent);
                             ImGui::SameLine();
-                            if (ImGui::SmallButton((std::string(consent ? "Скасувати згоду##nab_cancel_" : "Дати згоду##nab_give_") +
+                            if (ImGui::SmallButton((std::string("Дати згоду##nab_give_") +
                                                     std::to_string(s) + "_" + std::to_string(k) + "_" + title).c_str()))
-                                send(sg::NabControl{static_cast<sg::StretchId>(s), static_cast<std::uint8_t>(k), station, static_cast<std::uint8_t>(consent ? 1 : 0)});
+                                send(sg::NabControl{static_cast<sg::StretchId>(s), static_cast<std::uint8_t>(k), station, 0});
+                            ImGui::EndDisabled();
+                            ImGui::BeginDisabled(!allowed || departure_in_progress || !consent);
+                            ImGui::SameLine();
+                            if (ImGui::SmallButton((std::string("Скасувати згоду##nab_cancel_") +
+                                                    std::to_string(s) + "_" + std::to_string(k) + "_" + title).c_str()))
+                                send(sg::NabControl{static_cast<sg::StretchId>(s), static_cast<std::uint8_t>(k), station, 1});
                             ImGui::EndDisabled();
                             ImGui::BeginDisabled(!allowed);
                             ImGui::SameLine();
