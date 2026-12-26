@@ -420,12 +420,11 @@ struct NabEditorApp {
         ImGui::Separator();
         const auto& in = *infra();
         ImGui::Text("Станції маршруту");
-        if (ImGui::BeginTable("route_stations", 4, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
+        if (ImGui::BeginTable("route_stations", 3, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
                               ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollY, ImVec2(0, 170))) {
             ImGui::TableSetupColumn("№", ImGuiTableColumnFlags_WidthFixed, 42.0f);
             ImGui::TableSetupColumn("Станція", ImGuiTableColumnFlags_WidthStretch, 1.5f);
             ImGui::TableSetupColumn("Колії", ImGuiTableColumnFlags_WidthStretch, 1.0f);
-            ImGui::TableSetupColumn("Парки", ImGuiTableColumnFlags_WidthStretch, 1.0f);
             ImGui::TableHeadersRow();
             for (std::size_t si = 0; si < in.stations.size(); ++si) {
                 const auto& station = in.stations[si];
@@ -433,10 +432,6 @@ struct NabEditorApp {
                 ImGui::TableSetColumnIndex(0); ImGui::Text("%zu", si + 1);
                 ImGui::TableSetColumnIndex(1); ImGui::TextUnformatted(station.name.c_str());
                 ImGui::TableSetColumnIndex(2); ImGui::Text("%zu", station.tracks.size());
-                ImGui::TableSetColumnIndex(3);
-                std::string parks;
-                for (const auto& park : station.parks) { if (!parks.empty()) parks += ", "; parks += park; }
-                ImGui::TextWrapped("%s", parks.empty() ? "—" : parks.c_str());
             }
             ImGui::EndTable();
         }
@@ -476,7 +471,6 @@ struct NabEditorApp {
         }
         ImGui::Separator();
         ImGui::Separator();
-        const auto& in = *infra();
         ImGui::Text("Вибраний перегін і його колії");
         if (selected_stretch < in.stretches.size()) {
             const auto& s = in.stretches[selected_stretch];
