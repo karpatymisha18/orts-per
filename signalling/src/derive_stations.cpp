@@ -503,12 +503,10 @@ RouteTrack route_track(const simulation::TrackNetwork& network, const formats::R
             if (unit >= 0 && static_cast<std::size_t>(unit) < database.signal_units.size())
                 s.unit_flags = database.signal_units[static_cast<std::size_t>(unit)].flags;
         }
-        std::string model_name;
         std::vector<std::string> signal_models;
         for (const auto item : object.items) {
             if (item < tdb.items.size() && tdb.items[item].kind == formats::TrackItemKind::signal) {
                 signal_models.push_back(tdb.items[item].name);
-                if (model_name.empty()) model_name = tdb.items[item].name;
             }
             if (s.name.empty())
                 if (const auto it = names.find(item); it != names.end()) s.name = it->second;
@@ -522,17 +520,6 @@ RouteTrack route_track(const simulation::TrackNetwork& network, const formats::R
         s.function = classify(s.name, s.unit_flags, s.lenses, s.wrong_track);
         // Retain the identity even when this head must not become an
         // interlocking joint. It is drawn from the route's diagram source.
-        const auto folded_name = ui::search_form(s.name);
-        std::string_view parity_name = folded_name;
-        if (parity_name.starts_with("p")) parity_name.remove_prefix(1); // ПН/ПЧ repeaters
-        std::size_t lead = 0;
-        while (lead < parity_name.size() &&
-               (parity_name[lead] == 'i' || parity_name[lead] == 'v' || parity_name[lead] == 'x')) ++lead;
-        parity_name.remove_prefix(lead);
-        const bool parity_liter = parity_name.starts_with("n") || parity_name.starts_with("h") || parity_name.starts_with("ch");
-        // search_form turns both «ПН/ПЧ» and Latin «PN/PC» spellings into
-        // the same p+n/p+ch family; testing the original UTF-8 prefix missed
-        // route packs whose RTSDB names are Latin.
         s.repeater = false;
         t.signals.push_back(std::move(s));
     }
