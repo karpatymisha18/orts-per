@@ -2038,7 +2038,7 @@ void test_explicit_block_system_override() {
 }
 
 void test_nab_training_line() {
-    const auto source = std::filesystem::path(__FILE__).parent_path().parent_path() / "arm" / "demo" / "sim-line.json5";
+    const auto source = std::filesystem::path(__FILE__).parent_path().parent_path() / "arm" / "demo" / "nab-training-line.json5";
     const auto loaded = sg::sim::load_line(source);
     check(loaded.line != nullptr, "the built-in НАБ training line loads: " + loaded.error);
     if (!loaded.line || !loaded.line->infra) return;
