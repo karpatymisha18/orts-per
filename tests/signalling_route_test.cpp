@@ -2037,6 +2037,21 @@ void test_explicit_block_system_override() {
     check(found, "an explicit НАБ override takes precedence over automatic signal heuristics");
 }
 
+void test_nab_training_line() {
+    const auto source = std::filesystem::path(__FILE__).parent_path().parent_path() / "arm" / "demo" / "sim-line.json5";
+    const auto loaded = sg::sim::load_line(source);
+    check(loaded.line != nullptr, "the built-in НАБ training line loads: " + loaded.error);
+    if (!loaded.line || !loaded.line->infra) return;
+    const auto stretch = loaded.line->infra->stretch("Сосновка — Берёзово");
+    check(stretch != sg::StretchId::none, "the training НАБ stretch Сосновка — Берёзово exists");
+    if (stretch == sg::StretchId::none) return;
+    const auto& tracks = loaded.line->infra->at(stretch).tracks;
+    check(!tracks.empty(), "the training НАБ stretch has at least one track");
+    for (const auto& track : tracks)
+        check(track.block_system == sg::StretchBlockSystem::semi_automatic,
+              "training track " + track.name + " is configured as НАБ");
+}
+
 void test_rtsdb_block_system_roundtrip() {
     formats::RouteDatabase source;
     source.block_systems.push_back({"Сосновка", "Березово", "I", 1});
@@ -2086,6 +2101,7 @@ int main(int argc, char** argv) {
     }
     test_rtsdb_block_system_roundtrip();
     test_explicit_block_system_override();
+    test_nab_training_line();
     test_station();
     test_park_on_stretch();
     test_diamond();
