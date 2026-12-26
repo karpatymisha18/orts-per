@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cwchar>
 #include <memory>
+#include <optional>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -167,6 +168,10 @@ bool save_database(const fs::path& path, const std::string& original,
 
 } // namespace
 
+
+#if defined(_WIN32) && !defined(OPENRTS_NAB_EDITOR_GUI)
+#error "Windows openrts-nab-editor must be built with its standalone graphical frontend"
+#endif
 
 #ifdef OPENRTS_NAB_EDITOR_GUI
 #define WIN32_LEAN_AND_MEAN
