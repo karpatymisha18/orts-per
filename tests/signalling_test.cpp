@@ -484,7 +484,8 @@ void test_nab_training_line(const std::shared_ptr<const sim::Line>& line) {
     for (std::size_t i = 0; i < in.routes.size(); ++i) {
         const auto& route = in.routes[i];
         if (route.kind != RouteKind::train || route.cls != RouteClass::departure || route.diverging ||
-            route.stretch == StretchId::none || route.stretch_track >= in.at(route.stretch).tracks.size() ||
+            route.stretch == StretchId::none || route.station != in.at(route.stretch).a ||
+             route.stretch_track >= in.at(route.stretch).tracks.size() ||
             in.at(route.stretch).tracks[route.stretch_track].block_system != StretchBlockSystem::semi_automatic) continue;
         straight = &route;
         straight_id = static_cast<RouteId>(i);
