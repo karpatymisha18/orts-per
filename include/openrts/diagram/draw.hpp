@@ -60,6 +60,7 @@ struct SignalState {
     std::optional<Aspect> aspect; // none: closed (red; a shunting signal blue, a block signal green)
     bool blocked = false;
     bool arrival_proved = false; // НАБ's ФП, shown as a separate white lamp
+    bool nab_entry = false; // this entry signal belongs to a НАБ stretch; show its НП/ЧП lamp even while off
 };
 
 struct RouteState {
