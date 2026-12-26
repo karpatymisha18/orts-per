@@ -906,7 +906,8 @@ void World::Impl::conditions(const Command& command, std::vector<Reason>& reason
                     return;
                 }
                 if (signal.arrival_proved && c.artificial) reasons.push_back(reason(ReasonCode::already_so));
-                else if (!signal.arrival_proved && !c.artificial) reasons.push_back(reason(ReasonCode::nab_not_proved));
+                else if (!c.artificial && (!signal.arrival_pedal_seen || !signal.arrival_proved))
+                    reasons.push_back(reason(ReasonCode::nab_not_proved));
             },
             [&](const NabControl& c) {
                 if (c.stretch == StretchId::none || ix(c.stretch) >= in.stretches.size() ||
@@ -1243,6 +1244,7 @@ void World::Impl::execute(const Command& command, Reply& reply) {
             },
             [&](const NabArrival& c) {
                 auto& signal = st.signals[ix(c.entry)];
+                signal.arrival_pedal_seen = false;
                 signal.arrival_proved = c.artificial;
                 nab_detectors[ix(c.entry)].reset();
                 touch(c.entry);
