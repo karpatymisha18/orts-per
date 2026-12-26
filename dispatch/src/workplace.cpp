@@ -2252,6 +2252,7 @@ struct Workplace::Impl {
                 const ImVec4 green(0.25f, 0.90f, 0.42f, 1.0f);
                 const ImVec4 red(1.0f, 0.25f, 0.22f, 1.0f);
                 const ImVec4 white(0.96f, 0.96f, 0.98f, 1.0f);
+                const ImVec4 dim(0.48f, 0.52f, 0.55f, 1.0f);
                 const auto nab_lamp = [&](const char* label, bool on, const ImVec4& colour) {
                     ImGui::TextColored(on ? colour : dim, "%s %s", on ? "●" : "○", label);
                     ImGui::SameLine();
