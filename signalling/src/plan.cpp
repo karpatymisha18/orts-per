@@ -262,6 +262,7 @@ struct Builder {
                 StretchTrack tr;
                 tr.name = track_name;
                 tr.one_way = sp.one_way;
+                tr.block_system = sp.block_system;
                 std::vector<SectionId> a_side, b_side; // a → b
                 for (const auto& [n, sec] : stubs.a) a_side.push_back(sec);
                 for (auto it = stubs.b.rbegin(); it != stubs.b.rend(); ++it) b_side.push_back(it->second);
