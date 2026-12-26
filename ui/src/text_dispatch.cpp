@@ -10,6 +10,7 @@ namespace openrts::ui {
 
 std::span<const TextPair> dispatch_texts() {
     static constexpr TextPair own[] = {
+        {"not identified", "не определено"},
         // The object panel: a track's length and what fits in it.
         {"%.0f m, %d conventional cars", "%.0f м, %d усл. ваг."},
         // The menu bar.

@@ -115,6 +115,38 @@ template <class T> bool contains(const std::vector<T>& list, const T& value) {
 World::Impl::Impl(std::shared_ptr<const Infrastructure> infrastructure, const Settings& s, std::uint64_t seed)
     : infra(std::move(infrastructure)), in(*infra), settings(s), st(initial_state(in)), rng(seed) {
     st.epoch = random() | 1u;
+    nab_detectors.resize(in.signals.size());
+    nab_sections.assign(in.signals.size(), {SectionId::none, SectionId::none});
+    // A НАБ detector is tied to the real two block sections immediately
+    // outside an entry signal. 1ІД is farther from the station, 2ІД nearer.
+    // АБ and unknown stretches are deliberately excluded.
+    for (std::size_t i = 0; i < in.signals.size(); ++i) {
+        const auto& signal = in.signals[i];
+        if (signal.kind != SignalKind::entry || signal.behind == SectionId::none) continue;
+        const auto edge = in.out(signal.node, -signal.dir)[0];
+        if (edge == no_edge || in.edges[edge].section != signal.behind) continue;
+        const auto& near = in.at(signal.behind);
+        if (near.kind != SectionKind::block || near.stretch == StretchId::none ||
+            ix(near.stretch) >= in.stretches.size() || near.stretch_track >= in.at(near.stretch).tracks.size()) continue;
+        const auto& track = in.at(near.stretch).tracks[near.stretch_track];
+        if (track.block_system != StretchBlockSystem::semi_automatic) continue;
+        const auto outer_node = in.far_node(edge, -signal.dir);
+        SectionId first = SectionId::none;
+        const auto* outer_edges = in.out(outer_node, -signal.dir);
+        for (int branch = 0; branch < 2; ++branch) {
+            const auto outer_edge = outer_edges[branch];
+            if (outer_edge == no_edge) continue;
+            const auto candidate = in.edges[outer_edge].section;
+            if (candidate == SectionId::none || ix(candidate) >= in.sections.size()) continue;
+            const auto& far = in.at(candidate);
+            if (far.kind == SectionKind::block && far.stretch == near.stretch && far.stretch_track == near.stretch_track) {
+                first = candidate;
+                break;
+            }
+        }
+        if (first == SectionId::none || first == signal.behind) continue;
+        nab_sections[i] = {first, signal.behind};
+    }
 }
 
 std::uint64_t World::Impl::random() {
@@ -200,6 +232,42 @@ void World::Impl::field(const Field& f) {
         if (s.occupancy == Occupancy::free) entered.push_back(static_cast<SectionId>(i));
         s.occupancy = occupancy[i];
         touch(static_cast<SectionId>(i));
+    }
+    // The arrival pedal is a separate physical event. It is latched until НДП/ЧДП;
+    // train disappearance or circuit release never substitutes for it.
+    for (const auto entry : f.pedal_passages) {
+        if (entry == SignalId::none || ix(entry) >= st.signals.size()) continue;
+        auto& signal = st.signals[ix(entry)];
+        if (!signal.arrival_pedal_seen) {
+            signal.arrival_pedal_seen = true;
+            touch(entry);
+            say(JournalKind::event, in.at(entry).station, trf("НАБ: arrival pedal at %s operated", in.at(entry).name.c_str()));
+        }
+    }
+    // ФП is proved only by 1ІД → overlap with 2ІД → 1ІД clear AND the pedal.
+    // An unknown circuit breaks an in-progress sequence; it never fabricates proof.
+    for (std::size_t i = 0; i < nab_sections.size(); ++i) {
+        const auto [first, second] = nab_sections[i];
+        if (first == SectionId::none || second == SectionId::none) continue;
+        const auto first_occupancy = st.sections[ix(first)].occupancy;
+        const auto second_occupancy = st.sections[ix(second)].occupancy;
+        if (st.signals[i].arrival_proved) continue; // ФП stays latched until НДП/ЧДП is pressed
+        if ((first_occupancy == Occupancy::unknown || second_occupancy == Occupancy::unknown) &&
+            nab_detectors[i].phase() != NabArrivalDetector::Phase::proved) {
+            nab_detectors[i].reset();
+            continue;
+        }
+        // Once the three-tact circuit sequence is complete, a later unknown
+        // sample cannot erase that physical proof while it waits for the pedal.
+        const auto update = nab_detectors[i].observe(first_occupancy == Occupancy::occupied,
+                                                      second_occupancy == Occupancy::occupied,
+                                                      st.signals[i].arrival_pedal_seen);
+        if (update.arrival_proved && !st.signals[i].arrival_proved) {
+            st.signals[i].arrival_proved = true;
+            touch(static_cast<SignalId>(i));
+            say(JournalKind::event, in.at(static_cast<SignalId>(i)).station,
+                trf("НАБ: ФП proved at %s after the circuit sequence and arrival pedal", in.at(static_cast<SignalId>(i)).name.c_str()));
+        }
     }
     if (marks != st.trains) {
         st.trains = std::move(marks);
@@ -634,8 +702,13 @@ bool World::Impl::invitation_out(const Route& r) const {
     const auto& stretch = in.at(r.stretch);
     if (stretch.tracks.size() < 2 || r.stretch_track >= stretch.tracks.size()) return false;
     if (stretch.a == StationId::none || stretch.b == StationId::none) return true;
-    for (const auto id : stretch.tracks[r.stretch_track].signals)
-        if (in.at(id).kind == SignalKind::block) return true;
+    // Only a real, visible intermediate block signal (a проходной) makes this
+    // automatic block. ALS-only borders are cab-signalling markers, not проходные
+    // signals, and must not turn a semi-automatic block into АБ.
+    for (const auto id : stretch.tracks[r.stretch_track].signals) {
+        const auto& signal = in.at(id);
+        if (signal.kind == SignalKind::block && !signal.als_only) return true;
+    }
     return false;
 }
 
@@ -676,7 +749,18 @@ Aspect World::Impl::aspect(SignalId id) const {
                 // (p. 13). A departure onto the wrong track, run there by the cab signal: the same
                 // with the lunar white (3.2.4, p. 7; pp. 14, 21, 66).
                 const bool next_open = permits(r.next_signal);
-                if (two_yellows(in, r)) a = next_open ? Aspect::two_yellow_flashing : Aspect::two_yellow;
+                const bool nab_departure = r.cls == RouteClass::departure && r.stretch != StretchId::none &&
+                    ix(r.stretch) < in.stretches.size() && r.stretch_track < in.at(r.stretch).tracks.size() &&
+                    in.at(r.stretch).tracks[r.stretch_track].block_system == StretchBlockSystem::semi_automatic;
+                // НАБ departure permission is proved by the block apparatus and consent,
+                // not by the next station's entry signal. A red entry at the far end must
+                // therefore not downgrade an opened НАБ exit signal to yellow.
+                if (nab_departure) {
+                    // The far station's entry signal does not govern a straight НАБ departure.
+                    // A diverging route still retains its two-yellow indication.
+                    if (two_yellows(in, r)) a = next_open ? Aspect::two_yellow_flashing : Aspect::two_yellow;
+                    else a = reduced(r.next_signal) ? Aspect::yellow_flashing : Aspect::green;
+                } else if (two_yellows(in, r)) a = next_open ? Aspect::two_yellow_flashing : Aspect::two_yellow;
                 else if (!next_open) a = Aspect::yellow;
                 else a = reduced(r.next_signal) ? Aspect::yellow_flashing : Aspect::green;
                 if (by_cab_signal(r)) a = with_white(a);
@@ -763,6 +847,23 @@ void World::Impl::signals() {
         const auto* inst = st.instance(id);
         if (!inst) continue;
         const auto& r = in.at(inst->route);
+        if (r.cls == RouteClass::departure && r.stretch != StretchId::none &&
+            ix(r.stretch) < in.stretches.size() && r.stretch_track < in.at(r.stretch).tracks.size() &&
+            in.at(r.stretch).tracks[r.stretch_track].block_system == StretchBlockSystem::semi_automatic) {
+            auto& track = st.stretches[ix(r.stretch)][r.stretch_track];
+            const bool a_to_b = r.dir > 0;
+            if (a_to_b) {
+                track.nab_departed_a_to_b = true; // НПО at A; НПП at B
+                track.nab_consent_a_to_b = false; // НПС/ЧПС goes out when the outgoing signal opens
+            } else {
+                track.nab_departed_b_to_a = true; // ЧПО at B; ЧПП at A
+                track.nab_consent_b_to_a = false;
+            }
+            touch(r.stretch, r.stretch_track);
+            say(JournalKind::event, r.station,
+                trf("НАБ: outgoing signal %s opened; departure indication is set and received consent is cleared",
+                    in.at(r.start).name.c_str()));
+        }
         say(JournalKind::event, r.station,
             trf("Signal %s is open: %s", in.at(r.start).name.c_str(), aspect_words(st.signals[ix(r.start)].shown)));
     }
@@ -784,6 +885,20 @@ const State& World::state() const {
 }
 const Settings& World::settings() const {
     return impl_->settings;
+}
+
+void World::set_nab_detectors(std::vector<NabDetectorBinding> bindings) {
+    auto& m = *impl_;
+    m.nab_detectors.assign(m.in.signals.size(), {});
+    m.nab_sections.assign(m.in.signals.size(), {SectionId::none, SectionId::none});
+    for (const auto& binding : bindings) {
+        if (binding.entry == SignalId::none || ix(binding.entry) >= m.in.signals.size() ||
+            binding.first_circuit == SectionId::none || ix(binding.first_circuit) >= m.in.sections.size() ||
+            binding.second_circuit == SectionId::none || ix(binding.second_circuit) >= m.in.sections.size() ||
+            binding.first_circuit == binding.second_circuit || binding.pedal_node == 0xFFFFFFFFu)
+            continue;
+        m.nab_sections[ix(binding.entry)] = {binding.first_circuit, binding.second_circuit};
+    }
 }
 
 void World::submit(Command command) {

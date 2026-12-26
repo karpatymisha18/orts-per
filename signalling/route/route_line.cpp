@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdio>
 #include <map>
+#include <optional>
 #include <exception>
 #include <string_view>
 
@@ -53,6 +54,19 @@ diagram::Layout console_layout(const RouteLine& line, const std::size_t station,
     const auto& built = line.diagrams[station].built;
     const auto& source = built.source;
     out = built.layout;
+    out.crossings.clear();
+    for (const auto& [uid, node, distance] : line.level_crossings) {
+        for (std::size_t k = 0; k < built.layout.tracks.size() && k < source.pieces.size(); ++k) {
+            const auto& src = source.pieces[k];
+            if (src.edge == diagram::no_edge || src.tdb != node || std::abs(src.to - src.from) < 1e-6) continue;
+            const double t = (distance - src.from) / (src.to - src.from);
+            if (t < -1e-5 || t > 1.00001) continue;
+            const auto& piece = built.layout.tracks[k];
+            out.crossings.push_back({uid, {piece.a.x + (piece.b.x - piece.a.x) * t,
+                                           piece.a.y + (piece.b.y - piece.a.y) * t}});
+            break;
+        }
+    }
     out.station = in.at(sid).name;
     out.routes.clear();
     const std::string prefix = in.at(sid).name + ":";
@@ -153,6 +167,32 @@ diagram::Layout console_layout(const RouteLine& line, const std::size_t station,
             for (const auto item : source.signals[k].items)
                 if (const auto it = by_item.find(item); it != by_item.end() && found == SignalId::none) found = it->second;
         if (found == SignalId::none) {
+            if (k >= source.signals.size()) {
+                if (counts) ++counts->signals_dropped;
+                continue;
+            }
+            // Repeaters are intentionally absent from the interlocking graph:
+            // they do not cut a track section or count as physical AB signals.
+            // Keep their source glyph on the station diagram nevertheless.
+            const auto& area = line.stations.stations[station].area;
+            const auto repeater = std::find_if(line.track.signals.begin(), line.track.signals.end(), [&](const RouteTrack::Signal& candidate) {
+                if (!candidate.repeater || candidate.piece >= line.track.pieces.size()) return false;
+                const bool belongs = std::any_of(area.begin(), area.end(), [&](const RouteTrack::Span& span) {
+                    return span.piece == candidate.piece &&
+                           candidate.offset >= span.from - 0.25 && candidate.offset <= span.to + 0.25;
+                });
+                if (!belongs) return false;
+                return std::any_of(candidate.items.begin(), candidate.items.end(), [&](const std::uint32_t item) {
+                    return std::find(source.signals[k].items.begin(), source.signals[k].items.end(), item) != source.signals[k].items.end();
+                });
+            });
+            if (repeater != line.track.signals.end()) {
+                auto glyph = out.signals[k];
+                glyph.name = repeater->name;
+                signals.push_back(std::move(glyph));
+                if (counts) ++counts->signals;
+                continue;
+            }
             if (counts) ++counts->signals_dropped;
             continue;
         }
@@ -284,6 +324,18 @@ RouteLineResult build_route_line(const simulation::TrackNetwork& network, const 
     auto line = std::make_shared<RouteLine>();
     auto t0 = std::chrono::steady_clock::now();
     line->track = route_track(network, database);
+    const auto& tdb = network.database();
+    for (const auto& crossing : network.level_crossings()) {
+        for (const auto item_id : crossing.rail_items) {
+            if (item_id >= tdb.items.size()) continue;
+            for (const auto& node : tdb.nodes) {
+                if (node.kind != formats::TrackNodeKind::vector) continue;
+                if (std::find(node.items.begin(), node.items.end(), item_id) == node.items.end()) continue;
+                line->level_crossings.emplace_back(crossing.uid, node.index, tdb.items[item_id].distance);
+                break;
+            }
+        }
+    }
     line->stations = derive_stations(line->track, network, database);
     line->derive_ms = since(t0);
     t0 = std::chrono::steady_clock::now();
@@ -304,7 +356,16 @@ RouteLineResult build_route_line(const simulation::TrackNetwork& network, const 
     line->diagrams_ms = since(t0);
     t0 = std::chrono::steady_clock::now();
     line->names = route_names(line->stations, line->diagrams, edits);
-    auto built = build_route(line->track, line->stations, line->names, options);
+    auto build_options = options;
+    for (const auto& setting : database.block_systems) {
+        build_options.block_systems.push_back({
+            setting.station_a,
+            setting.station_b,
+            setting.track,
+            setting.system == 0 ? StretchBlockSystem::automatic : StretchBlockSystem::semi_automatic
+        });
+    }
+    auto built = build_route(line->track, line->stations, line->names, build_options);
     line->build_ms = since(t0);
     line->report = std::move(built.report);
     if (!built.ok()) {
@@ -313,6 +374,84 @@ RouteLineResult build_route_line(const simulation::TrackNetwork& network, const 
     }
     line->infra = std::move(built.infra);
     line->binding = std::move(built.binding);
+
+    // Resolve explicit .rtsdb НАБ items to the graph the World occupies.
+    // Missing or misplaced item IDs are never guessed from proximity.
+    const auto item_place = [&](const std::uint32_t item) -> std::optional<std::pair<std::uint32_t, double>> {
+        if (item == 0xFFFFFFFFu || item >= tdb.items.size()) return std::nullopt;
+        for (const auto& node : tdb.nodes)
+            if (node.kind == formats::TrackNodeKind::vector &&
+                std::find(node.items.begin(), node.items.end(), item) != node.items.end())
+                return std::pair{node.index, static_cast<double>(tdb.items[item].distance)};
+        return std::nullopt;
+    };
+    const auto section_of_item = [&](const std::uint32_t item) -> SectionId {
+        const auto place = item_place(item);
+        if (!place) return SectionId::none;
+        const auto edge = line->binding.edge_at(place->first, place->second);
+        if (edge == no_edge || edge >= line->infra->edges.size()) return SectionId::none;
+        return line->infra->edges[edge].section;
+    };
+    for (const auto& config : database.nab_directions) {
+        const auto first = section_of_item(config.first_circuit);
+        const auto second = section_of_item(config.second_circuit);
+        const auto pedal = item_place(config.arrival_pedal);
+        if (first == SectionId::none || second == SectionId::none || first == second || !pedal) {
+            line->report.notes.push_back("НАБ " + config.station_from + " → " + config.station_to + " (" + config.track +
+                                         "): рейкові кола або педаль не прив'язані до TDB");
+            continue;
+        }
+        SignalId entry = SignalId::none;
+        for (std::size_t i = 0; i < line->infra->signals.size(); ++i) {
+            const auto& signal = line->infra->signals[i];
+            if (signal.kind != SignalKind::entry || signal.name != config.entry_signal || signal.station == StationId::none ||
+                signal.behind == SectionId::none) continue;
+            const auto& behind = line->infra->at(signal.behind);
+            if (behind.stretch == StretchId::none || behind.stretch_track >= line->infra->at(behind.stretch).tracks.size()) continue;
+            const auto& stretch = line->infra->at(behind.stretch);
+            const auto& track = stretch.tracks[behind.stretch_track];
+            if (track.name != config.track || line->infra->at(signal.station).name != config.station_to) continue;
+            const auto from = signal.station == stretch.a ? stretch.b : stretch.a;
+            if (from == StationId::none || line->infra->at(from).name != config.station_from) continue;
+            entry = static_cast<SignalId>(i);
+            break;
+        }
+        if (entry == SignalId::none) {
+            line->report.notes.push_back("НАБ " + config.entry_signal + ": вхідний світлофор не знайдений у заданому напрямку");
+            continue;
+        }
+        const auto& a = line->infra->at(first);
+        const auto& b = line->infra->at(second);
+        const auto& signal = line->infra->at(entry);
+        const auto& near = line->infra->at(signal.behind);
+        const auto near_edge = line->infra->out(signal.node, -signal.dir)[0];
+        bool first_is_adjacent = false;
+        if (near_edge != no_edge && line->infra->edges[near_edge].section == second) {
+            const auto outer_node = line->infra->far_node(near_edge, -signal.dir);
+            const auto* outer_edges = line->infra->out(outer_node, -signal.dir);
+            for (int branch = 0; branch < 2; ++branch) {
+                const auto outer_edge = outer_edges[branch];
+                if (outer_edge != no_edge && line->infra->edges[outer_edge].section == first) first_is_adjacent = true;
+            }
+        }
+        if (a.kind != SectionKind::block || b.kind != SectionKind::block ||
+            a.stretch != near.stretch || b.stretch != near.stretch ||
+            a.stretch_track != near.stretch_track || b.stretch_track != near.stretch_track ||
+            second != signal.behind || !first_is_adjacent) {
+            line->report.notes.push_back("НАБ " + config.entry_signal + ": 1ІД має бути сусідньою блок-ділянкою перед 2ІД");
+            continue;
+        }
+        const auto pedal_edge = line->binding.edge_at(pedal->first, pedal->second);
+        const auto pedal_spans = line->binding.pieces.find(pedal->first);
+        if (pedal_edge == no_edge || pedal_spans == line->binding.pieces.end()) {
+            line->report.notes.push_back("НАБ " + config.entry_signal + ": педаль не лежить на прив'язаній ділянці колії");
+            continue;
+        }
+        const auto pedal_span = std::find_if(pedal_spans->second.begin(), pedal_spans->second.end(),
+                                             [&](const RouteBinding::Span& span) { return span.edge == pedal_edge; });
+        if (pedal_span == pedal_spans->second.end()) continue;
+        line->nab_detectors.push_back({entry, first, second, pedal->first, pedal->second, pedal_span->forward});
+    }
     result.line = std::move(line);
     return result;
 }

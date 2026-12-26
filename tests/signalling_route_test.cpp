@@ -251,6 +251,64 @@ void test_station() {
     check(in.switches.size() == 6, "six switches (" + std::to_string(in.switches.size()) + ")");
     check(r.twists == 0 && r.slot_errors == 0 && r.bad_junctions == 0, "no twist, no bad junction on a plain station");
     check(r.orientation_classes == 1, "one class of directions (" + std::to_string(r.orientation_classes) + ")");
+    const auto ab_stretch = in.stretch("А — Б");
+    if (ab_stretch != sg::StretchId::none)
+        for (const auto& track : in.at(ab_stretch).tracks)
+            check(track.block_system == sg::StretchBlockSystem::automatic, "physical intermediate signals classify the stretch as АБ");
+    // The editor writes station and track names as authored; Unicode case
+    // differences must not make the server silently fall back to АБ.
+    sg::RouteBuildOptions nab_options;
+    nab_options.block_systems.push_back({"а", "б", "i", sg::StretchBlockSystem::semi_automatic});
+    const auto configured_nab = sg::build_route(l.m.t, l.m.rs, {}, nab_options);
+    check(configured_nab.ok(), "the explicitly configured НАБ training stretch builds: " + configured_nab.error);
+    if (configured_nab.ok()) {
+        const auto configured = configured_nab.infra->stretch("А — Б");
+        check(configured != sg::StretchId::none, "the explicitly configured training stretch exists");
+        if (configured != sg::StretchId::none) {
+            check(configured_nab.infra->at(configured).tracks[0].block_system == sg::StretchBlockSystem::semi_automatic,
+                  ".rtsdb НАБ override survives case differences in Cyrillic station names and track number");
+            check(configured_nab.infra->at(configured).tracks[1].block_system == sg::StretchBlockSystem::automatic,
+                  "the НАБ override applies only to the selected track");
+        }
+    }
+    // A repeater is visible on the station diagram but is not an interlocking joint.
+    {
+        auto repeater_line = double_track(false);
+        repeater_line.m.signal(repeater_line.p_in, 2150, +1, "ПНI", sg::SignalFunction::pre_entry);
+        repeater_line.m.t.signals.back().repeater = true;
+        const auto graph = sg::build_route(repeater_line.m.t, repeater_line.m.rs);
+        check(graph.ok(), "the route with a repeater builds: " + graph.error);
+        if (graph.ok()) {
+            sg::RouteLine route_line;
+            route_line.track = repeater_line.m.t;
+            route_line.stations = repeater_line.m.rs;
+            route_line.infra = graph.infra;
+            route_line.binding = graph.binding;
+            route_line.diagrams.resize(route_line.stations.stations.size());
+            route_line.diagrams[0].slice = openrts::diagram::slice(route_line.track, route_line.stations.stations[0]);
+            route_line.diagrams[0].built = openrts::diagram::build(route_line.diagrams[0].slice, {}, openrts::diagram::console_spacing);
+            route_line.diagrams[0].made = true;
+            const auto console = sg::console_layout(route_line, 0);
+            check(std::any_of(console.signals.begin(), console.signals.end(),
+                              [](const openrts::diagram::SignalGlyph& glyph) { return glyph.name == "ПНI"; }),
+                  "the repeater glyph is retained on the ARM station diagram");
+            check(std::none_of(graph.infra->signals.begin(), graph.infra->signals.end(),
+                               [](const sg::Signal& signal) { return signal.name == "ПНI"; }),
+                  "a repeater does not become a physical interlocking signal");
+        }
+    }
+    // Without physical intermediate signals, ALS-only borders are not enough to prove НАБ.
+    auto nab_line = double_track(false);
+    std::erase_if(nab_line.m.t.signals, [](const sg::RouteTrack::Signal& signal) { return signal.function == sg::SignalFunction::block; });
+    const auto nab_built = sg::build_route(nab_line.m.t, nab_line.m.rs);
+    check(nab_built.ok(), "the line without physical block signals builds as НАБ: " + nab_built.error);
+    if (nab_built.ok()) {
+        const auto nab = nab_built.infra->stretch("А — Б");
+        check(nab != sg::StretchId::none, "the НАБ test stretch exists");
+        if (nab != sg::StretchId::none)
+            for (const auto& track : nab_built.infra->at(nab).tracks)
+                check(track.block_system == sg::StretchBlockSystem::unknown, "ALS-only markers do not prove НАБ or classify it as АБ");
+    }
     const auto a = in.station("А");
     // The sections and their kinds.
     for (const auto* key : {"А:IП", "А:IIП", "А:3П", "А:НП", "А:НДП", "А:ЧП", "А:ЧДП"}) {
@@ -301,8 +359,15 @@ void test_station() {
             check(st.tracks[1].name == "II" && st.tracks[1].normal_dir == -1, "its track II runs the even way");
             check(st.tracks[0].sections.size() == 2 && st.tracks[1].sections.size() == 2, "each cut in two blocks at its signal");
             check(st.tracks[0].signals.size() == 2, "a border each way between two blocks");
-            for (const auto& tr : st.tracks)
+            for (const auto& tr : st.tracks) {
                 for (const auto id : tr.sections) check(in.at(id).kind == sg::SectionKind::block, "a stretch's section is a block");
+                const bool has_physical_block = std::any_of(tr.signals.begin(), tr.signals.end(), [&](const sg::SignalId id) {
+                    const auto& signal = in.at(id);
+                    return signal.kind == sg::SignalKind::block && !signal.als_only;
+                });
+                check(tr.block_system == (has_physical_block ? sg::StretchBlockSystem::automatic : sg::StretchBlockSystem::unknown),
+                      "the stretch is АБ only with a physical block signal; ALS-only markers leave it undetermined");
+            }
         }
         check(in.at(a).right == ab && in.at(in.station("Б")).left == ab, "it is А's right and Б's left");
     }
@@ -1940,6 +2005,73 @@ void test_diamond() {
     check(got && got->phase != sg::Phase::waiting, "the train gone, it is set");
 }
 
+void test_explicit_block_system_override() {
+    auto line = double_track(false);
+    const auto base = sg::build_route(line.m.t, line.m.rs);
+    check(base.ok(), "the line for explicit block-system override builds: " + base.error);
+    if (!base.ok()) return;
+    const sg::Stretch* chosen = nullptr;
+    for (const auto& stretch : base.infra->stretches)
+        if (stretch.a != sg::StationId::none && stretch.b != sg::StationId::none && !stretch.tracks.empty()) {
+            chosen = &stretch;
+            break;
+        }
+    check(chosen != nullptr, "the test line has a stretch with two named ends");
+    if (!chosen) return;
+    const auto& track = chosen->tracks.front();
+    sg::RouteBuildOptions options;
+    options.block_systems.push_back({base.infra->at(chosen->a).name, base.infra->at(chosen->b).name, track.name,
+                                     sg::StretchBlockSystem::semi_automatic});
+    const auto overridden = sg::build_route(line.m.t, line.m.rs, {}, options);
+    check(overridden.ok(), "the line with explicit block-system override builds: " + overridden.error);
+    if (!overridden.ok()) return;
+    bool found = false;
+    for (const auto& stretch : overridden.infra->stretches) {
+        const auto a = stretch.a != sg::StationId::none ? overridden.infra->at(stretch.a).name : std::string{};
+        const auto b = stretch.b != sg::StationId::none ? overridden.infra->at(stretch.b).name : std::string{};
+        if (!((a == base.infra->at(chosen->a).name && b == base.infra->at(chosen->b).name) ||
+              (a == base.infra->at(chosen->b).name && b == base.infra->at(chosen->a).name))) continue;
+        for (const auto& candidate : stretch.tracks)
+            if (candidate.name == track.name) found = candidate.block_system == sg::StretchBlockSystem::semi_automatic;
+    }
+    check(found, "an explicit НАБ override takes precedence over automatic signal heuristics");
+}
+
+void test_nab_training_line() {
+    const auto source = std::filesystem::path(__FILE__).parent_path().parent_path() / "arm" / "demo" / "nab-training-line.json5";
+    const auto loaded = sg::sim::load_line(source);
+    check(loaded.line != nullptr, "the built-in НАБ training line loads: " + loaded.error);
+    if (!loaded.line || !loaded.line->infra) return;
+    const auto stretch = loaded.line->infra->stretch("Сосновка — Берёзово");
+    check(stretch != sg::StretchId::none, "the training НАБ stretch Сосновка — Берёзово exists");
+    if (stretch == sg::StretchId::none) return;
+    const auto& tracks = loaded.line->infra->at(stretch).tracks;
+    check(!tracks.empty(), "the training НАБ stretch has at least one track");
+    for (const auto& track : tracks)
+        check(track.block_system == sg::StretchBlockSystem::semi_automatic,
+              "training track " + track.name + " is configured as НАБ");
+}
+
+void test_rtsdb_block_system_roundtrip() {
+    formats::RouteDatabase source;
+    source.block_systems.push_back({"Сосновка", "Березово", "I", 1});
+    source.block_systems.push_back({"Сосновка", "Березово", "II", 0});
+    std::string error;
+    const auto bytes = formats::write_route_database({}, source, error);
+    check(!bytes.empty() && error.empty(), "write .rtsdb with OpenRTS block-system settings: " + error);
+    if (bytes.empty()) return;
+    const auto loaded = formats::parse_route_database(bytes);
+    check(loaded.ok(), "read .rtsdb with OpenRTS block-system settings: " + loaded.error);
+    check(loaded.block_systems.size() == 2, "both АБ/НАБ overrides survive an .rtsdb round trip");
+    if (loaded.block_systems.size() == 2) {
+        check(loaded.block_systems[0].station_a == "Сосновка" && loaded.block_systems[0].station_b == "Березово" &&
+                  loaded.block_systems[0].track == "I" && loaded.block_systems[0].system == 1,
+              "НАБ setting keeps its station pair, track and system");
+        check(loaded.block_systems[1].track == "II" && loaded.block_systems[1].system == 0,
+              "АБ setting keeps its track and system");
+    }
+}
+
 int main(int argc, char** argv) {
     core::Utf8CommandLine command_line(argc, argv);
     core::utf8_console();
@@ -1967,6 +2099,9 @@ int main(int argc, char** argv) {
         for (const auto& name : stations) print_station(*loaded.line, name);
         return 0;
     }
+    test_rtsdb_block_system_roundtrip();
+    test_explicit_block_system_override();
+    test_nab_training_line();
     test_station();
     test_park_on_stretch();
     test_diamond();

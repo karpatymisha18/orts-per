@@ -55,7 +55,8 @@ struct StretchPlan {
     std::string b;
     int middle = 1;          // block sections between the two stations' drawn ones
     double block_m = 1500.0; // a block's length where only one station is (the line's end)
-    bool one_way = false;    // a one-way automatic block on its tracks (StretchTrack::one_way)
+    bool one_way = false;    // a one-way restriction on its tracks
+    StretchBlockSystem block_system = StretchBlockSystem::automatic; // explicit signalling system for a training line
 };
 
 struct LinePlan {

@@ -5,6 +5,7 @@
 // mirror kept by the session's messages, snapshots and the files' versions.
 
 #include <openrts/signalling/canonical.hpp>
+#include <openrts/signalling/nab_arrival.hpp>
 #include <openrts/signalling/profile.hpp>
 #include <openrts/signalling/session.hpp>
 #include <openrts/signalling/sim/local_session.hpp>
@@ -40,6 +41,266 @@ void check(const bool ok, const std::string& what) {
         std::fprintf(stderr, "FAIL: %s\n", what.c_str());
         ++failures;
     }
+}
+
+void test_nab_arrival_detector() {
+    NabArrivalDetector detector;
+    check(!detector.observe(false, false).arrival_proved, "НАБ ФП starts clear");
+    detector.observe(true, false);
+    check(detector.phase() == NabArrivalDetector::Phase::first, "НАБ first tact: 1ІД occupied");
+    detector.observe(true, true);
+    check(detector.phase() == NabArrivalDetector::Phase::overlap, "НАБ second tact: both circuits occupied");
+    const auto proved = detector.observe(false, true);
+    check(proved.newly_proved && proved.arrival_proved, "НАБ third tact: 1ІД clears while 2ІД remains occupied");
+    check(detector.observe(false, true).arrival_proved, "ФП remains latched while 2ІД is occupied");
+    check(detector.observe(false, false).arrival_proved, "ФП remains latched after both circuits clear");
+    detector.reset();
+    check(!detector.arrival_proved(), "ФП resets only by an explicit button operation");
+
+
+    detector.observe(true, false);
+    check(!detector.observe(false, false).arrival_proved, "a short shunt on 1ІД does not prove arrival");
+    detector.reset();
+    detector.observe(false, true);
+    detector.observe(false, false);
+    check(!detector.arrival_proved(), "occupying only 2ІД does not prove arrival");
+    detector.reset();
+    detector.observe(true, false);
+    detector.observe(true, true);
+    detector.reset(); // an unknown circuit invalidates the partial sequence
+    check(!detector.observe(false, true).arrival_proved, "a reset/unknown circuit cannot complete a stale sequence");
+}
+
+void test_nab_world_integration() {
+    auto infra = std::make_shared<Infrastructure>();
+    infra->nodes.resize(3);
+    infra->edges.resize(2);
+    infra->sections.resize(2);
+    infra->stretches.resize(1);
+    infra->stations.resize(2);
+    infra->stations[0].name = "Station A";
+    infra->stations[1].name = "Station B";
+    infra->stretches[0].a = static_cast<StationId>(0);
+    infra->stretches[0].b = static_cast<StationId>(1);
+    infra->sections[0].key = "A:I/1";
+    infra->sections[0].kind = SectionKind::block;
+    infra->sections[0].stretch = static_cast<StretchId>(0);
+    infra->sections[0].stretch_track = 0;
+    infra->sections[1].key = "A:N-1";
+    infra->sections[1].kind = SectionKind::block;
+    infra->sections[1].stretch = static_cast<StretchId>(0);
+    infra->sections[1].stretch_track = 0;
+    infra->edges[0] = Edge{1, 0, 1000, static_cast<SectionId>(1)}; // 2ІД, nearest the entry
+    infra->edges[1] = Edge{2, 1, 1000, static_cast<SectionId>(0)}; // 1ІД, farther from the entry
+    infra->nodes[0].even[0] = 0;
+    infra->nodes[1].odd[0] = 0;
+    infra->nodes[1].even[0] = 1;
+    infra->nodes[2].odd[0] = 1;
+    StretchTrack track;
+    track.name = "I";
+    track.block_system = StretchBlockSystem::semi_automatic;
+    track.sections = {static_cast<SectionId>(0), static_cast<SectionId>(1)};
+    infra->stretches[0].name = "A — B";
+    infra->stretches[0].tracks.push_back(track);
+    Signal entry;
+    entry.key = "A:Н";
+    entry.name = "Н";
+    entry.node = 0;
+    entry.dir = +1;
+    entry.kind = SignalKind::entry;
+    entry.station = static_cast<StationId>(0);
+    entry.behind = static_cast<SectionId>(1);
+    infra->signals.push_back(entry);
+    infra->finish();
+
+    auto shared = std::shared_ptr<const Infrastructure>(infra);
+    World world(shared, game_settings(), 7);
+    Mirror mirror;
+    mirror.infra = shared;
+    mirror.apply(Snapshot{world.state()});
+    TickOutput output;
+    Tick previous = 0;
+    const auto tick_with = [&](std::vector<std::uint32_t> edges, const bool pedal = false) {
+        Field field;
+        if (pedal) field.pedal_passages.push_back(static_cast<SignalId>(0));
+        if (!edges.empty()) {
+            TrainExtent train;
+            train.train = static_cast<TrainId>(1);
+            train.number = "1";
+            train.dir = +1;
+            train.edges = std::move(edges);
+            field.extents.push_back(std::move(train));
+        }
+        world.tick(field, output);
+        const auto changes = make_changes(world.state(), output.changes, previous);
+        check(mirror.apply(changes), "НАБ ФП update reaches the console mirror");
+        previous = world.state().tick;
+    };
+    tick_with({1});
+    check(!world.state().signals[0].arrival_proved, "one occupied НАБ circuit does not set ФП");
+    Field uncertain;
+    TrainExtent uncertain_train;
+    uncertain_train.train = static_cast<TrainId>(1);
+    uncertain_train.number = "1";
+    uncertain_train.dir = +1;
+    uncertain_train.edges = {1};
+    uncertain_train.certain = false;
+    uncertain.extents.push_back(uncertain_train);
+    world.tick(uncertain, output);
+    auto uncertain_changes = make_changes(world.state(), output.changes, previous);
+    check(mirror.apply(uncertain_changes), "uncertain circuit state reaches the mirror");
+    previous = world.state().tick;
+    tick_with({1, 0});
+    tick_with({0});
+    check(!world.state().signals[0].arrival_proved, "unknown occupancy breaks the three-tact sequence");
+    tick_with({1});
+    tick_with({1, 0});
+    check(!world.state().signals[0].arrival_proved, "overlap alone does not set ФП");
+    tick_with({0});
+    check(!world.state().signals[0].arrival_proved, "the three circuit tacts without the physical arrival pedal do not set ФП");
+    tick_with({0}, true); // the separately detected physical pedal event
+    check(world.state().signals[0].arrival_pedal_seen, "the real arrival pedal is latched by the server");
+    check(world.state().signals[0].arrival_proved, "the real third tact and arrival pedal set server ФП");
+    check(mirror.state.signals[0].arrival_proved, "the real ФП state reaches the АРМ mirror");
+    World restored(shared, game_settings(), 9);
+    const auto load_error = restored.load(world.save());
+    check(load_error.empty() && restored.state().signals[0].arrival_proved, "saved server state restores the ФП latch");
+    Field still_occupied;
+    TrainExtent remaining;
+    remaining.train = static_cast<TrainId>(1);
+    remaining.number = "1";
+    remaining.dir = +1;
+    remaining.edges = {0};
+    still_occupied.extents.push_back(remaining);
+    TickOutput restored_output;
+    restored.tick(still_occupied, restored_output);
+    check(restored.state().signals[0].arrival_proved, "restored ФП stays latched while 2ІД remains occupied");
+    tick_with({});
+    check(world.state().signals[0].arrival_proved, "ФП stays lit after both circuits clear until НДП/ЧДП");
+
+    Command arrival;
+    arrival.id = 1;
+    arrival.actor.role = Role::server;
+    arrival.body = NabArrival{static_cast<SignalId>(0), false};
+    Command decoded_arrival;
+    check(command_from(command_value(arrival, *shared), *shared, decoded_arrival).empty() &&
+              std::holds_alternative<NabArrival>(decoded_arrival.body) &&
+              !std::get<NabArrival>(decoded_arrival.body).artificial,
+          "НДП/ЧДП command survives canonical network encoding");
+    world.submit(arrival);
+    tick_with({});
+    check(!world.state().signals[0].arrival_proved, "НДП/ЧДП sends the arrival block signal and clears ФП");
+
+    Command artificial;
+    artificial.id = 2;
+    artificial.actor.role = Role::server;
+    artificial.body = NabArrival{static_cast<SignalId>(0), true};
+    artificial.reason = "test sealed НИФП";
+    Command decoded_artificial;
+    check(command_from(command_value(artificial, *shared), *shared, decoded_artificial).empty() &&
+              std::holds_alternative<NabArrival>(decoded_artificial.body) &&
+              std::get<NabArrival>(decoded_artificial.body).artificial,
+          "sealed НИФП/ЧИФП command survives canonical network encoding");
+    world.submit(artificial);
+    tick_with({});
+    check(!output.replies.empty() && output.replies.back().outcome == Outcome::needs_confirmation,
+          "НИФП/ЧИФП requires responsible confirmation");
+    artificial.id = 3;
+    artificial.confirm = output.replies.back().confirm_token;
+    world.submit(artificial);
+    tick_with({});
+    check(world.state().signals[0].arrival_proved, "confirmed НИФП/ЧИФП artificially sets ФП");
+    check(world.state().responsible_count(static_cast<StationId>(0)) == 1, "artificial ФП operation is counted");
+    arrival.id = 4;
+    world.submit(arrival);
+    tick_with({});
+    check(!world.state().signals[0].arrival_proved && !world.state().signals[0].arrival_pedal_seen,
+          "НДП/ЧДП resets an artificially set ФП and clears the pedal latch");
+
+    Command nab_control;
+    nab_control.actor.role = Role::server;
+    nab_control.id = 5;
+    nab_control.body = NabControl{static_cast<StretchId>(0), 0, static_cast<StationId>(0), 0};
+    Command decoded_nab;
+    check(command_from(command_value(nab_control, *shared), *shared, decoded_nab).empty() &&
+              std::holds_alternative<NabControl>(decoded_nab.body) &&
+              std::get<NabControl>(decoded_nab.body).action == 0,
+          "НАБ consent command survives canonical network encoding");
+    world.submit(nab_control);
+    tick_with({});
+    check(world.state().stretches[0][0].nab_consent_b_to_a,
+          "station A's НДС gives station B consent to dispatch toward A");
+    nab_control.id = 6;
+    nab_control.body = NabControl{static_cast<StretchId>(0), 0, static_cast<StationId>(0), 1};
+    world.submit(nab_control);
+    tick_with({});
+    check(!world.state().stretches[0][0].nab_consent_b_to_a,
+          "cancelling consent clears both НДС and the neighbour's НПС state");
+    nab_control.id = 7;
+    nab_control.body = NabControl{static_cast<StretchId>(0), 0, static_cast<StationId>(0), 2};
+    world.submit(nab_control);
+    tick_with({});
+    check(world.state().stretches[0][0].nab_call_a, "КВ sets the outgoing neighbour call");
+    nab_control.id = 8;
+    nab_control.body = NabControl{static_cast<StretchId>(0), 0, static_cast<StationId>(0), 3};
+    world.submit(nab_control);
+    tick_with({});
+    check(!world.state().stretches[0][0].nab_call_a, "КО cancels the outgoing neighbour call");
+    nab_control.id = 9;
+    nab_control.body = NabControl{static_cast<StretchId>(0), 0, static_cast<StationId>(0), 4};
+    world.submit(nab_control);
+    tick_with({});
+    check(world.state().stretches[0][0].nab_aux_count == 1, "ВК is retained as a journalled auxiliary operation");
+    World nab_restored(shared, game_settings(), 10);
+    const auto nab_save = world.save();
+    const auto nab_load_error = nab_restored.load(nab_save);
+    check(nab_load_error.empty() &&
+              nab_restored.state().stretches[0][0].nab_aux_count == 1,
+          "НАБ station state survives server save and restore");
+    Command direction_change;
+    direction_change.id = 10;
+    direction_change.actor.role = Role::server;
+    direction_change.body = ChangeDirection{static_cast<StretchId>(0), 0};
+    world.submit(direction_change);
+    tick_with({});
+    check(!output.replies.empty() && output.replies.back().outcome == Outcome::refused,
+          "АБ direction-change command is refused on a НАБ track");
+    direction_change.id = 11;
+    direction_change.body = GiveConsent{static_cast<StretchId>(0), 0, true};
+    world.submit(direction_change);
+    tick_with({});
+    check(!output.replies.empty() && output.replies.back().outcome == Outcome::refused,
+          "АБ direction-change consent is refused on a НАБ track");
+
+    auto ab_infra = std::make_shared<Infrastructure>(*infra);
+    ab_infra->stretches[0].tracks[0].block_system = StretchBlockSystem::automatic;
+    ab_infra->finish();
+    World ab_world(std::shared_ptr<const Infrastructure>(ab_infra), game_settings(), 11);
+    TickOutput ab_output;
+    const auto ab_tick = [&](std::vector<std::uint32_t> edges) {
+        Field field;
+        if (!edges.empty()) {
+            TrainExtent train;
+            train.train = static_cast<TrainId>(1);
+            train.number = "1";
+            train.dir = +1;
+            train.edges = std::move(edges);
+            field.extents.push_back(std::move(train));
+        }
+        ab_world.tick(field, ab_output);
+    };
+    ab_tick({1});
+    ab_tick({1, 0});
+    ab_tick({0});
+    check(!ab_world.state().signals[0].arrival_proved, "АБ never uses the НАБ arrival proving detector");
+    Command ab_nab;
+    ab_nab.id = 1;
+    ab_nab.actor.role = Role::server;
+    ab_nab.body = NabControl{static_cast<StretchId>(0), 0, static_cast<StationId>(0), 0};
+    ab_world.submit(ab_nab);
+    ab_tick({});
+    check(!ab_output.replies.empty() && ab_output.replies.back().outcome == Outcome::refused,
+          "НАБ consent controls are unavailable on an АБ track");
 }
 
 struct Rig {
@@ -153,6 +414,115 @@ void test_line(const std::shared_ptr<const sim::Line>& line) {
 }
 
 // --- A route under a train
+
+void test_nab_training_line(const std::shared_ptr<const sim::Line>& line) {
+    const auto& in = *line->infra;
+    std::size_t nab_tracks = 0, ab_tracks = 0;
+    for (const auto& stretch : in.stretches)
+        for (const auto& track : stretch.tracks) {
+            nab_tracks += track.block_system == StretchBlockSystem::semi_automatic;
+            ab_tracks += track.block_system == StretchBlockSystem::automatic;
+        }
+    check(nab_tracks >= 2 && ab_tracks >= 1, "the separate training line keeps both НАБ and АБ tracks");
+
+    const auto entry = in.signal("Берёзово:Н");
+    check(entry != SignalId::none, "the НАБ training line has the Берёзово entry signal Н");
+    if (entry == SignalId::none) return;
+    const auto& signal = in.at(entry);
+    check(signal.behind != SectionId::none, "the training entry signal has its approach circuit");
+    if (signal.behind == SectionId::none) return;
+    const auto& near = in.at(signal.behind);
+    check(near.stretch != StretchId::none && near.stretch_track < in.at(near.stretch).tracks.size() &&
+              in.at(near.stretch).tracks[near.stretch_track].block_system == StretchBlockSystem::semi_automatic,
+          "the approach track at Берёзово is configured as НАБ");
+    if (near.stretch == StretchId::none || near.stretch_track >= in.at(near.stretch).tracks.size()) return;
+
+    std::uint32_t near_edge = no_edge;
+    const auto* approach_edges = in.out(signal.node, -signal.dir);
+    for (int branch = 0; branch < 2; ++branch) {
+        const auto edge = approach_edges[branch];
+        if (edge != no_edge && in.edges[edge].section == signal.behind) { near_edge = edge; break; }
+    }
+    check(near_edge != no_edge, "the entry signal has a physical 2ІД edge");
+    if (near_edge == no_edge) return;
+    const auto outer_node = in.far_node(near_edge, -signal.dir);
+    const auto* outer_edges = in.out(outer_node, -signal.dir);
+    SectionId first = SectionId::none;
+    for (int branch = 0; branch < 2; ++branch) {
+        const auto edge = outer_edges[branch];
+        if (edge == no_edge) continue;
+        const auto section = in.edges[edge].section;
+        if (section != SectionId::none && section != signal.behind && in.at(section).kind == SectionKind::block &&
+            in.at(section).stretch == near.stretch && in.at(section).stretch_track == near.stretch_track) {
+            first = section;
+            break;
+        }
+    }
+    check(first != SectionId::none, "the training line has adjacent 1ІД and 2ІД circuits");
+
+    sim::Scenario scenario;
+    sim::TrainPlan train;
+    train.number = "301";
+    train.kind = 0;
+    train.dir = signal.dir;
+    train.at_s = 10; // let the dispatcher open the entry route before the train reaches 1ІД
+    train.where = in.at(first).key;
+    train.length_m = 300;
+    train.speed_kmh = 80;
+    scenario.trains.push_back(train);
+    Rig arrival(line, scenario, "Берёзово");
+    const auto reception = arrival.command(arrival.route("Н", "IП"));
+    check(reception.outcome == Outcome::done, "the НАБ training reception route opens: " + arrival.why(reception));
+    arrival.run(1800);
+    check(arrival.st().signals[ix(entry)].arrival_pedal_seen,
+          "the trainer operates the physical НАБ pedal when train 301 crosses the entry point");
+    check(arrival.st().signals[ix(entry)].arrival_proved,
+          "the trainer proves ФП from 1ІД/2ІД sequence plus the physical pedal");
+
+    const Route* straight = nullptr;
+    RouteId straight_id = RouteId::none;
+    for (std::size_t i = 0; i < in.routes.size(); ++i) {
+        const auto& route = in.routes[i];
+        if (route.kind != RouteKind::train || route.cls != RouteClass::departure || route.diverging || route.wrong_track ||
+            route.stretch == StretchId::none || route.station != in.at(route.stretch).a ||
+            route.stretch_track >= in.at(route.stretch).tracks.size() ||
+            in.at(route.stretch).tracks[route.stretch_track].block_system != StretchBlockSystem::semi_automatic) continue;
+        straight = &route;
+        straight_id = static_cast<RouteId>(i);
+        break;
+    }
+    check(straight != nullptr, "the training line has a straight НАБ departure route");
+    if (!straight) return;
+    const auto& stretch = in.at(straight->stretch);
+    const auto receiver = straight->station == stretch.a ? stretch.b : stretch.a;
+    check(receiver != StationId::none, "the НАБ departure has a receiving station");
+    if (receiver == StationId::none) return;
+    Rig departure(line, {}, in.at(receiver).name);
+    Actor server{sim::player_user, 99, Role::server};
+    const auto call = departure.command(NabControl{straight->stretch, straight->stretch_track, straight->station, 2}, {}, 0, &server);
+    check(call.outcome == Outcome::done, "the sending station makes the НАБ КВ call: " + departure.why(call));
+    const auto consent = departure.command(NabControl{straight->stretch, straight->stretch_track, receiver, 0}, {}, 0, &server);
+    check(consent.outcome == Outcome::done, "the receiving station gives НАБ consent: " + departure.why(consent));
+    SetRoute set;
+    set.start = straight->start;
+    set.end.signal = straight->end_signal != SignalId::none ? straight->end_signal : straight->next_signal;
+    set.kind = straight->kind;
+    set.route = straight_id;
+    const auto opened = departure.command(set, {}, 0, &server);
+    check(opened.outcome == Outcome::done, "the НАБ departure route opens: " + departure.why(opened));
+    // The command locks the route immediately; signal aspects are refreshed by world ticks.
+    departure.run(30);
+    const auto* departure_instance = departure.st().instance(opened.instance);
+    check(departure_instance && departure_instance->phase == Phase::open,
+          "the НАБ departure route reaches the open phase after locking");
+    const auto departure_aspect = departure.st().signals[ix(straight->start)].shown;
+    check(departure_aspect == Aspect::green,
+          "an opened straight НАБ departure signal shows green, not yellow (actual=" +
+              std::to_string(static_cast<int>(departure_aspect)) + ", route=" + straight->name +
+              ", dir=" + std::to_string(straight->dir) + ", next=" +
+              (straight->next_signal != SignalId::none ? in.at(straight->next_signal).name : std::string("none")) +
+              ", end=" + (straight->end_signal != SignalId::none ? in.at(straight->end_signal).name : std::string("none")) + ")");
+}
 
 void test_route(const std::shared_ptr<const sim::Line>& line) {
     sim::Scenario scenario;
@@ -430,8 +800,13 @@ void test_aspects(const std::shared_ptr<const sim::Line>& line) {
         if (track.stretch != StretchId::none) {
             auto bare = std::make_shared<Infrastructure>(rig.in());
             auto& signals = bare->stretches[ix(track.stretch)].tracks[track.stretch_track].signals;
-            const auto blocks = std::erase_if(signals, [&](const SignalId id) { return bare->at(id).kind == SignalKind::block; });
-            check(blocks != 0, "the stretch's track had block signals");
+            // Keep the synthetic ALS-only borders: without visible проходные signals
+            // this track is НАБ, not АБ.
+            const auto blocks = std::erase_if(signals, [&](const SignalId id) {
+                const auto& signal = bare->at(id);
+                return signal.kind == SignalKind::block && !signal.als_only;
+            });
+            check(blocks != 0, "the stretch's track had visible block signals");
             bare->finish();
             auto other = std::make_shared<sim::Line>(*line);
             other->infra = bare;
@@ -3200,6 +3575,12 @@ int main(int argc, char** argv) {
         dump(*loaded.line);
         return 0;
     }
+    test_nab_arrival_detector();
+    test_nab_world_integration();
+    const auto nab_line = sim::load_line(std::filesystem::path(OPENRTS_SOURCE_DIR "/arm/demo/nab-training-line.json5"));
+    check(nab_line.ok(), "the separate НАБ/АБ training line loads: " + nab_line.error);
+    if (nab_line.ok()) test_nab_training_line(nab_line.line);
+    std::fprintf(stderr, "NABTRACE 9 integration done\n");
     test_line(loaded.line);
     test_route(loaded.line);
     test_aspects(loaded.line);

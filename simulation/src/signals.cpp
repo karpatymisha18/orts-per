@@ -95,6 +95,7 @@ struct SignalSystem::Impl {
     std::vector<char> dirty, in_chain, was_in_chain, always, stale;
     std::function<std::optional<double>(const Train&)> authority;
     std::function<bool(const Train&)> player;
+    std::function<bool(const SignalHead&)> direction_guard;
     std::map<std::uint32_t, SignalOverride> overrides;            // by head
     std::map<std::uint64_t, TrainSignalSettings> train_settings;  // by train id
     std::map<std::uint64_t, TrainState> trains;
@@ -692,6 +693,16 @@ static bool run_head(SignalSystem::Impl& impl, std::vector<SignalHead>& heads, c
             if (draw >= 0) head.draw_state = static_cast<float>(draw);
         }
     }
+    // Apply the server's AB/NAB direction interlock inside the signal engine,
+    // before the train chains read this head. The network snapshot alone is
+    // too late for server-driven trains' ALSN/SAUT.
+    if (impl.direction_guard && impl.direction_guard(head)) {
+        const int stop = static_cast<int>(formats::SignalAspect::stop);
+        head.state = static_cast<float>(stop);
+        const auto [draw, speed] = aspect_entry(*head.type, stop);
+        head.draw_state = static_cast<float>(draw);
+        head.speed = speed;
+    }
     return stale;
 }
 
@@ -770,9 +781,15 @@ void SignalSystem::update(const std::span<const Train* const> trains, const doub
     // Flash timers.
     const auto flash = [&] {
         for (auto& head : heads_) {
-            if (!head.type || head.type->flash_on <= 0.0f) continue;
-            head.flash_timer += static_cast<float>(dt);
-            if (head.flash_timer > head.type->flash_on + head.type->flash_off) head.flash_timer = 0.0f;
+            if (head.type && head.type->flash_on > 0.0f) {
+                head.flash_timer += static_cast<float>(dt);
+                if (head.flash_timer > head.type->flash_on + head.type->flash_off) head.flash_timer = 0.0f;
+            }
+            if (head.crossing_repeater_flash) {
+                head.crossing_repeater_timer = std::fmod(head.crossing_repeater_timer + static_cast<float>(dt), 1.0f);
+            } else {
+                head.crossing_repeater_timer = 0.0f;
+            }
         }
     };
     if (dispatched_) {
@@ -1121,6 +1138,23 @@ void SignalSystem::set_authority(std::function<std::optional<double>(const Train
 
 void SignalSystem::set_player(std::function<bool(const Train&)> is_player) {
     impl_->player = std::move(is_player);
+}
+
+void SignalSystem::set_direction_guard(std::function<bool(const SignalHead&)> guard) {
+    impl_->direction_guard = std::move(guard);
+    // Direction is owned by the server's live routes, not only by signal
+    // track dependencies. Re-evaluate automatic/open units every signal
+    // step so a newly reserved or released opposing route takes effect now.
+    full_evaluation_ = static_cast<bool>(impl_->direction_guard);
+}
+
+void SignalSystem::set_crossing_repeater_flash(const std::uint32_t signal_object, const bool on) {
+    for (auto& head : heads_) {
+        if (head.object != signal_object || !head.type) continue;
+        if (head.type->function != formats::SignalFunction::repeater) continue;
+        head.crossing_repeater_flash = on;
+        if (!on) head.crossing_repeater_timer = 0.0f;
+    }
 }
 
 void SignalSystem::set_override(const std::uint32_t head, const SignalOverride& value) {

@@ -21,6 +21,7 @@
 #include <openrts/ui/text.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <map>
 #include <set>
@@ -371,6 +372,7 @@ struct Simulator::Impl {
     Impl(std::shared_ptr<const Line> l, const Settings& settings, std::uint64_t seed)
         : line(std::move(l)), in(*line->infra), world(line->infra, settings, seed), directive_due(in.stations.size(), 0),
           accept_due(in.stations.size(), 0), watch(in, *line), receiving(in.sections.size(), 0) {
+        if (!line->nab_detectors.empty()) world.set_nab_detectors(line->nab_detectors);
         for (const auto& r : in.routes)
             if (r.kind == RouteKind::train && r.cls == RouteClass::reception && r.destination != SectionId::none)
                 receiving[ix(r.destination)] |= r.dir > 0 ? 1 : 2;
@@ -1810,11 +1812,44 @@ struct Simulator::Impl {
         arrivals(now);
         bots(now);
         automation(now);
+        // Remember each train head before this tick. The simulator reports
+        // the physical НАБ pedal when the head crosses the mapped TDB item on
+        // a real route, or the entry-signal node on a hand-drawn training line.
+        std::map<TrainId, std::int64_t> head_before;
+        for (const auto& t : trains)
+            if (!t.edges.empty() && t.loco) head_before.emplace(t.id, at_mm(t));
         for (auto& t : trains) move(t, now);
         if (!leaving.empty()) std::erase_if(trains, [&](const Train& t) { return std::find(leaving.begin(), leaving.end(), t.id) != leaving.end(); });
         couplings();
 
         Field field;
+        for (const auto& t : trains) {
+            if (t.edges.empty() || !t.loco || t.dir == 0) continue;
+            const auto previous = head_before.find(t.id);
+            if (previous == head_before.end()) continue;
+            const auto before = previous->second;
+            const auto after = at_mm(t);
+            if (before == after) continue;
+            for (std::size_t si = 0; si < in.signals.size(); ++si) {
+                const auto& signal = in.signals[si];
+                if (signal.kind != SignalKind::entry || signal.behind == SectionId::none ||
+                    signal.node >= in.nodes.size() || t.dir != signal.dir) continue;
+                const auto& near = in.at(signal.behind);
+                if (near.kind != SectionKind::block || near.stretch == StretchId::none ||
+                    ix(near.stretch) >= in.stretches.size() || near.stretch_track >= in.at(near.stretch).tracks.size() ||
+                    in.at(near.stretch).tracks[near.stretch_track].block_system != StretchBlockSystem::semi_automatic) continue;
+
+                const auto configured = std::find_if(line->nab_pedals.begin(), line->nab_pedals.end(),
+                    [&](const NabPedalBinding& binding) { return binding.entry == static_cast<SignalId>(si); });
+                const auto pedal_mm = configured != line->nab_pedals.end()
+                    ? configured->at_mm : in.nodes[signal.node].at_mm;
+                const bool crossed = t.dir > 0 ? (before < pedal_mm && after >= pedal_mm)
+                                               : (before > pedal_mm && after <= pedal_mm);
+                if (crossed) field.pedal_passages.push_back(static_cast<SignalId>(si));
+            }
+        }
+        std::sort(field.pedal_passages.begin(), field.pedal_passages.end());
+        field.pedal_passages.erase(std::unique(field.pedal_passages.begin(), field.pedal_passages.end()), field.pedal_passages.end());
         for (const auto& t : trains) {
             TrainExtent e;
             e.train = t.id;
@@ -2404,6 +2439,10 @@ bool Simulator::outside() const {
 
 void Simulator::set_field(Field field) {
     impl_->outside_field = std::move(field);
+}
+
+void Simulator::set_nab_detectors(std::vector<NabDetectorBinding> bindings) {
+    impl_->world.set_nab_detectors(std::move(bindings));
 }
 
 void Simulator::set_switch(const SwitchId sw, const bool minus) {

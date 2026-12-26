@@ -108,6 +108,11 @@ struct RouteDef {
     std::vector<std::pair<std::string, Branch>> switches;
 };
 
+struct CrossingGlyph {
+    std::uint32_t uid{};
+    Point at;
+};
+
 struct Layout {
     std::string station;
     std::vector<TrackPiece> tracks;
@@ -119,6 +124,7 @@ struct Layout {
     std::vector<Point> buffers;        // dead ends' stops
     std::vector<StretchEnd> stretch_ends;
     std::vector<DirectionMark> direction_marks;
+    std::vector<CrossingGlyph> crossings; // LevelCr objects, placed on their rail item
     std::vector<RouteDef> routes;
     // The whole station's window, grid units: x0, y0 (bottom), x1, y1 (top).
     double view[4] = {-3.4, -5.9, 64.2, 7.5};

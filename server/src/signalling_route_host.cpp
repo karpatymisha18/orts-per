@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <ctime>
 #include <fstream>
 #include <map>
@@ -75,6 +76,8 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
     // The game's handler of the consoles' messages outlives the host by a moment as the session goes.
     std::shared_ptr<bool> alive = std::make_shared<bool>(true);
     std::vector<sg::TrainPlace> places;
+    // Previous head position per game train, used to detect a real crossing of a configured НАБ pedal.
+    std::map<std::uint32_t, std::pair<std::uint32_t, double>> previous_heads;
     double pending_s = 0.0;     // game time not yet ticked
     std::int64_t start_s = 0;   // the game's clock at tick 0
     double built_ms = 0.0;
@@ -103,6 +106,16 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
     std::map<std::uint32_t, sg::SwitchId> by_junction;
     std::vector<char> edge_taken, section_taken;
     std::vector<sg::SignalId> signals_changed;
+    // Automatic block signal units bound to the route's stretch tracks. Their
+    // facing direction must agree with the track's current direction.
+    struct BlockLamp {
+        sg::SignalId signal = sg::SignalId::none;
+        std::uint32_t unit = 0;
+    };
+    std::vector<BlockLamp> block_lamps;
+    std::set<std::uint32_t> block_items;
+    std::map<std::uint32_t, sg::SignalId> block_signal_by_item;
+    std::set<std::uint32_t> direction_excluded_heads;
 
     std::map<std::uint64_t, std::string> asked; // the server's console's commands not yet answered: what they were
 
@@ -185,7 +198,19 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
         if (signals && signals->dispatched()) {
             for (std::size_t i = 0; i < in.signals.size() && i < b.signal_items.size(); ++i) {
                 const auto& s = in.signals[i];
-                // The automatic block's stay their scripts'.
+                // Only physical block signals drive automatic block lamps.
+                // A script's AB/НАБ family alone is not enough: pre-entry and
+                // warning heads are not intermediate block signals.
+                if (s.kind == sg::SignalKind::block && !s.als_only && s.stretch != sg::StretchId::none) {
+                    std::set<std::uint32_t> bound_units;
+                    for (const auto item : b.signal_items[i]) {
+                        const auto unit = signals->unit_of_item(item);
+                        if (!unit) continue;
+                        block_items.insert(item);
+                        block_signal_by_item.emplace(item, static_cast<sg::SignalId>(i));
+                        if (bound_units.insert(*unit).second) block_lamps.push_back({static_cast<sg::SignalId>(i), *unit});
+                    }
+                }
                 if (s.kind == sg::SignalKind::block || s.als_only || s.station == sg::StationId::none) continue;
                 for (const auto item : b.signal_items[i]) {
                     if (const auto unit = signals->unit_of_item(item)) {
@@ -217,7 +242,9 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
         const auto& in = infra();
         places.clear();
         trains.clear();
+        field.pedal_passages.clear();
         uncertain = 0;
+        std::map<std::uint32_t, std::pair<std::uint32_t, double>> current_heads;
         for (const auto& t : game.train_places()) {
             sim::LineTrain row;
             row.id = t.id;
@@ -244,9 +271,35 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
             p.spans.reserve(t.spans.size());
             for (const auto& s : t.spans) p.spans.push_back({s.node, s.low, s.high, s.forward});
             trains.back().kind = p.kind;
+            if (!t.silent && !t.spans.empty()) {
+                // The spans run rear-to-front. When rear_first, the leading
+                // end is the first span's rear end instead.
+                const auto& head = t.rear_first ? t.spans.front() : t.spans.back();
+                const double head_offset = t.rear_first ? (head.forward ? head.low : head.high)
+                                                        : (head.forward ? head.high : head.low);
+                current_heads.emplace(t.id, std::pair{head.node, head_offset});
+                const auto extent = occupancy->extent(p);
+                if (!extent.edges.empty()) {
+                    for (const auto& detector : line->nab_detectors) {
+                        if (detector.entry == sg::SignalId::none || extent.dir != in.at(detector.entry).dir ||
+                            head.node != detector.pedal_node) continue;
+                        const auto previous = previous_heads.find(t.id);
+                        if (previous == previous_heads.end() || previous->second.first != head.node) continue;
+                        const double before = previous->second.second, after = head_offset, pedal = detector.pedal_offset;
+                        const bool crossed = (before < pedal && after >= pedal) || (before > pedal && after <= pedal);
+                        const bool moved_increasing = after > before;
+                        const bool expected_increasing = (in.at(detector.entry).dir > 0) == detector.pedal_forward;
+                        if (crossed && moved_increasing == expected_increasing)
+                            field.pedal_passages.push_back(detector.entry);
+                    }
+                }
+            }
             places.push_back(std::move(p));
         }
+        previous_heads = std::move(current_heads);
         occupancy->build(places, field);
+        std::sort(field.pedal_passages.begin(), field.pedal_passages.end());
+        field.pedal_passages.erase(std::unique(field.pedal_passages.begin(), field.pedal_passages.end()), field.pedal_passages.end());
         // Each train's place and way, as the field has it (its extents come in the places' order; a
         // train off the line's track has none).
         for (const auto& e : field.extents)
@@ -298,6 +351,42 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
         }
     }
 
+    // Keep only the block signals facing the currently selected direction
+    // lit. This is independent of station routes and level crossings: on a
+    // reversible stretch the opposite-facing automatic block heads are EXCL
+    // (no draw state), and are restored when the direction changes back.
+    void sync_block_directions() {
+        if (!signals || !signals->dispatched()) return;
+        const auto& in = infra();
+        const auto& st = state();
+        std::set<std::uint32_t> excluded;
+        for (const auto& binding : block_lamps) {
+            if (binding.signal == sg::SignalId::none || ix(binding.signal) >= in.signals.size()) continue;
+            const auto& signal = in.at(binding.signal);
+            if (signal.stretch == sg::StretchId::none || ix(signal.stretch) >= st.stretches.size()) continue;
+            const auto& tracks = in.at(signal.stretch).tracks;
+            const auto track = static_cast<std::size_t>(signal.stretch_track);
+            if (track >= tracks.size() || track >= st.stretches[ix(signal.stretch)].size()) continue;
+            if (signal.dir == st.stretches[ix(signal.stretch)][track].dir) continue;
+            if (signals->unit_mode(binding.unit) != simulation::UnitMode::automatic) continue;
+            for (const auto head : signals->unit_heads(binding.unit)) {
+                // Do not take over a head already controlled by another
+                // explicit override (e.g. a diagnostic or an activity).
+                if (!signals->override_of(head) || direction_excluded_heads.contains(head)) excluded.insert(head);
+            }
+        }
+        for (const auto head : direction_excluded_heads) {
+            if (!excluded.contains(head)) signals->clear_override(head);
+        }
+        for (const auto head : excluded) {
+            if (direction_excluded_heads.contains(head)) continue;
+            simulation::SignalOverride dark;
+            dark.mode = simulation::SignalMode::excluded;
+            signals->set_override(head, dark);
+        }
+        direction_excluded_heads = std::move(excluded);
+    }
+
     // 3: the game follows the interlocking.
     void write_game() {
         const auto& in = infra();
@@ -328,6 +417,7 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
                                                 in.switches[i].number.c_str(), static_cast<unsigned>(p.junction)));
         }
         if (!signals) return;
+        sync_block_directions();
         std::sort(signals_changed.begin(), signals_changed.end());
         signals_changed.erase(std::unique(signals_changed.begin(), signals_changed.end()), signals_changed.end());
         for (const auto id : signals_changed) {
@@ -404,6 +494,7 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
 
     [[nodiscard]] bool owns_junction(const std::uint32_t node) const override { return by_junction.contains(node); }
     [[nodiscard]] bool owns_unit(const std::uint32_t unit) const override { return units_owned.contains(unit); }
+    [[nodiscard]] bool owns_block_head(const std::uint32_t item) const override { return block_items.contains(item); }
 
     [[nodiscard]] std::string way_label(const std::uint32_t way) const {
         return way >= 0xF0000000u ? trf("route No. %u (no train)", static_cast<unsigned>(way - 0xF0000000u)) : trf("train %u", static_cast<unsigned>(way));
@@ -698,8 +789,11 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
                 room->step();
                 ++ticks;
                 take_output();
-                // A throw or a run-through is told once.
+                // One-shot field events (pedal impulses as well as throws)
+                // belong to this tick only, even when the host catches up
+                // several signalling ticks from one game-frame sample.
                 field.thrown.clear();
+                field.pedal_passages.clear();
             }
             step_ways();
             write_game();
@@ -892,7 +986,7 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
         const auto word = words.size() > 1 ? core::fold_case(words[1]) : std::string();
         const auto help = [] {
             return std::string(tr("signalling [stations | trains | routes <station> [<signal>] | route <station> <signal> <end> [shunt] | cancel <station> "
-                                  "<signal> | switch <station> <number> plus|minus | seats | free <name> | auto <station>|all on|off | snapshot]: "
+                                  "<signal> | switch <station> <number> plus|minus | direction <stretch-index> <track-index> | direction-item <signal-item> | consent <stretch-index> <track-index> on|off | seats | free <name> | auto <station>|all on|off | snapshot]: "
                                   "the interlocking on the route; a station by its name, its beginning or its number in `signalling stations`"));
         };
         if (word.empty()) return status();
@@ -920,6 +1014,50 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
             room->simulator().set_automation(id, on);
             return on ? trf("station %s: the automation sets its routes while nobody holds it", in.at(id).name.c_str())
                       : trf("station %s: the automation sets no routes", in.at(id).name.c_str());
+        }
+        const auto index_of = [](const std::string& value, std::size_t& out) {
+            char* end = nullptr;
+            const auto parsed = std::strtoul(value.c_str(), &end, 10);
+            if (!end || *end != '\0' || parsed > 0xFFFFFFFFu) return false;
+            out = static_cast<std::size_t>(parsed);
+            return true;
+        };
+        if (word == "direction-item" && words.size() >= 3) {
+            std::size_t item = 0;
+            if (!index_of(words[2], item) || item > 0xFFFFFFFFu) return tr("invalid signal item");
+            const auto found = block_signal_by_item.find(static_cast<std::uint32_t>(item));
+            if (found == block_signal_by_item.end()) return tr("this signal is not bound to a reversible block track");
+            const auto& signal = in.at(found->second);
+            if (signal.stretch == sg::StretchId::none || ix(signal.stretch) >= in.stretches.size() ||
+                signal.stretch_track >= in.at(signal.stretch).tracks.size())
+                return tr("this signal has no block direction in the route interlocking");
+            const auto& track = in.at(signal.stretch).tracks[signal.stretch_track];
+            if (track.one_way) return tr("this is a one-way track: its direction does not change");
+            (void)submit(sg::ChangeDirection{signal.stretch, signal.stretch_track},
+                         trf("the dispatcher changes direction from signal item %u", static_cast<unsigned>(item)));
+            return trf("%s, track %s: direction change asked; occupancy and opposing routes are checked",
+                       in.at(signal.stretch).name.c_str(), track.name.c_str());
+        }
+        if ((word == "direction" || word == "consent") && words.size() >= (word == "direction" ? 4u : 5u)) {
+            std::size_t stretch = 0, track = 0;
+            if (!index_of(words[2], stretch) || !index_of(words[3], track) || stretch >= in.stretches.size() ||
+                track >= in.stretches[stretch].tracks.size())
+                return tr("no such stretch track");
+            if (word == "direction") {
+                if (in.stretches[stretch].tracks[track].one_way) return tr("this is a one-way track: its direction does not change");
+                (void)submit(sg::ChangeDirection{static_cast<sg::StretchId>(stretch), static_cast<std::uint8_t>(track)},
+                             trf("the server changes the direction of %s, track %s", in.stretches[stretch].name.c_str(),
+                                 in.stretches[stretch].tracks[track].name.c_str()));
+                return trf("%s, track %s: direction change asked; the interlocking checks occupancy and opposing routes",
+                           in.stretches[stretch].name.c_str(), in.stretches[stretch].tracks[track].name.c_str());
+            }
+            const auto choice = core::fold_case(words[4]);
+            if (choice != "on" && choice != "off") return help();
+            (void)submit(sg::GiveConsent{static_cast<sg::StretchId>(stretch), static_cast<std::uint8_t>(track), choice == "on"},
+                         trf("the server %s the direction change on %s, track %s", choice == "on" ? tr("gives consent to") : tr("refuses"),
+                             in.stretches[stretch].name.c_str(), in.stretches[stretch].tracks[track].name.c_str()));
+            return trf("%s, track %s: %s", in.stretches[stretch].name.c_str(), in.stretches[stretch].tracks[track].name.c_str(),
+                       choice == "on" ? tr("consent sent") : tr("consent refusal sent"));
         }
         if (word == "stations") {
             std::string answer;
@@ -1162,6 +1300,7 @@ std::unique_ptr<SignallingRouteHost> SignallingRouteHost::start(GameServer& game
     auto& impl = *host->impl_;
     impl.signals = signals;
     impl.data = data;
+
     impl.line = built.line;
     const auto& in = impl.infra();
     // The line as the consoles take it: the same texts a console will read are read here first.
@@ -1193,6 +1332,7 @@ std::unique_ptr<SignallingRouteHost> SignallingRouteHost::start(GameServer& game
     console_line->scenario.start_s = static_cast<std::int64_t>(game.time_of_day());
     impl.console_line = console_line;
     impl.room = std::make_unique<sim::Room>(impl.console_line, sim::Room::Options{.trainer = false, .outside = true, .voice = game.voice()});
+    impl.room->simulator().set_nab_detectors(impl.line->nab_detectors);
     // The selector's voice: the room says who hears a console's microphone.
     game.set_selector_hears([self = host->impl_.get(), alive = impl.alive](const std::uint32_t user) {
         return *alive ? self->room->hears(user) : std::vector<std::uint32_t>{};
@@ -1204,6 +1344,10 @@ std::unique_ptr<SignallingRouteHost> SignallingRouteHost::start(GameServer& game
     game.set_signalling_handler([self = host->impl_.get(), alive = impl.alive](const std::uint32_t user, const std::uint32_t type, const net::ByteView body) {
         if (*alive) self->message(user, type, body);
     });
+    lines.push_back(trf("the interlocking on the route: %zu НАБ direction(s) bound to real 1ІД/2ІД circuits and a TDB pedal",
+                          impl.line->nab_detectors.size()));
+    for (const auto& note : impl.line->report.notes)
+        if (note.starts_with("НАБ ")) lines.push_back(trf("the interlocking on the route: %s", note.c_str()));
     impl.built_ms = ms_since(began);
     lines.push_back(trf("the interlocking on the route: %zu stations, %zu routes, %zu switches (%zu on the game's junctions), %zu signals (%zu "
                         "open and close the game's); built in %.0f ms",

@@ -84,9 +84,9 @@ RouteDatabase parse_route_database(const std::string_view bytes) {
         const auto found = rts_find(t, keyword, block);
         return found ? rts_token(o, found->begin, found->end) : std::string();
     };
-    const auto number_of = [&](const TextRange block, const std::string_view keyword, const int base) {
+    const auto number_of = [&](const TextRange block, const std::string_view keyword, const int base, const std::uint32_t fallback = 0u) {
         const auto found = rts_find(t, keyword, block);
-        return found ? static_cast<std::uint32_t>(std::strtoul(rts_token(t, found->begin, found->end).c_str(), nullptr, base)) : 0u;
+        return found ? static_cast<std::uint32_t>(std::strtoul(rts_token(t, found->begin, found->end).c_str(), nullptr, base)) : fallback;
     };
     const auto places_in = [&](const TextRange block, const std::string_view list) {
         std::vector<RouteTrackPlace> out;
@@ -144,6 +144,36 @@ RouteDatabase parse_route_database(const std::string_view bytes) {
     for (TextRange from{0, t.size()}; const auto type = rts_find(t, "signaltypeshownasnormal", from);) {
         if (auto name = rts_token(o, type->begin, type->end); !name.empty()) database.shown_as_normal.push_back(std::move(name));
         from.begin = type->end + 1;
+        if (from.begin >= from.end) break;
+    }
+    // OpenRTS-owned metadata; unknown to the original simulator parser.
+    for (TextRange from{0, t.size()}; const auto block = rts_find(t, "openrtsblocksystem", from);) {
+        RouteBlockSystem setting;
+        setting.station_a = text_of(*block, "stationa");
+        setting.station_b = text_of(*block, "stationb");
+        setting.track = text_of(*block, "track");
+        setting.system = static_cast<std::uint8_t>(std::min<std::uint32_t>(1, number_of(*block, "system", 10)));
+        if (!setting.station_a.empty() && !setting.station_b.empty() && !setting.track.empty())
+            database.block_systems.push_back(std::move(setting));
+        from.begin = block->end + 1;
+        if (from.begin >= from.end) break;
+    }
+    // OpenRTS НАБ detector wiring: one record per direction and track.
+    for (TextRange from{0, t.size()}; const auto block = rts_find(t, "openrtsnabdirection", from);) {
+        RouteNabDirection direction;
+        direction.station_from = text_of(*block, "stationfrom");
+        direction.station_to = text_of(*block, "stationto");
+        direction.track = text_of(*block, "track");
+        direction.entry_signal = text_of(*block, "entrysignal");
+        direction.exit_signal = text_of(*block, "exitsignal");
+        // Missing detector IDs must stay unassigned. Treating an absent
+        // field as item 0 silently binds the first TDB item as a circuit/pedal.
+        direction.first_circuit = number_of(*block, "firstcircuit", 10, 0xFFFFFFFFu);
+        direction.second_circuit = number_of(*block, "secondcircuit", 10, 0xFFFFFFFFu);
+        direction.arrival_pedal = number_of(*block, "arrivalpedal", 10, 0xFFFFFFFFu);
+        if (!direction.station_from.empty() && !direction.station_to.empty() && !direction.track.empty())
+            database.nab_directions.push_back(std::move(direction));
+        from.begin = block->end + 1;
         if (from.begin >= from.end) break;
     }
     return database;
@@ -230,6 +260,18 @@ std::string write_route_database(const std::string_view original, const RouteDat
     } else {
         text = "SIMISA@@@@@@@@@@JINX1R0t______\r\n\r\n";
     }
+    // Replace old OpenRTS extension entries only; leave the original route data intact.
+    for (;;) {
+        const auto block = block_extent(lowered(text), "openrtsblocksystem", 0);
+        if (!block) break;
+        auto begin = block->begin;
+        while (begin > 0 && (text[begin - 1] == ' ' || text[begin - 1] == '\t')) --begin;
+        auto end = block->end;
+        while (end < text.size() && (text[end] == ' ' || text[end] == '\t')) ++end;
+        if (end < text.size() && text[end] == '\r') ++end;
+        if (end < text.size() && text[end] == '\n') ++end;
+        text.erase(begin, end - begin);
+    }
     // The old type lines out, each with its line.
     for (;;) {
         const auto block = block_extent(lowered(text), "signaltypeshownasnormal", 0);
@@ -266,6 +308,29 @@ std::string write_route_database(const std::string_view original, const RouteDat
     } else {
         if (!text.empty() && text.back() != '\n') text += "\r\n";
         text += units;
+    }
+    // Persist OpenRTS's explicit block-system choice without changing RTS SignalUnits.
+    for (const auto& setting : database.block_systems) {
+        text += "\r\nOpenRTSBlockSystem (\r\n";
+        text += "\tStationA ( \"" + setting.station_a + "\" )\r\n";
+        text += "\tStationB ( \"" + setting.station_b + "\" )\r\n";
+        text += "\tTrack ( \"" + setting.track + "\" )\r\n";
+        text += "\tSystem ( " + std::to_string(setting.system == 0 ? 0 : 1) + " )\r\n";
+        text += ")\r\n";
+    }
+    // Persist explicit НАБ wiring. IDs are TrackDatabase item IDs; the
+    // sentinel 0xFFFFFFFF means that a detector input has not been assigned.
+    for (const auto& direction : database.nab_directions) {
+        text += "\r\nOpenRTSNabDirection (\r\n";
+        text += "\tStationFrom ( \"" + direction.station_from + "\" )\r\n";
+        text += "\tStationTo ( \"" + direction.station_to + "\" )\r\n";
+        text += "\tTrack ( \"" + direction.track + "\" )\r\n";
+        text += "\tEntrySignal ( \"" + direction.entry_signal + "\" )\r\n";
+        text += "\tExitSignal ( \"" + direction.exit_signal + "\" )\r\n";
+        text += "\tFirstCircuit ( " + std::to_string(direction.first_circuit) + " )\r\n";
+        text += "\tSecondCircuit ( " + std::to_string(direction.second_circuit) + " )\r\n";
+        text += "\tArrivalPedal ( " + std::to_string(direction.arrival_pedal) + " )\r\n";
+        text += ")\r\n";
     }
     // The types after the header line (and the blank lines after it).
     std::string types;

@@ -185,8 +185,9 @@ Value infrastructure_value(const Infrastructure& in, const RouteSearch& search) 
         Value tracks = canon::array();
         for (const auto& t : s.tracks) {
             Value track = canon::array();
-            track.items = {canon::text(t.name), canon::number(t.normal_dir), ids_value(t.sections), ids_value(t.signals)};
-            if (t.one_way) track.items.push_back(canon::number(1));
+            track.items = {canon::text(t.name), canon::number(t.normal_dir), ids_value(t.sections), ids_value(t.signals),
+                           canon::number(static_cast<double>(t.block_system)), canon::number(t.one_way ? 1 : 0),
+                           canon::number(t.automatic_signal_count), canon::number(t.nab_signal_count)};
             tracks.items.push_back(std::move(track));
         }
         Value r = canon::array();
@@ -360,8 +361,33 @@ std::string infrastructure_from(const Value& root, std::shared_ptr<Infrastructur
                     track.normal_dir = static_cast<std::int8_t>(tr_row.whole() > 0 ? +1 : -1);
                     track.sections = tr_row.ids<SectionId>(n_sections);
                     track.signals = tr_row.ids<SignalId>(n_signals);
+                    if (t.items.size() >= 6) {
+                        const auto* system = tr_row.next();
+                        const auto* one_way = tr_row.next();
+                        if (!system || !system->is_number() || system->number < 0 || system->number > 2 || !one_way || !one_way->is_number())
+                            tr_row.ok = false;
+                        else {
+                            track.block_system = static_cast<StretchBlockSystem>(static_cast<int>(system->number));
+                            track.one_way = one_way->number != 0;
+                        }
+                    }
+                    if (t.items.size() >= 8) {
+                        const auto* automatic_count = tr_row.next();
+                        const auto* nab_count = tr_row.next();
+                        if (!automatic_count || !automatic_count->is_number() || automatic_count->number < 0 ||
+                            !nab_count || !nab_count->is_number() || nab_count->number < 0)
+                            tr_row.ok = false;
+                        else {
+                            track.automatic_signal_count = static_cast<std::uint32_t>(automatic_count->number);
+                            track.nab_signal_count = static_cast<std::uint32_t>(nab_count->number);
+                        }
+                    }
+                    if (t.items.size() == 5) {
+                        // Older canonical snapshots used the fifth cell for one_way.
+                        const auto* one_way = tr_row.next();
+                        track.one_way = one_way && one_way->is_number() && one_way->number != 0;
+                    }
                     if (!tr_row.ok) r.ok = false;
-                    track.one_way = tr_row.ok && tr_row.at < t.items.size() && t.items[tr_row.at].is_number() && t.items[tr_row.at].number != 0;
                     s.tracks.push_back(std::move(track));
                 }
             } else {

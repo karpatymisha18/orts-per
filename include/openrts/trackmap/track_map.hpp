@@ -73,6 +73,7 @@ struct MapMark {
     simulation::TrackPoint at;
     ImU32 colour{};
     std::string letter;
+    std::string label; // optional name and ID beside the mark
     ImU32 letter_colour{};
     float radius = 7.0f;
     bool ring = false;

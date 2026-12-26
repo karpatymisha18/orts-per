@@ -28,6 +28,7 @@
 #include <openrts_luau.h>
 
 #include <stdio.h>
+#include <time.h>
 
 /* The module's state: one for each load of the DLL. */
 static int live_counters = 0;
@@ -198,13 +199,17 @@ static int fail(OrtsLuauState* s, void* data) {
  * measures it, and pauses the mod after a call that ran past the limit. */
 static int busy(OrtsLuauState* s, void* data) {
     const OrtsLuauHost* h = s->host;
-    double seconds = 0.0, until;
+    double seconds = 0.0;
+    clock_t until;
     volatile double x = 0.0;
     (void)data;
     (void)h->to_number(s, 1, &seconds);
     if (seconds > 2.0) seconds = 2.0;
-    until = h->clock(s) + seconds;
-    while (h->clock(s) < until) x += 1.0;
+    if (seconds < 0.0) seconds = 0.0;
+    until = clock() + (clock_t)(seconds * CLOCKS_PER_SEC);
+    /* Native code is deliberately uninterruptible: measure real CPU time,
+       not the game's simulation clock (which cannot advance inside this call). */
+    while (clock() < until) x += 1.0;
     return 0;
 }
 

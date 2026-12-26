@@ -99,6 +99,8 @@ struct SignalState {
     Aspect shown = Aspect::red;
     bool blocked = false;
     LampFault fault = LampFault::none;
+    bool arrival_pedal_seen = false; // НП/ЧП: the physical arrival pedal has been passed
+    bool arrival_proved = false; // ФП: circuits' three-tact sequence AND the pedal
     friend bool operator==(const SignalState&, const SignalState&) = default;
 };
 
@@ -108,6 +110,15 @@ struct StretchTrackState {
     std::int8_t dir = +1;
     std::int8_t asked = 0;   // a change to this direction waits for the neighbour's consent
     Tick changing_until = 0; // the change runs (the lamps flash) until then
+    // НАБ is independent of АБ direction-change consent. A flag names the
+    // train's direction; consent_a_to_b is granted by receiving station B.
+    bool nab_consent_a_to_b = false;
+    bool nab_consent_b_to_a = false;
+    bool nab_call_a = false;
+    bool nab_call_b = false;
+    bool nab_departed_a_to_b = false; // NПО at A's neighbour-facing console; NПП at B
+    bool nab_departed_b_to_a = false;
+    std::uint32_t nab_aux_count = 0; // logged auxiliary ВК operations
     friend bool operator==(const StretchTrackState&, const StretchTrackState&) = default;
 };
 
@@ -181,7 +192,7 @@ struct TrainMark {
 };
 
 // The responsible commands done, per station and kind.
-enum class ResponsibleKind : std::uint8_t { release, auxiliary_throw, invitation, open_track, beyond_entry, count };
+enum class ResponsibleKind : std::uint8_t { release, auxiliary_throw, invitation, open_track, beyond_entry, nab_arrival, count };
 
 struct State {
     std::uint64_t epoch = 0;   // this world's build and start

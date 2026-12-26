@@ -150,6 +150,30 @@ std::vector<sg::SignalId> beyond_entries(const sg::Infrastructure& in, const sg:
     return entries;
 }
 
+bool nab_entry(const sg::Infrastructure& in, const sg::SignalId id) {
+    if (id == sg::SignalId::none || sg::ix(id) >= in.signals.size()) return false;
+    const auto& signal = in.at(id);
+    if (signal.kind != sg::SignalKind::entry || signal.behind == sg::SectionId::none) return false;
+    const auto edge = in.out(signal.node, -signal.dir)[0];
+    if (edge == sg::no_edge || in.edges[edge].section != signal.behind) return false;
+    const auto& near = in.at(signal.behind);
+    if (near.kind != sg::SectionKind::block || near.stretch == sg::StretchId::none ||
+        sg::ix(near.stretch) >= in.stretches.size() || near.stretch_track >= in.at(near.stretch).tracks.size()) return false;
+    const auto& track = in.at(near.stretch).tracks[near.stretch_track];
+    if (track.block_system != sg::StretchBlockSystem::semi_automatic) return false;
+    const auto outer_node = in.far_node(edge, -signal.dir);
+    const auto* outer_edges = in.out(outer_node, -signal.dir);
+    for (int branch = 0; branch < 2; ++branch) {
+        const auto outer_edge = outer_edges[branch];
+        if (outer_edge == sg::no_edge) continue;
+        const auto first = in.edges[outer_edge].section;
+        if (first == signal.behind || first == sg::SectionId::none || sg::ix(first) >= in.sections.size()) continue;
+        const auto& far = in.at(first);
+        if (far.kind == sg::SectionKind::block && far.stretch == near.stretch && far.stretch_track == near.stretch_track) return true;
+    }
+    return false;
+}
+
 // ... and its row in the queue: «Выезд за Н: Ч5, путь II».
 std::string beyond_title(const sg::Infrastructure& in, const sg::Route& r) {
     const auto& entry = in.at(r.end_signal);
@@ -646,6 +670,15 @@ void Desk::act(const std::string& action) {
             if (consent_asked(inst)) return send(sg::ConsentBeyond{inst.id, action.back() == '1'});
         return;
     }
+    if (const auto value = after("desk.nab-control:")) {
+        std::size_t stretch = 0, track = 0;
+        int operation = 0;
+        if (pair_of(*value, stretch, track, &operation) && stretch < in.stretches.size() &&
+            track < in.at(static_cast<sg::StretchId>(stretch)).tracks.size() && operation >= 0 && operation <= 4)
+            return send(sg::NabControl{static_cast<sg::StretchId>(stretch), static_cast<std::uint8_t>(track), station_,
+                                       static_cast<std::uint8_t>(operation)});
+        return;
+    }
     if (action == "desk.confirm") { // a window's button pressed the second time, or the strip's «Подтвердить»
         if (pending_.command) confirm();
         return;
@@ -706,6 +739,12 @@ void Desk::act(const std::string& action) {
     } else if (const auto k6 = after("desk.reopen:")) {
         set_directive(Directive::other);
         ready(sg::Reopen{in.signal(*k6)});
+    } else if (const auto k_nab = after("desk.nab-arrival:")) {
+        set_directive(Directive::other);
+        ready(sg::NabArrival{in.signal(*k_nab), false});
+    } else if (const auto k_nifp = after("desk.nab-artificial:")) {
+        set_directive(Directive::other);
+        ready(sg::NabArrival{in.signal(*k_nifp), true});
     } else if (const auto k7 = after("desk.throw:")) {
         set_directive(Directive::switches);
         if (const auto sw = in.sw(*k7); sw != sg::SwitchId::none) ready(sg::ThrowSwitch{sw, !st.switches[ix(sw)].minus, false});
@@ -794,6 +833,18 @@ std::vector<Desk::Act> Desk::acts(const diagram::Pick& pick) const {
         const bool reopen = inst && inst->needs_reopen;
         add(tr("Reopen the signal"), "desk.reopen:" + k, !reopen, reopen ? "" : tr("the signal needs no reopening"));
         add(s.blocked ? tr("Unblock the signal") : tr("Block the signal"), "desk.block:signal:" + k);
+        if (nab_entry(in, id)) {
+            line();
+            const bool closed = s.shown == sg::Aspect::red;
+            const bool invitation = s.shown == sg::Aspect::invitation;
+            const bool artificial_allowed = closed || invitation;
+            const char* arrival_button = in.at(id).dir > 0 ? "НДП" : "ЧДП";
+            const char* artificial_button = in.at(id).dir > 0 ? "НИФП" : "ЧИФП";
+            const std::string arrival_reason = !s.arrival_proved ? tr("ФП has not been proved") : !closed ? tr("the entry signal is not closed") : "";
+            const std::string artificial_reason = s.arrival_proved ? tr("ФП is already set") : !artificial_allowed ? tr("the entry signal is not closed") : "";
+            add(arrival_button, "desk.nab-arrival:" + k, !(s.arrival_proved && closed), arrival_reason);
+            add(artificial_button, "desk.nab-artificial:" + k, !(!s.arrival_proved && artificial_allowed), artificial_reason, true);
+        }
         line();
         add(inst && inst->auto_working ? tr("Auto working: switch off") : tr("Auto working: switch on"), "desk.auto:" + k, !inst,
             inst ? "" : tr("no route is set"));
@@ -825,6 +876,29 @@ std::vector<Desk::Act> Desk::acts(const diagram::Pick& pick) const {
         if (info.stretch != sg::StretchId::none) {
             const auto& t = st.stretches[ix(info.stretch)][info.stretch_track];
             const auto& stretch = in.at(info.stretch);
+            if (stretch.tracks[info.stretch_track].block_system == sg::StretchBlockSystem::semi_automatic) {
+                const bool from_a = station_ == stretch.a;
+                if (!from_a && station_ != stretch.b) break;
+                const bool consent = from_a ? t.nab_consent_b_to_a : t.nab_consent_a_to_b;
+                const bool received = from_a ? t.nab_consent_a_to_b : t.nab_consent_b_to_a;
+                const bool departed_local = from_a ? t.nab_departed_a_to_b : t.nab_departed_b_to_a;
+                const bool departed_neighbour = from_a ? t.nab_departed_b_to_a : t.nab_departed_a_to_b;
+                const bool calling = from_a ? t.nab_call_a : t.nab_call_b;
+                const bool incoming = from_a ? t.nab_call_b : t.nab_call_a;
+                const std::string ids = std::to_string(ix(info.stretch)) + ":" + std::to_string(info.stretch_track) + ":";
+                add(trf("%s: %s", from_a ? "НДС" : "ЧДС", consent ? tr("on") : tr("off")), "", true);
+                add(trf("%s: %s", from_a ? "ЧПС" : "НПС", received ? tr("on") : tr("off")), "", true);
+                add(trf("%s: %s", from_a ? "НПО" : "ЧПО", departed_local ? tr("on") : tr("off")), "", true);
+                add(trf("%s: %s", from_a ? "ЧПП" : "НПП", departed_neighbour ? tr("on") : tr("off")), "", true);
+                add(trf("Neighbour call: %s", incoming ? tr("incoming") : calling ? tr("calling") : tr("none")), "", true);
+                add(tr("Give НАБ consent"), "desk.nab-control:" + ids + "0", consent || departed_local || departed_neighbour,
+                    consent ? tr("consent already given") : departed_local || departed_neighbour ? tr("a train has already been dispatched") : "");
+                add(tr("Cancel НАБ consent"), "desk.nab-control:" + ids + "1", !consent || departed_local || departed_neighbour,
+                    !consent ? tr("no НАБ consent to cancel") : departed_local || departed_neighbour ? tr("a train has already been dispatched") : "");
+                add(calling ? tr("КО · cancel call") : tr("КВ · call neighbour"), "desk.nab-control:" + ids + (calling ? "3" : "2"));
+                add(tr("ВК · auxiliary control"), "desk.nab-control:" + ids + "4");
+                break;
+            }
             const auto sender = t.dir > 0 ? stretch.a : stretch.b;
             const std::string ids = std::to_string(ix(info.stretch)) + ":" + std::to_string(info.stretch_track);
             const bool asked_of_us = t.asked != 0 && t.changing_until == 0 && sender == station_;
@@ -878,7 +952,7 @@ void Desk::build_state() {
     }
     for (const auto id : station.signals) {
         const auto& s = st.signals[ix(id)];
-        live.signals[in.at(id).name] = diagram::SignalState{aspect_of(s.shown), s.blocked};
+        live.signals[in.at(id).name] = diagram::SignalState{aspect_of(s.shown), s.blocked, s.arrival_proved, nab_entry(in, id)};
     }
     for (const auto id : station.sections) {
         const auto& s = st.sections[ix(id)];
@@ -1001,7 +1075,8 @@ void Desk::build_state() {
                               [&](const sg::SetAutoWorking& c) {
                                   if (const auto* inst = st.instance(c.instance)) mark(sg::ref(in.at(inst->route).start));
                               },
-                              [](const auto&) {}},
+                              [&](const sg::NabArrival& c) { mark(sg::ref(c.entry)); },
+                               [](const auto&) {}},
                    *pending_.command);
     if (hold_) mark(sg::ref(hold_->signal));
 
@@ -1462,6 +1537,9 @@ void Desk::build_object() {
                             : Chip{tr("closed (a signal)"), Tone::neutral, ""};
         prop(tr("Kind"), trf("%s, %s", signal_kind_text(g), g.dir > 0 ? tr("odd (a direction)") : tr("even (a direction)")));
         prop(tr("Aspect"), aspect_text(s.shown), open ? Tone::warn : Tone::normal);
+        if (nab_entry(in, id))
+            prop(tr("ФП"), s.arrival_proved ? tr("Arrival proved") : tr("Not proved"),
+                 s.arrival_proved ? Tone::ok : Tone::disabled);
         if (const auto* inst = instance_from(id, true)) {
             const auto& r = in.at(inst->route);
             std::string text = r.name;
@@ -1783,7 +1861,11 @@ void Desk::confirm_window() {
                                   reasons = {tr("the consist does not fit before the entry signal"), tr("a move to another yard over the stretch's track"),
                                              tr("a siding on the stretch")};
                               },
-                              [](const auto&) {}},
+                              [&](const sg::NabArrival& command) {
+                                   if (command.artificial)
+                                       reasons = {tr("false occupancy of the НАБ approach circuits"), tr("invitation with a faulty approach circuit")};
+                               },
+                               [](const auto&) {}},
                    confirm_.body);
         reasons.push_back(tr("another (in words)"));
         confirm_.reason = std::clamp(confirm_.reason, 0, static_cast<int>(reasons.size()) - 1);
@@ -1928,6 +2010,7 @@ void Desk::perform(const std::string& action) {
 
 void Desk::draw(const Fonts& fonts, const double time, const bool bar) {
     build(time);
+    console.state.crossings = crossing_states_;
     console.actions.clear();
     const Directive before = directive_;
     if (bar) {

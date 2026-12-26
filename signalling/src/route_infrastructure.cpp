@@ -25,6 +25,25 @@ std::int64_t milli(double metres) {
     return std::llround(metres * 1000.0);
 }
 
+// .rtsdb names are authored text. Fold Unicode case (including Cyrillic)
+// and collapse whitespace before joining settings to derived stretches.
+std::string block_key(std::string_view value) {
+    const std::string folded = ui::search_form(value);
+    std::string key;
+    key.reserve(folded.size());
+    bool pending_space = false;
+    for (const unsigned char c : folded) {
+        if (c == ' ' || c == '\\t' || c == '\\r' || c == '\\n') {
+            pending_space = !key.empty();
+            continue;
+        }
+        if (pending_space) key.push_back(' ');
+        pending_space = false;
+        key.push_back(static_cast<char>(c));
+    }
+    return key;
+}
+
 // Union-find with parity: way[e] = parity * way[root].
 struct ParityUnion {
     std::vector<std::uint32_t> parent;
@@ -62,11 +81,15 @@ struct ParityUnion {
 
 // The letter a signal's name starts with, past a track's Roman numeral («IН», «IIЧ»): +1 odd, -1 even.
 int odd_even(const std::string_view name) {
+    // Signal literals come from different route packs: Н/Ч may be lowercase,
+    // and Н is often written as its Latin look-alike H. Ignore a leading
+    // track Roman numeral before deciding the train-number parity.
+    const std::string folded = ui::search_form(name);
     std::size_t i = 0;
-    while (i < name.size() && (name[i] == 'I' || name[i] == 'V' || name[i] == 'X')) ++i;
-    const auto rest = name.substr(i);
-    if (rest.starts_with("Н") || rest.starts_with("H")) return +1;
-    if (rest.starts_with("Ч")) return -1;
+    while (i < folded.size() && (folded[i] == 'i' || folded[i] == 'v' || folded[i] == 'x')) ++i;
+    const auto rest = std::string_view(folded).substr(i);
+    if (rest.starts_with("n") || rest.starts_with("h")) return +1;
+    if (rest.starts_with("ch")) return -1;
     return 0;
 }
 
@@ -77,6 +100,7 @@ std::optional<SignalKind> kind_of(const SignalFunction f) {
     case SignalFunction::route: return SignalKind::route;
     case SignalFunction::shunt: return SignalKind::shunt;
     case SignalFunction::block: return SignalKind::block;
+    case SignalFunction::pre_entry: return SignalKind::block;
     case SignalFunction::other: break;
     }
     return std::nullopt;
@@ -420,8 +444,20 @@ struct Builder {
     // A repeater («ПНI» before НI, «ПЧМ2» before ЧМ2): it shows another signal's aspect and ends
     // no section. The files give it a block signal's function; it stands inside a station.
     [[nodiscard]] bool repeater(const RouteTrack::Signal& s) const {
-        if (s.function != SignalFunction::block || !s.name.starts_with("П")) return false;
-        if (odd_even(std::string_view(s.name).substr(std::string_view("П").size())) == 0) return false;
+        if (s.piece >= t.pieces.size()) return false;
+        bool is_repeater = s.repeater;
+        if (!is_repeater && s.function == SignalFunction::block) {
+            const auto folded = ui::search_form(s.name);
+            std::string_view parity = folded;
+            if (parity.starts_with("p")) parity.remove_prefix(1);
+            std::size_t lead = 0;
+            while (lead < parity.size() &&
+                   (parity[lead] == 'i' || parity[lead] == 'v' || parity[lead] == 'x')) ++lead;
+            parity.remove_prefix(lead);
+            const bool parity_liter = parity.starts_with("n") || parity.starts_with("h") || parity.starts_with("ch");
+            is_repeater = s.name.starts_with("П") && parity_liter;
+        }
+        if (!is_repeater) return false;
         return station_at(s.piece, std::clamp(s.offset, 0.0, t.pieces[s.piece].length)) != StationId::none;
     }
 
@@ -1113,6 +1149,9 @@ struct Builder {
             s.node = st.node;
             s.dir = static_cast<std::int8_t>(dir_of(st));
             s.kind = *kind_of(src.function);
+            // Draw repeater glyphs in the ARM, without treating them as
+            // physical intermediate AB signals in server interlocking.
+            s.als_only = src.function == SignalFunction::pre_entry;
             s.wrong_track = src.wrong_track;
             s.lenses = src.lenses;
             // Its station: an entry's is the one it leads into; another's, the one whose track it ends.
@@ -1121,8 +1160,14 @@ struct Builder {
                 const auto& sec = in.sections[ix(in.edges[e].section)];
                 return sec.kind == SectionKind::block ? StationId::none : sec.station;
             };
-            const auto ahead = station_of(in.out(s.node, s.dir)[0]);
-            const auto behind = station_of(in.out(s.node, -s.dir)[0]);
+            const auto ahead_edge = in.out(s.node, s.dir)[0];
+            const auto behind_edge = in.out(s.node, -s.dir)[0];
+            // Preserve the actual adjacent sections on every signal. The ARM
+            // line diagram and block-signal placement both use these bindings.
+            s.ahead = ahead_edge == no_edge ? SectionId::none : in.edges[ahead_edge].section;
+            s.behind = behind_edge == no_edge ? SectionId::none : in.edges[behind_edge].section;
+            const auto ahead = station_of(ahead_edge);
+            const auto behind = station_of(behind_edge);
             s.station = s.kind == SignalKind::entry ? (ahead != StationId::none ? ahead : behind) : (behind != StationId::none ? behind : ahead);
             if (s.station != StationId::none) {
                 const auto base = s.name;
@@ -1352,7 +1397,8 @@ struct Builder {
                     const auto joint = in.edges[c.edges[i]].b;
                     for (const int dir : {+1, -1})
                         if (const auto it = signal_by_place.find(static_cast<std::uint64_t>(joint) * 2 + (dir > 0 ? 1 : 0)); it != signal_by_place.end())
-                            if (in.signals[ix(it->second)].kind == SignalKind::block) votes += dir;
+                            if (in.signals[ix(it->second)].kind == SignalKind::block &&
+                                !in.signals[ix(it->second)].als_only) votes += dir;
                 }
                 if (votes == 0) votes = (same_b ? 0 : entry(c.node_b, +1)) + (same_a ? 0 : entry(c.node_a, -1));
                 if (votes == 0) {
@@ -1487,6 +1533,37 @@ struct Builder {
                         s.stretch = stretch_id;
                         s.stretch_track = track_index;
                         tr.signals.push_back(found);
+                    }
+                }
+                // Count physical intermediate block signals from the infrastructure track itself.
+                // The track's signal list is the authoritative result of the builder's boundary/joint
+                // association; checking only c.edges misses real masts just outside an edge endpoint.
+                // ALS-only virtual markers are deliberately excluded.
+                for (const auto signal_id : tr.signals) {
+                    if (ix(signal_id) >= in.signals.size()) continue;
+                    const auto& signal = in.at(signal_id);
+                    if (signal.kind == SignalKind::block && !signal.als_only)
+                        ++tr.automatic_signal_count;
+                }
+                // Block-system type is configured explicitly in the route .rtsdb.
+                // Do not infer НАБ from signal model names or from missing АБ signals.
+                tr.nab_signal_count = 0;
+                tr.block_system = tr.automatic_signal_count > 0
+                    ? StretchBlockSystem::automatic
+                    : StretchBlockSystem::unknown;
+                const auto station_a = st.a != StationId::none && ix(st.a) < in.stations.size() ? in.at(st.a).name : std::string{};
+                const auto station_b = st.b != StationId::none && ix(st.b) < in.stations.size() ? in.at(st.b).name : std::string{};
+                const auto key_a = block_key(station_a);
+                const auto key_b = block_key(station_b);
+                const auto key_track = block_key(tr.name);
+                for (const auto& setting : opt.block_systems) {
+                    const auto setting_a = block_key(setting.station_a);
+                    const auto setting_b = block_key(setting.station_b);
+                    const bool same_ends = (setting_a == key_a && setting_b == key_b) ||
+                                            (setting_a == key_b && setting_b == key_a);
+                    if (same_ends && block_key(setting.track) == key_track) {
+                        tr.block_system = setting.system;
+                        break;
                     }
                 }
                 tr.sections = std::move(blocks);

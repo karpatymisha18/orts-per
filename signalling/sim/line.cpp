@@ -598,6 +598,15 @@ LineResult load_line(LineFiles given) {
             const Value* block = item.find("block_m");
             if (block && block->is_number()) sp.block_m = block->number;
             sp.one_way = canon::flag(item.find("one_way"));
+            const auto block_system = canon::string(item.find("block_system"), "ab");
+            if (block_system == "ab") sp.block_system = StretchBlockSystem::automatic;
+            else if (block_system == "nab") sp.block_system = StretchBlockSystem::semi_automatic;
+            else if (block_system == "unknown") sp.block_system = StretchBlockSystem::unknown;
+            else {
+                result.error = trf("%s: stretch «%s» has an unknown block_system «%s» (use ab, nab or unknown)",
+                                   files->main.c_str(), sp.name.c_str(), block_system.c_str());
+                return result;
+            }
             plan.stretches.push_back(std::move(sp));
         }
     if (!line->infra) {
