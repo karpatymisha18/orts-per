@@ -1405,6 +1405,7 @@ std::span<const TextPair> signalling_texts() {
         {"НАБ: %s cancels the call to station %s, track %s (КО)", "НАБ: %s отменяет вызов станции %s, путь %s (КО)"},
         {"НАБ: auxiliary ВК operated at %s, track %s (operation %u)", "НАБ: нажата вспомогательная ВК на станции %s, путь %s (операция %u)"},
         {"НАБ: outgoing signal %s opened; departure indication is set and received consent is cleared", "НАБ: открыт выходной светофор %s; включена индикация отправления, полученное согласие погашено"},
+        {"%s: %s", "%s: %s"},
         {"consent already given", "согласие уже дано"},
         {"no НАБ consent to cancel", "нет согласия НАБ для отмены"},
         {"a train has already been dispatched", "поезд уже отправлен"},
