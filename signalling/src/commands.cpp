@@ -906,7 +906,7 @@ void World::Impl::conditions(const Command& command, std::vector<Reason>& reason
                     return;
                 }
                 if (signal.arrival_proved && c.artificial) reasons.push_back(reason(ReasonCode::already_so));
-                else if (!c.artificial && (!signal.arrival_pedal_seen || !signal.arrival_proved))
+                else if (!c.artificial && !signal.arrival_proved)
                     reasons.push_back(reason(ReasonCode::nab_not_proved));
             },
             [&](const NabControl& c) {
