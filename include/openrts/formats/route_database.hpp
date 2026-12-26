@@ -83,6 +83,19 @@ struct RouteBlockSystem {
     std::uint8_t system = 0;
 };
 
+// Explicit НАБ configuration for one travel direction on one track.
+// Item IDs refer to TrackDatabase TrItems; signal names refer to route signal units.
+struct RouteNabDirection {
+    std::string station_from;
+    std::string station_to;
+    std::string track;
+    std::string entry_signal;
+    std::string exit_signal;
+    std::uint32_t first_circuit = 0xFFFFFFFFu;
+    std::uint32_t second_circuit = 0xFFFFFFFFu;
+    std::uint32_t arrival_pedal = 0xFFFFFFFFu;
+};
+
 struct RouteDatabase {
     std::vector<RoutePoint> points;     // RoutePoints
     std::vector<StationRoute> routes;   // RouteTrainRoutes
@@ -93,6 +106,7 @@ struct RouteDatabase {
     // unit's aspect (rts_server.exe: the type's flag 0x100).
     std::vector<std::string> shown_as_normal;
     std::vector<RouteBlockSystem> block_systems; // OpenRTS editor settings, preserved in .rtsdb
+    std::vector<RouteNabDirection> nab_directions; // Explicit per-direction НАБ detector wiring
     std::string error;
     [[nodiscard]] bool ok() const noexcept { return error.empty(); }
 };
