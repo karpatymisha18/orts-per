@@ -1450,6 +1450,7 @@ const std::unordered_map<std::string_view, const char*>& russian() {
         {"Give consent", "Дати згоду"},
         {"Refuse consent", "Відмовити у згоді"},
         {"No stretches were derived for this route.", "Для цього маршруту не вдалося визначити перегони."},
+        {"Read-only overview of АБ and НАБ by physical track. All dispatcher controls are in the shared «Перегін» window.", "Только просмотр АБ и НАБ по физическим путям. Все органы управления находятся в общем окне «Перегон»."},
         {"Automatic block (АБ)", "Автоблокування (АБ)"},
         {"Semi-automatic block (НАБ)", "Напівавтоматичне блокування (НАБ)"},
         {"Undetermined", "Не визначено"},
