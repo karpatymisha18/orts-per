@@ -465,13 +465,12 @@ void test_nab_training_line(const std::shared_ptr<const sim::Line>& line) {
     train.number = "301";
     train.kind = 0;
     train.dir = signal.dir;
-    train.at_s = 0;
+    train.at_s = 10; // let the dispatcher open the entry route before the train reaches 1ІД
     train.where = in.at(first).key;
     train.length_m = 300;
     train.speed_kmh = 80;
     scenario.trains.push_back(train);
     Rig arrival(line, scenario, "Берёзово");
-    arrival.run(2);
     const auto reception = arrival.command(arrival.route("Н", "IП"));
     check(reception.outcome == Outcome::done, "the НАБ training reception route opens: " + arrival.why(reception));
     arrival.run(1800);
