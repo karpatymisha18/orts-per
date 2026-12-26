@@ -109,6 +109,63 @@ bool main_number(const std::string_view n) { return starts(n, "I") || starts(n, 
 // Signal function uses both the matched RTSDB SignalUnit (name and
 // UnitFlags) and the TDB signal type. Some route packs identify repeater and
 // warning heads only by their T_Head_* model, not by the signal liter.
+// Restore the v0.76.1 MSTS signal-head lens parser. TDB model names
+// encode the physical lamps; logical heads intentionally return no lenses.
+std::string head_letters(const std::string_view type) {
+    const std::string low = core::fold_case(type);
+    if (starts(low, "t_always") || starts(low, "t_stop") || starts(low, "t_barrier") ||
+        low.find("route") != std::string::npos || low.find("_back") != std::string::npos ||
+        low == "t_head_also" || low == "t_head_also_pred" || low.find("also_pred") != std::string::npos)
+        return {};
+    std::size_t at = std::string::npos;
+    for (const std::string_view prefix : {"t_signal_head_", "t_signal_small_", "t_head_", "t_small_", "t_tunnel_"})
+        if (starts(low, prefix)) { at = prefix.size(); break; }
+    if (at == std::string::npos) return {};
+    std::string core_name(type.substr(at));
+    if (const auto dash = core_name.find('-'); dash != std::string::npos) core_name.resize(dash);
+    std::vector<std::string> groups;
+    std::size_t start = 0;
+    for (std::size_t i = 0; i <= core_name.size(); ++i)
+        if (i == core_name.size() || core_name[i] == '_') {
+            groups.push_back(core_name.substr(start, i - start));
+            start = i + 1;
+        }
+    std::erase_if(groups, [](const std::string& group) {
+        const std::string key = core::fold_case(group);
+        return key == "new" || key == "speciale" || key == "old" || key == "also" ||
+               key.empty() || (key.size() == 1 && key[0] >= '0' && key[0] <= '9');
+    });
+    if (groups.size() >= 2 && (groups.back() == "G" || groups.back() == "GG")) groups.pop_back();
+    std::string out;
+    for (const auto& group : groups) for (const auto letter : letters(group)) {
+        if (letter == "Y" || letter == "G" || letter == "R" || letter == "W" || letter == "B") out += letter;
+        else if (letter == "x" || letter == "X" || letter == "х" || letter == "Х") out += 'x';
+        else if (letter == "I") out += 'W';
+    }
+    if (out.find_first_not_of('x') == std::string::npos) return {};
+    return out;
+}
+
+std::string lenses_of(const std::vector<std::string>& types) {
+    std::string merged;
+    for (const auto& type : types) {
+        const auto head = head_letters(type);
+        if (head.size() > merged.size()) merged.resize(head.size(), 'x');
+        for (std::size_t i = 0; i < head.size(); ++i)
+            if (merged[i] == 'x' && head[i] != 'x') merged[i] = head[i];
+    }
+    std::string out;
+    for (const char c : merged) switch (c) {
+        case 'Y': out += "Ж"; break;
+        case 'G': out += "З"; break;
+        case 'R': out += "К"; break;
+        case 'W': out += "Б"; break;
+        case 'B': out += "С"; break;
+        default: break;
+    }
+    return out;
+}
+
 bool roman_or_digit(const std::string_view letter) {
     return (letter.size() == 1 && ((letter[0] >= '0' && letter[0] <= '9') || letter[0] == 'I' || letter[0] == 'V' || letter[0] == 'X')) ||
            letter == "І";
