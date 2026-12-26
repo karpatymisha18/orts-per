@@ -2287,6 +2287,27 @@ struct Workplace::Impl {
                     client->session.send(sg::NabControl{sid, static_cast<std::uint8_t>(k), station, 3});
                 ImGui::EndDisabled();
 
+                for (const auto signal_id : track.signals) {
+                    if (ix(signal_id) >= in.signals.size() || ix(signal_id) >= st.signals.size()) continue;
+                    const auto& entry = in.at(signal_id);
+                    const auto& signal_state = st.signals[ix(signal_id)];
+                    if (entry.station != station || entry.kind != sg::SignalKind::entry) continue;
+                    ImGui::SameLine();
+                    ImGui::TextColored(signal_state.arrival_pedal_seen ? white : dim, "%s %s",
+                                       signal_state.arrival_pedal_seen ? "●" : "○", entry.dir > 0 ? "НП" : "ЧП");
+                    ImGui::SameLine();
+                    ImGui::TextColored(signal_state.arrival_proved ? white : dim, "%s ФП",
+                                       signal_state.arrival_proved ? "●" : "○");
+                    const bool can_arrive = signal_state.arrival_pedal_seen && signal_state.arrival_proved &&
+                                            signal_state.shown == sg::Aspect::red && can_control;
+                    ImGui::BeginDisabled(!can_arrive);
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton(entry.dir > 0 ? "НДП" : "ЧДП"))
+                        client->session.send(sg::NabArrival{signal_id, false});
+                    ImGui::EndDisabled();
+                }
+                ImGui::NewLine();
+            }
                 if (track.block_system == sg::StretchBlockSystem::automatic) {
                     // АБ direction controls live in the same «Перегін» panel as НАБ controls.
                     const auto track_id = static_cast<std::uint8_t>(k);
@@ -2312,27 +2333,6 @@ struct Workplace::Impl {
                         ImGui::EndDisabled();
                     }
                 }
-                for (const auto signal_id : track.signals) {
-                    if (ix(signal_id) >= in.signals.size() || ix(signal_id) >= st.signals.size()) continue;
-                    const auto& entry = in.at(signal_id);
-                    const auto& signal_state = st.signals[ix(signal_id)];
-                    if (entry.station != station || entry.kind != sg::SignalKind::entry) continue;
-                    ImGui::SameLine();
-                    ImGui::TextColored(signal_state.arrival_pedal_seen ? white : dim, "%s %s",
-                                       signal_state.arrival_pedal_seen ? "●" : "○", entry.dir > 0 ? "НП" : "ЧП");
-                    ImGui::SameLine();
-                    ImGui::TextColored(signal_state.arrival_proved ? white : dim, "%s ФП",
-                                       signal_state.arrival_proved ? "●" : "○");
-                    const bool can_arrive = signal_state.arrival_pedal_seen && signal_state.arrival_proved &&
-                                            signal_state.shown == sg::Aspect::red && can_control;
-                    ImGui::BeginDisabled(!can_arrive);
-                    ImGui::SameLine();
-                    if (ImGui::SmallButton(entry.dir > 0 ? "НДП" : "ЧДП"))
-                        client->session.send(sg::NabArrival{signal_id, false});
-                    ImGui::EndDisabled();
-                }
-                ImGui::NewLine();
-            }
                 const auto target = current.dir > 0 ? stretch.b : stretch.a;
                 const bool target_valid = target != sg::StationId::none && ix(target) < in.stations.size();
                 const std::string target_name = target_valid ? in.at(target).name : tr("кінець лінії");
