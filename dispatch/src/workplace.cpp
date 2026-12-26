@@ -2314,7 +2314,7 @@ struct Workplace::Impl {
                         (signal_state.shown == sg::Aspect::red || signal_state.shown == sg::Aspect::invitation);
                     ImGui::BeginDisabled(!can_control || !can_artificial || !desk);
                     ImGui::SameLine();
-                    if (ImGui::SmallButton(entry.dir > 0 ? "НІФП · Штучна дача прибуття" : "ЧІФП · Штучна дача прибуття"))
+                    if (ImGui::SmallButton(tr("Штучна дача прибуття")))
                         desk->perform("desk.nab-artificial:" + entry.key);
                     ImGui::EndDisabled();
                 }
