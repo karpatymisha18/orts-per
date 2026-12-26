@@ -101,6 +101,49 @@ std::unique_ptr<TrackNetwork> TrackNetwork::load(const core::Vfs& vfs, const cor
         if (error) *error = "track database: " + database.error;
         return nullptr;
     }
+
+    // Do not construct a graph with zero-length placeholders for missing
+    // section definitions: that produces a route which appears to load but
+    // has broken geometry and unreliable item-to-track bindings.
+    std::vector<std::uint32_t> missing_sections;
+    std::vector<std::uint32_t> missing_shapes;
+    for (const auto& node : database.nodes) {
+        if (node.kind == formats::TrackNodeKind::vector) {
+            for (const auto& placement : node.sections) {
+                if (!sections.section(placement.section) &&
+                    std::find(missing_sections.begin(), missing_sections.end(), placement.section) == missing_sections.end())
+                    missing_sections.push_back(placement.section);
+            }
+        } else if (node.kind == formats::TrackNodeKind::junction && !sections.shape(node.junction_shape) &&
+                   std::find(missing_shapes.begin(), missing_shapes.end(), node.junction_shape) == missing_shapes.end()) {
+            missing_shapes.push_back(node.junction_shape);
+        }
+    }
+    if (!missing_sections.empty() || !missing_shapes.empty()) {
+        std::string message = "the route's tsection.dat library is incomplete: ";
+        if (!missing_sections.empty()) {
+            message += "missing TrackSection IDs ";
+            for (std::size_t i = 0; i < missing_sections.size() && i < 12; ++i) {
+                if (i) message += ", ";
+                message += std::to_string(missing_sections[i]);
+            }
+            if (missing_sections.size() > 12) message += ", ...";
+            message += ". ";
+        }
+        if (!missing_shapes.empty()) {
+            message += "missing TrackShape IDs ";
+            for (std::size_t i = 0; i < missing_shapes.size() && i < 12; ++i) {
+                if (i) message += ", ";
+                message += std::to_string(missing_shapes[i]);
+            }
+            if (missing_shapes.size() > 12) message += ", ...";
+            message += ". ";
+        }
+        message += "Add the missing definitions to ROUTES/<route>/tsection.dat or install the required XTracks 3.20 definitions in GLOBAL/tsection.dat.";
+        if (error) *error = std::move(message);
+        return nullptr;
+    }
+
     std::vector<LevelCrossing> crossings;
     if (const auto world = route.resolve("WORLD")) {
         for (const auto& entry : vfs.list(*world)) {
