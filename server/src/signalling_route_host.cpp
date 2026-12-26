@@ -1344,6 +1344,8 @@ std::unique_ptr<SignallingRouteHost> SignallingRouteHost::start(GameServer& game
     game.set_signalling_handler([self = host->impl_.get(), alive = impl.alive](const std::uint32_t user, const std::uint32_t type, const net::ByteView body) {
         if (*alive) self->message(user, type, body);
     });
+    lines.push_back(trf("the interlocking on the route: %zu НАБ direction(s) bound to real 1ІД/2ІД circuits and a TDB pedal",
+                          impl.line->nab_detectors.size()));
     for (const auto& note : impl.line->report.notes)
         if (note.starts_with("НАБ ")) lines.push_back(trf("the interlocking on the route: %s", note.c_str()));
     impl.built_ms = ms_since(began);
