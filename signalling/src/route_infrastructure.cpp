@@ -1527,23 +1527,12 @@ struct Builder {
                     if (signal.kind == SignalKind::block && !signal.als_only)
                         ++tr.automatic_signal_count;
                 }
-                // НАБ warning evidence is retained on the source track objects and is associated
-                // by physical piece and chainage, so station-side signals cannot classify another track.
-                const double stretch_a = potential[c.node_a], stretch_b = potential[c.node_b];
-                const double lo = std::min(stretch_a, stretch_b) - 0.5;
-                const double hi = std::max(stretch_a, stretch_b) + 0.5;
-                std::set<std::uint32_t> stretch_pieces;
-                for (const auto e : c.edges)
-                    if (e < edge_piece.size()) stretch_pieces.insert(edge_piece[e]);
-                for (const auto& signal : t.signals) {
-                    if (!signal.nab_evidence || signal.piece >= t.pieces.size() || !stretch_pieces.contains(signal.piece)) continue;
-                    const double at = potential_at(signal.piece, signal.offset);
-                    if (at >= lo && at <= hi) ++tr.nab_signal_count;
-                }
-                // AБ wins if the same stretch contains real through signals; НАБ
-                // requires positive warning-head evidence, never mere absence of АБ.
-                tr.block_system = tr.automatic_signal_count > 0 ? StretchBlockSystem::automatic
-                    : tr.nab_signal_count > 0 ? StretchBlockSystem::semi_automatic : StretchBlockSystem::unknown;
+                // Block-system type is configured explicitly in the route .rtsdb.
+                // Do not infer НАБ from signal model names or from missing АБ signals.
+                tr.nab_signal_count = 0;
+                tr.block_system = tr.automatic_signal_count > 0
+                    ? StretchBlockSystem::automatic
+                    : StretchBlockSystem::unknown;
                 const auto station_a = st.a != StationId::none && ix(st.a) < in.stations.size() ? in.at(st.a).name : std::string{};
                 const auto station_b = st.b != StationId::none && ix(st.b) < in.stations.size() ? in.at(st.b).name : std::string{};
                 const auto key_a = block_key(station_a);
