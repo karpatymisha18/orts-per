@@ -72,6 +72,7 @@ void test_nab_arrival_detector() {
 }
 
 void test_nab_world_integration() {
+    std::fprintf(stderr, "NABTRACE 1 start\n");
     auto infra = std::make_shared<Infrastructure>();
     infra->nodes.resize(3);
     infra->edges.resize(2);
@@ -112,8 +113,10 @@ void test_nab_world_integration() {
     infra->signals.push_back(entry);
     infra->finish();
 
+    std::fprintf(stderr, "NABTRACE 2 infra finished\n");
     auto shared = std::shared_ptr<const Infrastructure>(infra);
     World world(shared, game_settings(), 7);
+    std::fprintf(stderr, "NABTRACE 3 world created\n");
     Mirror mirror;
     mirror.infra = shared;
     mirror.apply(Snapshot{world.state()});
@@ -134,6 +137,7 @@ void test_nab_world_integration() {
         check(mirror.apply(changes), "НАБ ФП update reaches the console mirror");
         previous = world.state().tick;
     };
+    std::fprintf(stderr, "NABTRACE 4 before ticks\n");
     tick_with({1});
     check(!world.state().signals[0].arrival_proved, "one occupied НАБ circuit does not set ФП");
     Field uncertain;
@@ -173,6 +177,7 @@ void test_nab_world_integration() {
     tick_with({});
     check(world.state().signals[0].arrival_proved, "ФП stays lit after both circuits clear until НДП/ЧДП");
 
+    std::fprintf(stderr, "NABTRACE 5 detector done\n");
     Command arrival;
     arrival.id = 1;
     arrival.actor.role = Role::server;
@@ -211,6 +216,7 @@ void test_nab_world_integration() {
     tick_with({});
     check(!world.state().signals[0].arrival_proved, "НДП/ЧДП resets an artificially set ФП");
 
+    std::fprintf(stderr, "NABTRACE 6 arrival commands done\n");
     Command nab_control;
     nab_control.actor.role = Role::server;
     nab_control.id = 5;
@@ -245,6 +251,7 @@ void test_nab_world_integration() {
     world.submit(nab_control);
     tick_with({});
     check(world.state().stretches[0][0].nab_aux_count == 1, "ВК is retained as a journalled auxiliary operation");
+    std::fprintf(stderr, "NABTRACE 7 nab controls done\n");
     World nab_restored(shared, game_settings(), 10);
     check(nab_restored.load(world.save()).empty() &&
               nab_restored.state().stretches[0][0].nab_aux_count == 1,
@@ -264,6 +271,7 @@ void test_nab_world_integration() {
     check(!output.replies.empty() && output.replies.back().outcome == Outcome::refused,
           "АБ direction-change consent is refused on a НАБ track");
 
+    std::fprintf(stderr, "NABTRACE 8 restore done\n");
     auto ab_infra = std::make_shared<Infrastructure>(*infra);
     ab_infra->stretches[0].tracks[0].block_system = StretchBlockSystem::automatic;
     ab_infra->finish();
@@ -3460,6 +3468,7 @@ int main(int argc, char** argv) {
     }
     test_nab_arrival_detector();
     test_nab_world_integration();
+    std::fprintf(stderr, "NABTRACE 9 integration done\n");
     test_line(loaded.line);
     test_route(loaded.line);
     test_aspects(loaded.line);
