@@ -335,15 +335,18 @@ struct Builder {
                             s.dir = static_cast<std::int8_t>(dir);
                             s.kind = SignalKind::block;
                             s.lenses = "ЖЗК";
-                            // A НАБ stretch has warning/repeater masts, not
-                            // physical intermediate АБ signals. Keep them
-                            // visible and evaluating the next signal's aspect,
-                            // but exclude them from the automatic-block test.
-                            s.preliminary = tr.block_system == StretchBlockSystem::semi_automatic;
-                            s.als_only = s.preliminary || dir != tr.normal_dir;
+                            s.als_only = dir != tr.normal_dir;
                             found = add_signal(std::move(s));
                         }
                         auto& s = in.signals[ix(found)];
+                        // A НАБ stretch has warning/repeater masts, not
+                        // physical intermediate АБ signals. Keep them
+                        // visible and evaluating the next signal's aspect,
+                        // but exclude them from the automatic-block test.
+                        if (s.kind == SignalKind::block && tr.block_system == StretchBlockSystem::semi_automatic) {
+                            s.preliminary = true;
+                            s.als_only = true;
+                        }
                         s.stretch = id;
                         s.stretch_track = track_index;
                         tr.signals.push_back(found);
