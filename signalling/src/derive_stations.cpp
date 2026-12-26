@@ -516,7 +516,7 @@ RouteTrack route_track(const simulation::TrackNetwork& network, const formats::R
         // the head's lenses and remains a fallback for unnamed route-pack
         // repeaters and warning heads.
         s.lenses = lenses_of(signal_models);
-        if (s.name.empty()) s.name = model_name;
+        if (s.name.empty() && !signal_models.empty()) s.name = signal_models.front();
         s.function = classify(s.name, s.unit_flags, s.lenses, s.wrong_track);
         // Retain the identity even when this head must not become an
         // interlocking joint. It is drawn from the route's diagram source.
