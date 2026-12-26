@@ -252,10 +252,13 @@ void World::Impl::field(const Field& f) {
         const auto first_occupancy = st.sections[ix(first)].occupancy;
         const auto second_occupancy = st.sections[ix(second)].occupancy;
         if (st.signals[i].arrival_proved) continue; // ФП stays latched until НДП/ЧДП is pressed
-        if (first_occupancy == Occupancy::unknown || second_occupancy == Occupancy::unknown) {
+        if ((first_occupancy == Occupancy::unknown || second_occupancy == Occupancy::unknown) &&
+            nab_detectors[i].phase() != NabArrivalDetector::Phase::proved) {
             nab_detectors[i].reset();
             continue;
         }
+        // Once the three-tact circuit sequence is complete, a later unknown
+        // sample cannot erase that physical proof while it waits for the pedal.
         const auto update = nab_detectors[i].observe(first_occupancy == Occupancy::occupied,
                                                       second_occupancy == Occupancy::occupied,
                                                       st.signals[i].arrival_pedal_seen);
