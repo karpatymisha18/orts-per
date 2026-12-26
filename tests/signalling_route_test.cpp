@@ -274,7 +274,7 @@ void test_station() {
     // A repeater is visible on the station diagram but is not an interlocking joint.
     {
         auto repeater_line = double_track(false);
-        repeater_line.m.signal(repeater_line.p_in, 2150, +1, "ПНI", SignalFunction::pre_entry);
+        repeater_line.m.signal(repeater_line.p_in, 2150, +1, "ПНI", sg::SignalFunction::pre_entry);
         repeater_line.m.t.signals.back().repeater = true;
         const auto graph = sg::build_route(repeater_line.m.t, repeater_line.m.rs);
         check(graph.ok(), "the route with a repeater builds: " + graph.error);
