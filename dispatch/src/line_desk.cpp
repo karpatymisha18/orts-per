@@ -620,7 +620,7 @@ void LineDesk::draw(const Fonts& fonts, const double time, const bool bar) {
                             ImGui::SameLine();
                             ImGui::TextColored(indication.arrival_proved ? ImVec4(0.95f, 0.95f, 1.0f, 1.0f)
                                                                          : ImVec4(0.48f, 0.50f, 0.54f, 1.0f),
-                                               "%s", indication.arrival_proved ? "● ФП" : "○ ФП");
+                                               "%s", indication.arrival_proved ? "● ФП / НП" : "○ ФП / НП");
                             const bool can_arrive = indication.arrival_proved && indication.shown == sg::Aspect::red &&
                                                     client_.commands(signal.station) && client_.link;
                             ImGui::BeginDisabled(!can_arrive);
@@ -629,6 +629,38 @@ void LineDesk::draw(const Fonts& fonts, const double time, const bool bar) {
                                 send(sg::NabArrival{static_cast<sg::SignalId>(si), false});
                             ImGui::EndDisabled();
                         }
+                        const auto& nab = st.stretches[s][k];
+                        const auto lamp = [](const char* name, bool on) {
+                            ImGui::TextColored(on ? ImVec4(0.95f, 0.88f, 0.35f, 1.0f) : ImVec4(0.42f, 0.44f, 0.48f, 1.0f),
+                                               "%s %s", on ? "●" : "○", name);
+                            ImGui::SameLine();
+                        };
+                        const auto controls = [&](sg::StationId station, const char* title, bool consent, bool call) {
+                            if (station == sg::StationId::none) return;
+                            ImGui::Text("НАБ · %s:", title);
+                            lamp(title[0] == 'A' ? "НДС" : "ЧДС", consent);
+                            lamp(title[0] == 'A' ? "ЧПС" : "НПС", title[0] == 'A' ? nab.nab_consent_b_to_a : nab.nab_consent_a_to_b);
+                            lamp(title[0] == 'A' ? "НПО" : "ЧПО", title[0] == 'A' ? nab.nab_departed_a_to_b : nab.nab_departed_b_to_a);
+                            lamp(title[0] == 'A' ? "ЧПП" : "НПП", title[0] == 'A' ? nab.nab_departed_b_to_a : nab.nab_departed_a_to_b);
+                            ImGui::NewLine();
+                            const bool allowed = client_.link && client_.commands(station);
+                            ImGui::BeginDisabled(!allowed);
+                            ImGui::SameLine();
+                            if (ImGui::SmallButton((std::string(consent ? "Скасувати згоду##nab_cancel_" : "Дати згоду##nab_give_") +
+                                                    std::to_string(s) + "_" + std::to_string(k) + "_" + title).c_str()))
+                                send(sg::NabControl{static_cast<sg::StretchId>(s), static_cast<std::uint8_t>(k), station, static_cast<std::uint8_t>(consent ? 1 : 0)});
+                            ImGui::SameLine();
+                            if (ImGui::SmallButton((std::string(call ? "КО##nab_call_cancel_" : "КВ##nab_call_") +
+                                                    std::to_string(s) + "_" + std::to_string(k) + "_" + title).c_str()))
+                                send(sg::NabControl{static_cast<sg::StretchId>(s), static_cast<std::uint8_t>(k), station, static_cast<std::uint8_t>(call ? 3 : 2)});
+                            ImGui::SameLine();
+                            if (ImGui::SmallButton((std::string("ВК##nab_aux_") + std::to_string(s) + "_" + std::to_string(k) + "_" + title).c_str()))
+                                send(sg::NabControl{static_cast<sg::StretchId>(s), static_cast<std::uint8_t>(k), station, 4});
+                            ImGui::EndDisabled();
+                            ImGui::NewLine();
+                        };
+                        controls(stretch.a, "A", nab.nab_consent_a_to_b, nab.nab_call_a);
+                        controls(stretch.b, "B", nab.nab_consent_b_to_a, nab.nab_call_b);
                     }
                     ImGui::Unindent(12.0f);
                 }
