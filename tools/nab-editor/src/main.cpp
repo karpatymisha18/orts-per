@@ -11,8 +11,8 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
-#include <iterator>
 #include <string>
+#include <vector>
 
 namespace fs = std::filesystem;
 namespace sg = openrts::signalling;
@@ -38,6 +38,76 @@ bool same_ends(const openrts::formats::RouteBlockSystem& setting, const std::str
            ((setting.station_a == a && setting.station_b == b) || (setting.station_a == b && setting.station_b == a));
 }
 
+void show_graph(const sg::Infrastructure& in, const std::vector<openrts::formats::RouteBlockSystem>& settings) {
+    std::cout << "\n================ ГРАФ ПЕРЕГОНІВ ================\n";
+    if (in.stretches.empty()) {
+        std::cout << "Перегони не знайдені. Перевірте розпізнавання станцій і колій маршруту.\n";
+        return;
+    }
+    for (std::size_t i = 0; i < in.stretches.size(); ++i) {
+        const auto& stretch = in.stretches[i];
+        const auto a = station_name(in, stretch.a);
+        const auto b = station_name(in, stretch.b);
+        std::cout << "[" << (i + 1) << "] " << a << "  <====>  " << b << "\n";
+        for (const auto& track : stretch.tracks) {
+            const auto found = std::find_if(settings.begin(), settings.end(), [&](const auto& s) {
+                return same_ends(s, a, b, track.name);
+            });
+            const auto system = found == settings.end() ? track.block_system
+                : found->system == 0 ? sg::StretchBlockSystem::automatic : sg::StretchBlockSystem::semi_automatic;
+            std::cout << "      Колія " << track.name << " | " << system_name(system)
+                      << " | блокових сигналів: " << track.automatic_signal_count
+                      << " | ознак НАБ: " << track.nab_signal_count << "\n";
+        }
+    }
+    std::cout << "=================================================\n";
+}
+
+bool save_database(const fs::path& path, const std::string& original,
+                   openrts::formats::RouteDatabase& database) {
+    std::string error;
+    const auto bytes = openrts::formats::write_route_database(original, database, error);
+    if (bytes.empty()) {
+        std::cerr << "Не вдалося сформувати .rtsdb: " << error << "\n";
+        return false;
+    }
+
+    // Keep the previous database beside the edited one before replacing it.
+    std::error_code ec;
+    const auto backup = fs::path(path.string() + ".bak");
+    fs::copy_file(path, backup, fs::copy_options::overwrite_existing, ec);
+    if (ec) {
+        std::cerr << "Не вдалося створити резервну копію " << backup.string() << ": " << ec.message() << "\n";
+        return false;
+    }
+
+    const auto temporary = fs::path(path.string() + ".tmp");
+    {
+        std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
+        if (!out || !out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()))) {
+            std::cerr << "Не вдалося записати тимчасовий файл: " << temporary.string() << "\n";
+            return false;
+        }
+    }
+    fs::rename(temporary, path, ec);
+    if (ec) {
+        // Windows does not replace an existing destination with rename.
+        ec.clear();
+        fs::remove(path, ec);
+        ec.clear();
+        fs::rename(temporary, path, ec);
+    }
+    if (ec) {
+        std::cerr << "Не вдалося замінити .rtsdb: " << ec.message()
+                  << ". Стару копію збережено у " << backup.string() << "\n";
+        return false;
+    }
+    std::cout << "\nЗбережено: " << path.string()
+              << "\nРезервна копія: " << backup.string()
+              << "\nПеребудуйте лінію або перезапустіть сервер, щоб застосувати зміни.\n";
+    return true;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -45,7 +115,7 @@ int main(int argc, char** argv) {
     openrts::core::utf8_console();
     if (argc < 3) {
         std::cerr << "Використання: openrts-nab-editor <папка-гри> <папка-маршруту-в-ROUTES>\n"
-                     "Наприклад: openrts-nab-editor D:\\MSTS Savelovo_2_OR\n";
+                     "Наприклад: openrts-nab-editor D:\\RTS Savelovo_2_OR\n";
         return 2;
     }
 
@@ -95,8 +165,6 @@ int main(int argc, char** argv) {
     }
     auto built = sg::build_route_line(*network, database);
     if (!built.ok()) {
-        // Show the TDB-derived evidence so a route without recognized station
-        // tracks can be diagnosed without changing its RTSDB.
         const auto route_track = sg::route_track(*network, database);
         const auto stations = sg::derive_stations(route_track, *network, database);
         std::cerr << "Не вдалося побудувати перегони: " << built.error << "\n"
@@ -108,61 +176,76 @@ int main(int argc, char** argv) {
             std::cerr << "  Станція: " << station.name << ", колій: " << station.tracks.size() << "\n";
         for (const auto& item : stations.unparsed) std::cerr << "  Не розпізнано: " << item << "\n";
         for (const auto& note : stations.notes) std::cerr << "  Примітка: " << note << "\n";
-        std::cerr << "Файл .rtsdb не змінено. Без розпізнаних станційних колій редактор поки не має меж перегонів.\n";
+        std::cerr << "Файл .rtsdb не змінено: редактор не визначив межі перегонів.\n";
         return 1;
     }
 
     const auto& in = *built.line->infra;
-    std::cout << "Налаштування системи блокування: " << route << "\n"
-                 "Для кожної колії введіть: 0 — авто/за сигналами, 1 — АБ, 2 — НАБ, Enter — залишити.\n"
-                 "Вибір записується в .rtsdb як OpenRTSBlockSystem; вихідні SignalUnits не змінюються.\n\n";
-
     auto settings = database.block_systems;
     bool changed = false;
-    for (std::size_t si = 0; si < in.stretches.size(); ++si) {
-        const auto& stretch = in.stretches[si];
+    std::cout << "\nРедактор графа НАБ/АБ: " << route
+              << "\nВиберіть номер перегону для редагування."
+              << "\nУ режимі редагування: 0 — автоматично/за ознаками маршруту, 1 — АБ, 2 — НАБ."
+              << "\nКоманди: G — показати граф, S — зберегти, Q — вихід без збереження.\n";
+
+    for (;;) {
+        show_graph(in, settings);
+        std::cout << "\nПерегін [номер/G/S/Q]: " << std::flush;
+        std::string answer;
+        if (!std::getline(std::cin, answer)) break;
+        if (answer == "q" || answer == "Q") {
+            std::cout << (changed ? "Зміни не збережені.\n" : "Вихід без змін.\n");
+            return 0;
+        }
+        if (answer == "g" || answer == "G" || answer.empty()) continue;
+        if (answer == "s" || answer == "S") {
+            if (!changed) {
+                std::cout << "Змін немає. Файл не перезаписувався.\n";
+                continue;
+            }
+            if (save_database(origin->location, *original, database)) return 0;
+            return 1;
+        }
+
+        char* end = nullptr;
+        const auto index = std::strtoul(answer.c_str(), &end, 10);
+        if (!end || *end != '\0' || index == 0 || index > in.stretches.size()) {
+            std::cout << "Невірний номер перегону.\n";
+            continue;
+        }
+
+        const auto& stretch = in.stretches[index - 1];
         const auto a = station_name(in, stretch.a);
         const auto b = station_name(in, stretch.b);
-        std::cout << "[" << (si + 1) << "] " << a << " — " << b << "\n";
+        std::cout << "\nПерегін " << a << " — " << b << "\n";
         for (const auto& track : stretch.tracks) {
-            const auto existing = std::find_if(settings.begin(), settings.end(), [&](const auto& s) {
+            const auto found = std::find_if(settings.begin(), settings.end(), [&](const auto& s) {
                 return same_ends(s, a, b, track.name);
             });
-            const auto current = existing == settings.end() ? track.block_system
-                : existing->system == 0 ? sg::StretchBlockSystem::automatic : sg::StretchBlockSystem::semi_automatic;
-            std::cout << "  Колія " << track.name << " | зараз: " << system_name(current)
-                      << " | сигнали АБ: " << track.automatic_signal_count
-                      << " | ознаки НАБ: " << track.nab_signal_count << "\n";
-            std::cout << "  Ваш вибір [0/1/2, Enter — без змін]: " << std::flush;
-            std::string answer;
-            if (!std::getline(std::cin, answer)) answer.clear();
-            if (answer.empty()) continue;
-            if (answer != "0" && answer != "1" && answer != "2") {
-                std::cout << "  Некоректний вибір — залишено без змін.\n";
+            const auto current = found == settings.end() ? track.block_system
+                : found->system == 0 ? sg::StretchBlockSystem::automatic : sg::StretchBlockSystem::semi_automatic;
+            std::cout << "\nКолія " << track.name << " | зараз " << system_name(current)
+                      << " | сигнали АБ " << track.automatic_signal_count
+                      << " | ознаки НАБ " << track.nab_signal_count
+                      << "\nНовий режим [0/1/2, Enter — без змін]: " << std::flush;
+            std::string mode;
+            if (!std::getline(std::cin, mode)) return 0;
+            if (mode.empty()) continue;
+            if (mode != "0" && mode != "1" && mode != "2") {
+                std::cout << "Некоректний режим — залишено без змін.\n";
                 continue;
             }
             std::erase_if(settings, [&](const auto& s) { return same_ends(s, a, b, track.name); });
-            if (answer != "0") settings.push_back({a, b, track.name, static_cast<std::uint8_t>(answer == "1" ? 0 : 1)});
+            if (mode != "0")
+                settings.push_back({a, b, track.name, static_cast<std::uint8_t>(mode == "1" ? 0 : 1)});
             changed = true;
         }
+        database.block_systems = settings;
     }
 
-    if (!changed) {
-        std::cout << "\nЗмін немає. Файл не перезаписувався.\n";
-        return 0;
-    }
-    database.block_systems = std::move(settings);
-    const auto bytes = openrts::formats::write_route_database(*original, database, error);
-    if (bytes.empty()) {
-        std::cerr << "Не вдалося сформувати .rtsdb: " << error << "\n";
+    if (changed) {
+        std::cout << "Зміни не збережені. Запустіть редактор знову та виберіть S для збереження.\n";
         return 1;
     }
-    std::ofstream out(origin->location, std::ios::binary | std::ios::trunc);
-    if (!out || !out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()))) {
-        std::cerr << "Не вдалося записати файл: " << origin->location.string() << "\n";
-        return 1;
-    }
-    std::cout << "\nЗбережено: " << origin->location.string() << "\n"
-                 "Перебудуйте лінію/перезапустіть сервер, щоб застосувати зміни.\n";
     return 0;
 }
