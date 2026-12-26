@@ -2306,14 +2306,14 @@ struct Workplace::Impl {
                     ImGui::BeginDisabled(!can_arrive || !desk);
                     ImGui::SameLine();
                     if (ImGui::SmallButton(entry.dir > 0 ? "НДП · Дача прибуття" : "ЧДП · Дача прибуття"))
-                        desk->perform("desk.nab-arrival:" + entry.name);
+                        desk->perform("desk.nab-arrival:" + entry.key);
                     ImGui::EndDisabled();
                     const bool can_artificial = !signal_state.arrival_proved &&
                         (signal_state.shown == sg::Aspect::red || signal_state.shown == sg::Aspect::invitation);
                     ImGui::BeginDisabled(!can_control || !can_artificial || !desk);
                     ImGui::SameLine();
                     if (ImGui::SmallButton(entry.dir > 0 ? "НІФП · Штучна дача прибуття" : "ЧІФП · Штучна дача прибуття"))
-                        desk->perform("desk.nab-artificial:" + entry.name);
+                        desk->perform("desk.nab-artificial:" + entry.key);
                     ImGui::EndDisabled();
                 }
                 ImGui::NewLine();
@@ -2380,7 +2380,7 @@ struct Workplace::Impl {
                             const std::string cancel_label = tr("Скасувати відправлення") + std::string(" · ") +
                                 in.at(departure.start).name + "##nab_cancel_" + std::to_string(ix(instance.id));
                             if (ImGui::SmallButton(cancel_label.c_str()))
-                                desk->perform("desk.cancel:" + in.at(departure.start).name);
+                                desk->perform("desk.cancel:" + in.at(departure.start).key);
                         }
                     }
                 }
