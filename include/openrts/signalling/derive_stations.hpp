@@ -80,6 +80,7 @@ struct RouteTrack {
         SignalFunction function = SignalFunction::other;
         std::string lenses;  // top to bottom: Ж З К Б С (yellow, green, red, lunar white, blue)
         bool wrong_track = false; // an entry from the wrong track (НД, ЧД)
+        bool repeater = false; // a visible repeater/pre-entry head; never a physical AB section boundary
         std::uint32_t unit_flags = 0;
         std::vector<std::uint32_t> items; // TDB signal items
     };
