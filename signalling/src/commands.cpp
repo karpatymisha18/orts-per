@@ -764,6 +764,10 @@ void World::Impl::conditions(const Command& command, std::vector<Reason>& reason
                 }
                 const auto& t = st.stretches[ix(c.stretch)][c.track];
                 const auto subject = ref(c.stretch, c.track);
+                if (in.at(c.stretch).tracks[c.track].block_system == StretchBlockSystem::semi_automatic) {
+                    reasons.push_back(reason(ReasonCode::not_built, subject));
+                    return;
+                }
                 if (in.at(c.stretch).tracks[c.track].one_way) {
                     reasons.push_back(reason(ReasonCode::stretch_one_way, subject));
                     return;
@@ -779,6 +783,10 @@ void World::Impl::conditions(const Command& command, std::vector<Reason>& reason
                 }
                 const auto& t = st.stretches[ix(c.stretch)][c.track];
                 const auto subject = ref(c.stretch, c.track);
+                if (in.at(c.stretch).tracks[c.track].block_system == StretchBlockSystem::semi_automatic) {
+                    reasons.push_back(reason(ReasonCode::not_built, subject));
+                    return;
+                }
                 if (in.at(c.stretch).tracks[c.track].one_way) {
                     reasons.push_back(reason(ReasonCode::stretch_one_way, subject));
                     return;
@@ -793,6 +801,10 @@ void World::Impl::conditions(const Command& command, std::vector<Reason>& reason
                     return;
                 }
                 const auto& t = st.stretches[ix(c.stretch)][c.track];
+                if (in.at(c.stretch).tracks[c.track].block_system == StretchBlockSystem::semi_automatic) {
+                    reasons.push_back(reason(ReasonCode::not_built, ref(c.stretch, c.track)));
+                    return;
+                }
                 if (t.asked == 0 || t.changing_until != 0) reasons.push_back(reason(ReasonCode::already_so));
                 else if (c.on) direction_obstacles(c.stretch, c.track, reasons);
             },
