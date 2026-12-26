@@ -11,6 +11,7 @@
 #include <openrts/signalling/profile.hpp>
 #include <openrts/signalling/schedule.hpp>
 #include <openrts/signalling/state.hpp>
+#include <openrts/signalling/world.hpp>
 
 #include <array>
 #include <cstdint>
@@ -161,6 +162,7 @@ struct Line {
     std::vector<StationView> stations;
     std::vector<DispatchSection> sections; // at least one
     std::shared_ptr<const Infrastructure> infra;
+    std::vector<NabDetectorBinding> nab_detectors; // real route TDB bindings; hand-drawn lines use signal-node pedals
     Scenario scenario; // the file's own
     std::shared_ptr<const LineFiles> files; // what it was read from
     // The stretches' running times, by the stretch; empty: the line gives none.
