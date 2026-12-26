@@ -2323,7 +2323,6 @@ struct Workplace::Impl {
                 if (track.block_system == sg::StretchBlockSystem::automatic) {
                     // АБ direction controls live in the same «Перегін» panel as НАБ controls.
                     const auto track_id = static_cast<std::uint8_t>(k);
-                    const auto sender = current.dir > 0 ? stretch.a : stretch.b;
                     const bool can_control = client->link && client->commands(station);
                     ImGui::SeparatorText(tr("Керування АБ"));
                     ImGui::BeginDisabled(!can_control || track.one_way || current.asked != 0 || current.changing_until != 0);
@@ -2335,7 +2334,9 @@ struct Workplace::Impl {
                     if (ImGui::SmallButton(tr("Примусова зміна напрямку")))
                         client->session.send(sg::ForceChangeDirection{sid, track_id});
                     ImGui::EndDisabled();
-                    if (current.asked != 0 && current.changing_until == 0 && sender == station) {
+                    const auto request_sender = current.asked > 0 ? stretch.a : stretch.b;
+                    const auto receiver = request_sender == stretch.a ? stretch.b : stretch.a;
+                    if (current.asked != 0 && current.changing_until == 0 && receiver == station) {
                         ImGui::BeginDisabled(!can_control);
                         if (ImGui::SmallButton(tr("Дати згоду на зміну напрямку")))
                             client->session.send(sg::GiveConsent{sid, track_id, true});
