@@ -554,7 +554,9 @@ void LineDesk::draw(const Fonts& fonts, const double time, const bool bar) {
             }
             ImGui::EndTable();
         }
-        if (valid && ImGui::BeginChild("##stretch_indications", ImVec2(0, 0), false, ImGuiWindowFlags_HorizontalScrollbar)) {
+        if (valid) {
+            const bool show_stretch_indications = ImGui::BeginChild("##stretch_indications", ImVec2(0, 0), false, ImGuiWindowFlags_HorizontalScrollbar);
+            if (show_stretch_indications) {
             ImGui::TextUnformatted(tr("Stretch block-system indication · live track circuits"));
             ImGui::Separator();
             for (std::size_t s = 0; s < in.stretches.size(); ++s) {
@@ -607,8 +609,9 @@ void LineDesk::draw(const Fonts& fonts, const double time, const bool bar) {
             ImGui::SameLine();
             ImGui::TextColored(ImVec4(0.75f, 0.36f, 0.86f, 1.0f), "●");
             ImGui::SameLine(); ImGui::TextUnformatted(tr("no data"));
+            }
+            ImGui::EndChild();
         }
-        ImGui::EndChild();
     }
     ImGui::End();
 
