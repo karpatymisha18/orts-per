@@ -3729,6 +3729,11 @@ const std::unordered_map<std::string_view, const char*>& russian() {
         {"Forced change of direction, %s: neighbour's consent bypassed; the direction is changing", "Принудительная смена направления, %s: согласие соседней станции не требуется; направление меняется"},
         {"changing", "меняется"},
         {"Closed", "Закрыт"},
+        {"НАБ has no direction change", "НАБ не предусматривает смену направления"},
+        {"Stretch block-system indication · live track circuits", "Индикация блок-системы перегона · текущее состояние рельсовых цепей"},
+        {"towards the line's end", "в сторону конца линии"},
+        {"consent requested", "запрошено согласие"},
+        {"fixed direction · НАБ", "направление фиксировано · НАБ"},
         {"Crossing", "Переезд"},
     };
     // The server's messages and log (text_server.cpp, text_console.cpp), the
