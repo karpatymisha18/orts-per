@@ -510,8 +510,13 @@ void test_nab_training_line(const std::shared_ptr<const sim::Line>& line) {
     set.route = straight_id;
     const auto opened = departure.command(set, {}, 0, &server);
     check(opened.outcome == Outcome::done, "the НАБ departure route opens: " + departure.why(opened));
-    check(departure.st().signals[ix(straight->start)].shown == Aspect::green,
-          "an opened straight НАБ departure signal shows green, not yellow");
+    const auto departure_aspect = departure.st().signals[ix(straight->start)].shown;
+    check(departure_aspect == Aspect::green,
+          "an opened straight НАБ departure signal shows green, not yellow (actual=" +
+              std::to_string(static_cast<int>(departure_aspect)) + ", route=" + straight->name +
+              ", dir=" + std::to_string(straight->dir) + ", next=" +
+              (straight->next_signal != SignalId::none ? in.at(straight->next_signal).name : std::string("none")) +
+              ", end=" + (straight->end_signal != SignalId::none ? in.at(straight->end_signal).name : std::string("none")) + ")");
 }
 
 void test_route(const std::shared_ptr<const sim::Line>& line) {
