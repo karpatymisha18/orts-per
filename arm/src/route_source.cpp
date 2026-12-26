@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <chrono>
 
 namespace openrts::arm {
@@ -85,6 +86,21 @@ sim::LineResult open_route(const fs::path& root, const std::string& route, std::
     line->route.clear();
     line->scenario = {};
     line->nab_detectors = built.line->nab_detectors;
+    for (const auto& detector : built.line->nab_detectors) {
+        const auto edge_id = built.line->binding.edge_at(detector.pedal_node, detector.pedal_offset);
+        const auto pieces = built.line->binding.pieces.find(detector.pedal_node);
+        if (edge_id == sg::no_edge || edge_id >= in.edges.size() || pieces == built.line->binding.pieces.end()) continue;
+        const auto span = std::find_if(pieces->second.begin(), pieces->second.end(),
+                                       [&](const sg::RouteBinding::Span& value) { return value.edge == edge_id; });
+        if (span == pieces->second.end() || span->to <= span->from) continue;
+        const double fraction = std::clamp(span->forward
+            ? (detector.pedal_offset - span->from) / (span->to - span->from)
+            : (span->to - detector.pedal_offset) / (span->to - span->from), 0.0, 1.0);
+        const auto& edge = in.edges[edge_id];
+        const double a = static_cast<double>(in.nodes[edge.a].at_mm);
+        const double b = static_cast<double>(in.nodes[edge.b].at_mm);
+        line->nab_pedals.push_back({detector.entry, static_cast<std::int64_t>(std::llround(a + (b - a) * fraction))});
+    }
     const auto& in = *line->infra;
     // Its speeds and grades, from the track database the way the game's trains read them.
     const auto definition = formats::load_route_definition(vfs, *path);
