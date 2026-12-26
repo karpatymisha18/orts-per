@@ -487,7 +487,7 @@ struct NabEditorApp {
                 ImGui::SetNextItemWidth(390);
                 if (ImGui::Combo("##block_mode", &selected_mode, modes, 3)) set_mode(selected_stretch, ti, selected_mode);
                 ImGui::SameLine();
-                ImGui::Text("Сигнали АБ: %u · НАБ задається у .rtsdb", t.automatic_signal_count, t.nab_signal_count);
+                ImGui::Text("Сигнали АБ: %u · ознаки НАБ: %u", t.automatic_signal_count, t.nab_signal_count);
                 ImGui::PopID();
             }
         }
