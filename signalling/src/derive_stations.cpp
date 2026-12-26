@@ -12,6 +12,7 @@
 #include <openrts/ui/text.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <functional>
 #include <map>
@@ -117,6 +118,16 @@ bool roman_or_digit(const std::string_view letter) {
 SignalFunction classify(const std::string& raw, const std::uint32_t flags, bool& wrong_track) {
     wrong_track = false;
     const std::string name = cyrillic_lookalikes(raw);
+    std::string model = name;
+    std::transform(model.begin(), model.end(), model.begin(), [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    // Repeater / pre-entry heads remain visible to the ARM but are not
+    // intermediate AB block signals and must not drive block lamps.
+    if (starts(model, "predupr") || starts(model, "predup") || starts(model, "t_head_yg"))
+        return SignalFunction::pre_entry;
+    // Known physical automatic-block signal families.
+    if (starts(model, "predvhod") || starts(model, "prod") || starts(model, "t_head_yrg") ||
+        starts(model, "t_head_ygr") || starts(model, "proh3l"))
+        return SignalFunction::block;
     const auto l = letters(name);
     if (flags == 4) return SignalFunction::block;
     if (flags == 1 || flags == 5) {
