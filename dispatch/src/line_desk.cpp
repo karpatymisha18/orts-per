@@ -318,10 +318,13 @@ void LineDesk::act(const std::string& action) {
         if (const auto id = station_at(*i4)) send(sg::RequestControl{*id, false});
     } else if (const auto ids = after("lined.dir:")) {
         std::size_t s = 0, t = 0;
-        if (pair_of(*ids, s, t) && s < in.stretches.size()) send(sg::ChangeDirection{static_cast<sg::StretchId>(s), static_cast<std::uint8_t>(t)});
+        if (pair_of(*ids, s, t) && s < in.stretches.size() && t < in.at(static_cast<sg::StretchId>(s)).tracks.size() &&
+            in.at(static_cast<sg::StretchId>(s)).tracks[t].block_system != sg::StretchBlockSystem::semi_automatic)
+            send(sg::ChangeDirection{static_cast<sg::StretchId>(s), static_cast<std::uint8_t>(t)});
     } else if (const auto ids_force = after("lined.force_dir:")) {
         std::size_t s = 0, t = 0;
-        if (pair_of(*ids_force, s, t) && s < in.stretches.size())
+        if (pair_of(*ids_force, s, t) && s < in.stretches.size() && t < in.at(static_cast<sg::StretchId>(s)).tracks.size() &&
+            in.at(static_cast<sg::StretchId>(s)).tracks[t].block_system != sg::StretchBlockSystem::semi_automatic)
             send(sg::ForceChangeDirection{static_cast<sg::StretchId>(s), static_cast<std::uint8_t>(t)});
     } else if (const auto ids2 = after("lined.consent:")) {
         std::size_t s = 0, t = 0;
@@ -392,8 +395,11 @@ void LineDesk::draw(const Fonts& fonts, const double time, const bool bar) {
             if (const auto id = chosen_station()) open_station = *id;
             else note(tr("Choose a station on the line first"));
         } else if (clicked == 1) {
-            if (const auto t = chosen_track()) send(sg::ChangeDirection{t->first, t->second});
-            else note(tr("Choose a track of a stretch on the line first"));
+            if (const auto t = chosen_track()) {
+                if (in.at(t->first).tracks[t->second].block_system == sg::StretchBlockSystem::semi_automatic)
+                    note(tr("НАБ has no direction change"));
+                else send(sg::ChangeDirection{t->first, t->second});
+            } else note(tr("Choose a track of a stretch on the line first"));
         } else if (clicked == 2) {
             if (const auto id = chosen_station(); id && valid && !client_.hello().you.answers_for(*id)) {
                 note(tr("The station is in another dispatch section: its own DNC commands it"));
@@ -465,8 +471,10 @@ void LineDesk::draw(const Fonts& fonts, const double time, const bool bar) {
             const std::string ids = std::to_string(ix(t->first)) + ":" + std::to_string(t->second);
             cards.push_back(card(Tone::info, trf("Chosen: stretch %s, track %s", stretch.name.c_str(), stretch.tracks[t->second].name.c_str()),
                                  to == sg::StationId::none ? std::string(tr("Direction: to the line's end")) : trf("Direction: towards %s", in.at(to).name.c_str()),
-                                 {button_item(tr("Change its direction"), "lined.dir:" + ids),
-                                  button_item(tr("Force direction change (without neighbour consent)"), "lined.force_dir:" + ids)}));
+                                 stretch.tracks[t->second].block_system == sg::StretchBlockSystem::semi_automatic
+                                     ? std::vector<Item>{}
+                                     : std::vector<Item>{button_item(tr("Change its direction"), "lined.dir:" + ids),
+                                                         button_item(tr("Force direction change (without neighbour consent)"), "lined.force_dir:" + ids)}));
         }
         for (std::size_t i = 0; i < in.stations.size(); ++i) {
             const auto& s = st.stations[i];
@@ -574,13 +582,18 @@ void LineDesk::draw(const Fonts& fonts, const double time, const bool bar) {
                                                : track.block_system == sg::StretchBlockSystem::semi_automatic ? ImVec4(0.95f, 0.70f, 0.24f, 1.0f)
                                                                                                                : ImVec4(0.65f, 0.68f, 0.72f, 1.0f);
                     ImGui::TextColored(system_colour, "%s", system);
-                    ImGui::SameLine();
-                    const auto to = live.dir > 0 ? stretch.b : stretch.a;
-                    ImGui::Text("%s", to == sg::StationId::none ? tr("towards the line's end") : trf("→ %s", in.at(to).name.c_str()).c_str());
-                    if (live.asked != 0 || live.changing_until != 0) {
+                    if (track.block_system != sg::StretchBlockSystem::semi_automatic) {
                         ImGui::SameLine();
-                        ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.22f, 1.0f), "%s",
-                                           live.changing_until != 0 ? tr("direction changing") : tr("consent requested"));
+                        const auto to = live.dir > 0 ? stretch.b : stretch.a;
+                        ImGui::Text("%s", to == sg::StationId::none ? tr("towards the line's end") : trf("→ %s", in.at(to).name.c_str()).c_str());
+                        if (live.asked != 0 || live.changing_until != 0) {
+                            ImGui::SameLine();
+                            ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.22f, 1.0f), "%s",
+                                               live.changing_until != 0 ? tr("direction changing") : tr("consent requested"));
+                        }
+                    } else {
+                        ImGui::SameLine();
+                        ImGui::TextUnformatted(tr("fixed direction · НАБ"));
                     }
                     ImGui::SameLine();
                     ImGui::TextUnformatted("│");
@@ -596,6 +609,26 @@ void LineDesk::draw(const Fonts& fonts, const double time, const bool bar) {
                         ImGui::SameLine(0.0f, 1.0f);
                         ImGui::TextUnformatted(section_info.name.c_str());
                         ImGui::SameLine(0.0f, 8.0f);
+                    }
+                    if (track.block_system == sg::StretchBlockSystem::semi_automatic) {
+                        for (std::size_t si = 0; si < in.signals.size(); ++si) {
+                            const auto& signal = in.signals[si];
+                            if (signal.kind != sg::SignalKind::entry || signal.behind == sg::SectionId::none) continue;
+                            const auto& behind = in.at(signal.behind);
+                            if (behind.stretch != static_cast<sg::StretchId>(s) || behind.stretch_track != k) continue;
+                            const auto& indication = st.signals[si];
+                            ImGui::SameLine();
+                            ImGui::TextColored(indication.arrival_proved ? ImVec4(0.95f, 0.95f, 1.0f, 1.0f)
+                                                                         : ImVec4(0.48f, 0.50f, 0.54f, 1.0f),
+                                               "%s", indication.arrival_proved ? "● ФП" : "○ ФП");
+                            const bool can_arrive = indication.arrival_proved && indication.shown == sg::Aspect::red &&
+                                                    client_.commands(signal.station) && client_.link;
+                            ImGui::BeginDisabled(!can_arrive);
+                            ImGui::SameLine();
+                            if (ImGui::SmallButton(signal.dir > 0 ? "НДП" : "ЧДП"))
+                                send(sg::NabArrival{static_cast<sg::SignalId>(si), false});
+                            ImGui::EndDisabled();
+                        }
                     }
                     ImGui::Unindent(12.0f);
                 }
