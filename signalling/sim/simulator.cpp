@@ -21,6 +21,7 @@
 #include <openrts/ui/text.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <map>
 #include <set>
