@@ -253,9 +253,15 @@ void test_nab_world_integration() {
     check(world.state().stretches[0][0].nab_aux_count == 1, "ВК is retained as a journalled auxiliary operation");
     std::fprintf(stderr, "NABTRACE 7 nab controls done\n");
     World nab_restored(shared, game_settings(), 10);
-    check(nab_restored.load(world.save()).empty() &&
+    std::fprintf(stderr, "NABTRACE 7a restored world constructed\n");
+    const auto nab_save = world.save();
+    std::fprintf(stderr, "NABTRACE 7b save captured (%zu bytes)\n", nab_save.size());
+    const auto nab_load_error = nab_restored.load(nab_save);
+    std::fprintf(stderr, "NABTRACE 7c load returned (%zu chars)\n", nab_load_error.size());
+    check(nab_load_error.empty() &&
               nab_restored.state().stretches[0][0].nab_aux_count == 1,
           "НАБ station state survives server save and restore");
+    std::fprintf(stderr, "NABTRACE 7d restore checked\n");
     Command direction_change;
     direction_change.id = 10;
     direction_change.actor.role = Role::server;
