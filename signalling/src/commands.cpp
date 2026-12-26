@@ -101,6 +101,12 @@ std::uint64_t body_hash(const CommandBody& body, const Infrastructure&) {
                                h.add(static_cast<std::uint64_t>(ix(c.entry)));
                                h.add(static_cast<std::uint64_t>(c.artificial ? 1 : 0));
                            },
+                           [&](const NabControl& c) {
+                               h.add(static_cast<std::uint64_t>(ix(c.stretch)));
+                               h.add(static_cast<std::uint64_t>(c.track));
+                               h.add(static_cast<std::uint64_t>(ix(c.station)));
+                               h.add(static_cast<std::uint64_t>(c.action));
+                           },
                            [](const auto&) {}},
                body);
     return h.digest()[0];
@@ -186,6 +192,12 @@ std::string describe(const CommandBody& body, const Infrastructure& in, const St
                 const auto name = known(c.entry, in.signals) ? in.at(c.entry).name : std::string("?");
                 return c.artificial ? trf("Artificial НАБ arrival proving at %s", name.c_str())
                                     : trf("Arrival block signal from %s", name.c_str());
+            },
+            [&](const NabControl& c) {
+                static const char* actions[] = {"give consent", "cancel consent", "call neighbour", "cancel call", "auxiliary ВК"};
+                const auto action = c.action < 5 ? actions[c.action] : "unknown НАБ control";
+                const auto name = known(c.station, in.stations) ? in.at(c.station).name : std::string("?");
+                return trf("НАБ %s: %s", action, name.c_str());
             },
         },
         body);
@@ -561,6 +573,7 @@ StationId World::Impl::station_of(const CommandBody& body) const {
             [&](const ShuntBeyond& c) { return known(c.start, in.signals) ? in.at(c.start).station : StationId::none; },
             [&](const ConsentBeyond& c) { return of_instance(c.instance); },
             [&](const NabArrival& c) { return known(c.entry, in.signals) ? in.at(c.entry).station : StationId::none; },
+            [&](const NabControl& c) { return c.station; },
         },
         body);
 }
