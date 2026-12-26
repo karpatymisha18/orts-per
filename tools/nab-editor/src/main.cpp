@@ -277,14 +277,17 @@ struct NabEditorApp {
                            setting_key(d.track) == setting_key(block.track);
                 });
                 if (found == database.nab_directions.end()) return false;
+                const auto item_count = network->database().items.size();
                 return !found->entry_signal.empty() && !found->exit_signal.empty() &&
                        found->first_circuit != 0xFFFFFFFFu && found->second_circuit != 0xFFFFFFFFu &&
                        found->first_circuit != found->second_circuit &&
-                       found->arrival_pedal != 0xFFFFFFFFu;
+                       found->arrival_pedal != 0xFFFFFFFFu &&
+                       found->first_circuit < item_count && found->second_circuit < item_count &&
+                       found->arrival_pedal < item_count;
             };
             if (!check_direction(block.station_a, block.station_b) ||
                 !check_direction(block.station_b, block.station_a)) {
-                error = "НАБ не збережено: для обох напрямків потрібні вхідний/вихідний сигнали, два різні рейкові кола та педаль прибуття.";
+                error = "НАБ не збережено: для обох напрямків потрібні вхідний/вихідний сигнали, два різні ID рейкових кіл і ID педалі, які існують у TDB.";
                 return false;
             }
         }
@@ -502,10 +505,41 @@ struct NabEditorApp {
                 bool edited = false;
                 edited |= ImGui::InputText("Вхідний сигнал (назва)", entry[d], sizeof(entry[d]));
                 edited |= ImGui::InputText("Вихідний сигнал (назва)", exit_signal[d], sizeof(exit_signal[d]));
-                ImGui::Text("ID рейкових кіл / педалі — TrItem ID з TDB; FFFFFFFF = не задано");
-                edited |= ImGui::InputScalar("Перше коло (1ІД)", ImGuiDataType_U32, &first[d]);
-                edited |= ImGui::InputScalar("Друге коло (2ІД)", ImGuiDataType_U32, &second[d]);
-                edited |= ImGui::InputScalar("Педаль прибуття", ImGuiDataType_U32, &pedal[d]);
+                ImGui::Text("Виберіть наявні TrItem ID з TDB. FFFFFFFF — не задано.");
+                const auto item_label = [&](const std::uint32_t id) {
+                    if (id == 0xFFFFFFFFu) return std::string("Не задано");
+                    const auto& items = network->database().items;
+                    if (id >= items.size()) return std::string("#") + std::to_string(id) + " · ID відсутній у TDB";
+                    const auto& item = items[id];
+                    std::string label = "#" + std::to_string(id) + " · " + item.keyword;
+                    if (!item.name.empty()) label += " · " + item.name;
+                    else if (!item.station.empty()) label += " · " + item.station;
+                    return label;
+                };
+                const auto item_picker = [&](const char* label, std::uint32_t& value) {
+                    const auto preview = item_label(value);
+                    bool changed_value = false;
+                    if (ImGui::BeginCombo(label, preview.c_str())) {
+                        if (ImGui::Selectable("Не задано", value == 0xFFFFFFFFu)) {
+                            value = 0xFFFFFFFFu;
+                            changed_value = true;
+                        }
+                        const auto& items = network->database().items;
+                        for (std::uint32_t id = 0; id < items.size(); ++id) {
+                            const auto candidate = item_label(id);
+                            if (ImGui::Selectable(candidate.c_str(), value == id)) {
+                                value = id;
+                                changed_value = true;
+                            }
+                            if (value == id) ImGui::SetItemDefaultFocus();
+                        }
+                        ImGui::EndCombo();
+                    }
+                    return changed_value;
+                };
+                edited |= item_picker("Перше коло (1ІД)", first[d]);
+                edited |= item_picker("Друге коло (2ІД)", second[d]);
+                edited |= item_picker("Педаль прибуття", pedal[d]);
                 if (edited) {
                     it->entry_signal = entry[d]; it->exit_signal = exit_signal[d];
                     it->first_circuit = first[d]; it->second_circuit = second[d]; it->arrival_pedal = pedal[d];
