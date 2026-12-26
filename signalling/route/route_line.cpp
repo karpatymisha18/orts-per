@@ -155,7 +155,9 @@ diagram::Layout console_layout(const RouteLine& line, const std::size_t station,
         out.switches[k].number = in.at(it->second).number;
         if (counts) ++counts->switches;
     }
-    // The signals by their TDB items; one the interlocking does not know is not drawn.
+    // Bind interlocking-controlled signals by their TDB items. Physical heads
+    // that have no interlocking record (repeaters, warning heads and route-pack
+    // signals with incomplete RTSDB metadata) must still remain visible.
     std::map<std::uint32_t, SignalId> by_item;
     for (std::size_t i = 0; i < line.binding.signal_items.size(); ++i)
         if (in.signals[i].key.starts_with(prefix))
@@ -167,33 +169,27 @@ diagram::Layout console_layout(const RouteLine& line, const std::size_t station,
             for (const auto item : source.signals[k].items)
                 if (const auto it = by_item.find(item); it != by_item.end() && found == SignalId::none) found = it->second;
         if (found == SignalId::none) {
-            if (k >= source.signals.size()) {
+            // No interlocking object means no live aspect source, not that the
+            // physical signal head should disappear from the station diagram.
+            // Keep its original route/TDB label and geometry. This also avoids
+            // turning a repeater or warning head into a block boundary.
+            auto glyph = out.signals[k];
+            if (k < source.signals.size()) {
+                const auto& items = source.signals[k].items;
+                const auto physical = std::find_if(line.track.signals.begin(), line.track.signals.end(),
+                                                   [&](const RouteTrack::Signal& candidate) {
+                    return std::any_of(candidate.items.begin(), candidate.items.end(), [&](const std::uint32_t item) {
+                        return std::find(items.begin(), items.end(), item) != items.end();
+                    });
+                });
+                if (physical != line.track.signals.end() && !physical->name.empty()) glyph.name = physical->name;
+            }
+            if (glyph.name.empty()) {
                 if (counts) ++counts->signals_dropped;
                 continue;
             }
-            // Repeaters are intentionally absent from the interlocking graph:
-            // they do not cut a track section or count as physical AB signals.
-            // Keep their source glyph on the station diagram nevertheless.
-            const auto& area = line.stations.stations[station].area;
-            const auto repeater = std::find_if(line.track.signals.begin(), line.track.signals.end(), [&](const RouteTrack::Signal& candidate) {
-                if (!candidate.repeater || candidate.piece >= line.track.pieces.size()) return false;
-                const bool belongs = std::any_of(area.begin(), area.end(), [&](const RouteTrack::Span& span) {
-                    return span.piece == candidate.piece &&
-                           candidate.offset >= span.from - 0.25 && candidate.offset <= span.to + 0.25;
-                });
-                if (!belongs) return false;
-                return std::any_of(candidate.items.begin(), candidate.items.end(), [&](const std::uint32_t item) {
-                    return std::find(source.signals[k].items.begin(), source.signals[k].items.end(), item) != source.signals[k].items.end();
-                });
-            });
-            if (repeater != line.track.signals.end()) {
-                auto glyph = out.signals[k];
-                glyph.name = repeater->name;
-                signals.push_back(std::move(glyph));
-                if (counts) ++counts->signals;
-                continue;
-            }
-            if (counts) ++counts->signals_dropped;
+            signals.push_back(std::move(glyph));
+            if (counts) ++counts->signals;
             continue;
         }
         auto glyph = out.signals[k];
