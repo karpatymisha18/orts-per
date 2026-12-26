@@ -619,11 +619,15 @@ void LineDesk::draw(const Fonts& fonts, const double time, const bool bar) {
                             const auto& indication = st.signals[si];
                             ImGui::SameLine();
                             const char* arrival_lamp = signal.dir > 0 ? "НП" : "ЧП";
-                            ImGui::TextColored(indication.arrival_proved ? ImVec4(0.96f, 0.96f, 0.98f, 1.0f)
-                                                                         : ImVec4(0.48f, 0.50f, 0.54f, 1.0f),
-                                               "%s ФП / %s", indication.arrival_proved ? "●" : "○", arrival_lamp);
-                            const bool can_arrive = indication.arrival_proved && indication.shown == sg::Aspect::red &&
-                                                    client_.commands(signal.station) && client_.link;
+                            const ImVec4 white(0.96f, 0.96f, 0.98f, 1.0f);
+                            const ImVec4 dim(0.48f, 0.50f, 0.54f, 1.0f);
+                            ImGui::TextColored(indication.arrival_pedal_seen ? white : dim, "%s %s",
+                                               indication.arrival_pedal_seen ? "●" : "○", arrival_lamp);
+                            ImGui::SameLine();
+                            ImGui::TextColored(indication.arrival_proved ? white : dim, "%s ФП",
+                                               indication.arrival_proved ? "●" : "○");
+                            const bool can_arrive = indication.arrival_pedal_seen && indication.arrival_proved &&
+                                                    indication.shown == sg::Aspect::red && client_.commands(signal.station) && client_.link;
                             ImGui::BeginDisabled(!can_arrive);
                             ImGui::SameLine();
                             if (ImGui::SmallButton(signal.dir > 0 ? "НДП" : "ЧДП"))
