@@ -59,6 +59,7 @@ std::span<const TextPair> dispatch_texts() {
         {"waits for consent", "ждёт согласия"},
         {"Change the stretch's direction", "Смена направления"},
         {"Give consent", "Дача согласия"},
+        {"Give arrival (%s)", "Дача прибытия (%s)"},
         {"free", "свободно"},
         {"train route", "поездной маршрут"},
         {"shunting route", "маневровый"},
