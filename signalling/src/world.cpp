@@ -233,9 +233,19 @@ void World::Impl::field(const Field& f) {
         s.occupancy = occupancy[i];
         touch(static_cast<SectionId>(i));
     }
-    // ФП is proved only by the real 1ІД → overlap with 2ІД → 1ІД clear
-    // sequence. An unknown circuit breaks an in-progress sequence; it never
-    // fabricates a proof. A proved relay stays latched until НДП/ЧДП is pressed.
+    // The arrival pedal is a separate physical event. It is latched until НДП/ЧДП;
+    // train disappearance or circuit release never substitutes for it.
+    for (const auto entry : f.pedal_passages) {
+        if (entry == SignalId::none || ix(entry) >= st.signals.size()) continue;
+        auto& signal = st.signals[ix(entry)];
+        if (!signal.arrival_pedal_seen) {
+            signal.arrival_pedal_seen = true;
+            touch(entry);
+            say(JournalKind::event, in.at(entry).station, trf("НАБ: arrival pedal at %s operated", in.at(entry).name.c_str()));
+        }
+    }
+    // ФП is proved only by 1ІД → overlap with 2ІД → 1ІД clear AND the pedal.
+    // An unknown circuit breaks an in-progress sequence; it never fabricates proof.
     for (std::size_t i = 0; i < nab_sections.size(); ++i) {
         const auto [first, second] = nab_sections[i];
         if (first == SectionId::none || second == SectionId::none) continue;
@@ -248,9 +258,11 @@ void World::Impl::field(const Field& f) {
         }
         const auto update = nab_detectors[i].observe(first_occupancy == Occupancy::occupied,
                                                       second_occupancy == Occupancy::occupied);
-        if (update.arrival_proved) {
+        if (update.arrival_proved && st.signals[i].arrival_pedal_seen && !st.signals[i].arrival_proved) {
             st.signals[i].arrival_proved = true;
             touch(static_cast<SignalId>(i));
+            say(JournalKind::event, in.at(static_cast<SignalId>(i)).station,
+                trf("НАБ: ФП proved at %s after the circuit sequence and arrival pedal", in.at(static_cast<SignalId>(i)).name.c_str()));
         }
     }
     if (marks != st.trains) {
@@ -858,6 +870,20 @@ const State& World::state() const {
 }
 const Settings& World::settings() const {
     return impl_->settings;
+}
+
+void World::set_nab_detectors(std::vector<NabDetectorBinding> bindings) {
+    auto& m = *impl_;
+    m.nab_detectors.assign(m.in.signals.size(), {});
+    m.nab_sections.assign(m.in.signals.size(), {SectionId::none, SectionId::none});
+    for (const auto& binding : bindings) {
+        if (binding.entry == SignalId::none || ix(binding.entry) >= m.in.signals.size() ||
+            binding.first_circuit == SectionId::none || ix(binding.first_circuit) >= m.in.sections.size() ||
+            binding.second_circuit == SectionId::none || ix(binding.second_circuit) >= m.in.sections.size() ||
+            binding.first_circuit == binding.second_circuit || binding.pedal_node == 0)
+            continue;
+        m.nab_sections[ix(binding.entry)] = {binding.first_circuit, binding.second_circuit};
+    }
 }
 
 void World::submit(Command command) {
