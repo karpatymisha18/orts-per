@@ -66,6 +66,7 @@ struct NabDetectorBinding {
     SectionId second_circuit = SectionId::none; // 2ІД, nearer the station
     std::uint32_t pedal_node = 0;
     double pedal_offset = 0.0;
+    bool pedal_forward = true; // increasing TDB offset follows the graph's + direction
 };
 
 // What the field reports this tick besides the trains.
