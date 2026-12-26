@@ -415,6 +415,98 @@ void test_line(const std::shared_ptr<const sim::Line>& line) {
 
 // --- A route under a train
 
+void test_nab_training_line(const std::shared_ptr<const sim::Line>& line) {
+    const auto& in = *line->infra;
+    std::size_t nab_tracks = 0, ab_tracks = 0;
+    for (const auto& stretch : in.stretches)
+        for (const auto& track : stretch.tracks) {
+            nab_tracks += track.block_system == StretchBlockSystem::semi_automatic;
+            ab_tracks += track.block_system == StretchBlockSystem::automatic;
+        }
+    check(nab_tracks >= 2 && ab_tracks >= 1, "the separate training line keeps both НАБ and АБ tracks");
+
+    const auto entry = in.signal("Берёзово:Н");
+    check(entry != SignalId::none, "the НАБ training line has the Берёзово entry signal Н");
+    if (entry == SignalId::none) return;
+    const auto& signal = in.at(entry);
+    check(signal.behind != SectionId::none, "the training entry signal has its approach circuit");
+    if (signal.behind == SectionId::none) return;
+    const auto& near = in.at(signal.behind);
+    check(near.stretch != StretchId::none && near.stretch_track < in.at(near.stretch).tracks.size() &&
+              in.at(near.stretch).tracks[near.stretch_track].block_system == StretchBlockSystem::semi_automatic,
+          "the approach track at Берёзово is configured as НАБ");
+    if (near.stretch == StretchId::none || near.stretch_track >= in.at(near.stretch).tracks.size()) return;
+
+    const auto near_edge = in.out(signal.node, -signal.dir)[0];
+    check(near_edge != no_edge, "the entry signal has a physical 2ІД edge");
+    if (near_edge == no_edge) return;
+    const auto outer_node = in.far_node(near_edge, -signal.dir);
+    const auto* outer_edges = in.out(outer_node, -signal.dir);
+    SectionId first = SectionId::none;
+    for (int branch = 0; branch < 2; ++branch) {
+        const auto edge = outer_edges[branch];
+        if (edge == no_edge) continue;
+        const auto section = in.edges[edge].section;
+        if (section != signal.behind && in.at(section).kind == SectionKind::block &&
+            in.at(section).stretch == near.stretch && in.at(section).stretch_track == near.stretch_track) {
+            first = section;
+            break;
+        }
+    }
+    check(first != SectionId::none, "the training line has adjacent 1ІД and 2ІД circuits");
+
+    sim::Scenario scenario;
+    sim::TrainPlan train;
+    train.number = "301";
+    train.kind = 0;
+    train.dir = signal.dir;
+    train.at_s = 0;
+    train.where = in.at(first).key;
+    train.length_m = 300;
+    train.speed_kmh = 80;
+    scenario.trains.push_back(train);
+    Rig arrival(line, scenario, "Берёзово");
+    arrival.run(2);
+    const auto reception = arrival.command(arrival.route("Н", "IП"));
+    check(reception.outcome == Outcome::done, "the НАБ training reception route opens: " + arrival.why(reception));
+    arrival.run(1800);
+    check(arrival.st().signals[ix(entry)].arrival_pedal_seen,
+          "the trainer operates the physical НАБ pedal when train 301 crosses the entry point");
+    check(arrival.st().signals[ix(entry)].arrival_proved,
+          "the trainer proves ФП from 1ІД/2ІД sequence plus the physical pedal");
+
+    const Route* straight = nullptr;
+    RouteId straight_id = RouteId::none;
+    for (std::size_t i = 0; i < in.routes.size(); ++i) {
+        const auto& route = in.routes[i];
+        if (route.kind != RouteKind::train || route.cls != RouteClass::departure || route.diverging ||
+            route.stretch == StretchId::none || route.stretch_track >= in.at(route.stretch).tracks.size() ||
+            in.at(route.stretch).tracks[route.stretch_track].block_system != StretchBlockSystem::semi_automatic) continue;
+        straight = &route;
+        straight_id = static_cast<RouteId>(i);
+        break;
+    }
+    check(straight != nullptr, "the training line has a straight НАБ departure route");
+    if (!straight) return;
+    const auto& stretch = in.at(straight->stretch);
+    const auto receiver = straight->station == stretch.a ? stretch.b : stretch.a;
+    check(receiver != StationId::none, "the НАБ departure has a receiving station");
+    if (receiver == StationId::none) return;
+    Rig departure(line, {}, in.at(receiver).name);
+    Actor server{sim::player_user, 99, Role::server};
+    const auto consent = departure.command(NabControl{straight->stretch, straight->stretch_track, receiver, 0}, {}, 0, &server);
+    check(consent.outcome == Outcome::done, "the receiving station gives НАБ consent: " + departure.why(consent));
+    SetRoute set;
+    set.start = straight->start;
+    set.end.signal = straight->end_signal != SignalId::none ? straight->end_signal : straight->next_signal;
+    set.kind = straight->kind;
+    set.route = straight_id;
+    const auto opened = departure.command(set, {}, 0, &server);
+    check(opened.outcome == Outcome::done, "the НАБ departure route opens: " + departure.why(opened));
+    check(departure.st().signals[ix(straight->start)].shown == Aspect::green,
+          "an opened straight НАБ departure signal shows green, not yellow");
+}
+
 void test_route(const std::shared_ptr<const sim::Line>& line) {
     sim::Scenario scenario;
     scenario.trains.push_back({"301", 0, +1, 0, "", 300, 80, {}, false});
@@ -3468,6 +3560,9 @@ int main(int argc, char** argv) {
     }
     test_nab_arrival_detector();
     test_nab_world_integration();
+    const auto nab_line = sim::load_line(std::filesystem::path(OPENRTS_SOURCE_DIR "/arm/demo/nab-training-line.json5"));
+    check(nab_line.ok(), "the separate НАБ/АБ training line loads: " + nab_line.error);
+    if (nab_line.ok()) test_nab_training_line(nab_line.line);
     std::fprintf(stderr, "NABTRACE 9 integration done\n");
     test_line(loaded.line);
     test_route(loaded.line);
