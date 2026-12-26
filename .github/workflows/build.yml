@@ -133,6 +133,14 @@ jobs:
             Write-Host "`n===== PE headers: $path ====="
             dumpbin /headers $path | Select-String -Pattern "machine|DLL|characteristics|magic"
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if ($path -like "*.dll") {
+              Write-Host "===== Imported DLL dependencies: $path ====="
+              dumpbin /dependents $path
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              Write-Host "===== File hash and size: $path ====="
+              Get-FileHash $path -Algorithm SHA256 | Format-List
+              Get-Item $path | Select-Object FullName, Length | Format-List
+            }
           }
 
       - name: Compiler cache
