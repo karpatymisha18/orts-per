@@ -920,7 +920,7 @@ void Desk::build_state() {
     }
     for (const auto id : station.signals) {
         const auto& s = st.signals[ix(id)];
-        live.signals[in.at(id).name] = diagram::SignalState{aspect_of(s.shown), s.blocked, s.arrival_proved};
+        live.signals[in.at(id).name] = diagram::SignalState{aspect_of(s.shown), s.blocked, s.arrival_proved, nab_entry(in, id)};
     }
     for (const auto id : station.sections) {
         const auto& s = st.sections[ix(id)];
