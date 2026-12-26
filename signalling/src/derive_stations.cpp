@@ -447,8 +447,7 @@ RouteTrack route_track(const simulation::TrackNetwork& network, const formats::R
             auto& n = t.nodes[node];
             if (n.x == 0.0 && n.z == 0.0) {
                 n.x = xy[0];
-                n.z = xy[1];
-            }
+                n.z = xy[1];            }
         }
     }
     // A junction without its shape's MainRoute: the straighter way is plus.
@@ -516,7 +515,6 @@ RouteTrack route_track(const simulation::TrackNetwork& network, const formats::R
         // the head's lenses and remains a fallback for unnamed route-pack
         // repeaters and warning heads.
         s.lenses = lenses_of(signal_models);
-        if (s.name.empty() && !signal_models.empty()) s.name = signal_models.front();
         s.function = classify(s.name, s.unit_flags, s.lenses, s.wrong_track);
         // Retain the identity even when this head must not become an
         // interlocking joint. It is drawn from the route's diagram source.
@@ -897,8 +895,7 @@ RouteStations derive_stations(const RouteTrack& t, const simulation::TrackNetwor
                 if (keep.purpose.empty()) keep.purpose = gone.purpose;
                 if (keep.park.empty()) keep.park = gone.park;
                 keep.platform = keep.platform || gone.platform;
-                s.tracks.erase(s.tracks.begin() + static_cast<std::ptrdiff_t>(b));
-                if (b < a) --a;
+                s.tracks.erase(s.tracks.begin() + static_cast<std::ptrdiff_t>(b));                if (b < a) --a;
                 break;
             }
         }
