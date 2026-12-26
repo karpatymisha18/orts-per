@@ -110,7 +110,7 @@ struct StretchTrackState {
     std::int8_t asked = 0;   // a change to this direction waits for the neighbour's consent
     Tick changing_until = 0; // the change runs (the lamps flash) until then
     // НАБ is independent of АБ direction-change consent. A flag names the
-    // direction of the train: consent_a_to_b is given by A to B.
+    // train's direction; consent_a_to_b is granted by receiving station B.
     bool nab_consent_a_to_b = false;
     bool nab_consent_b_to_a = false;
     bool nab_call_a = false;
