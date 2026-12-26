@@ -271,6 +271,32 @@ void test_station() {
                   "the НАБ override applies only to the selected track");
         }
     }
+    // A repeater is visible on the station diagram but is not an interlocking joint.
+    {
+        auto repeater_line = double_track(false);
+        repeater_line.m.signal(repeater_line.p_in, 2150, +1, "ПНI", SignalFunction::pre_entry);
+        repeater_line.m.t.signals.back().repeater = true;
+        const auto graph = sg::build_route(repeater_line.m.t, repeater_line.m.rs);
+        check(graph.ok(), "the route with a repeater builds: " + graph.error);
+        if (graph.ok()) {
+            sg::RouteLine route_line;
+            route_line.track = repeater_line.m.t;
+            route_line.stations = repeater_line.m.rs;
+            route_line.infra = graph.infra;
+            route_line.binding = graph.binding;
+            route_line.diagrams.resize(route_line.stations.stations.size());
+            route_line.diagrams[0].slice = openrts::diagram::slice(route_line.track, route_line.stations.stations[0]);
+            route_line.diagrams[0].built = openrts::diagram::build(route_line.diagrams[0].slice, {}, openrts::diagram::console_spacing);
+            route_line.diagrams[0].made = true;
+            const auto console = sg::console_layout(route_line, 0);
+            check(std::any_of(console.signals.begin(), console.signals.end(),
+                              [](const openrts::diagram::SignalGlyph& glyph) { return glyph.name == "ПНI"; }),
+                  "the repeater glyph is retained on the ARM station diagram");
+            check(std::none_of(graph.infra->signals.begin(), graph.infra->signals.end(),
+                               [](const sg::Signal& signal) { return signal.name == "ПНI"; }),
+                  "a repeater does not become a physical interlocking signal");
+        }
+    }
     // Without physical intermediate signals, ALS-only borders are not enough to prove НАБ.
     auto nab_line = double_track(false);
     std::erase_if(nab_line.m.t.signals, [](const sg::RouteTrack::Signal& signal) { return signal.function == sg::SignalFunction::block; });
