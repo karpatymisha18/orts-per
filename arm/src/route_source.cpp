@@ -85,6 +85,7 @@ sim::LineResult open_route(const fs::path& root, const std::string& route, std::
     // The trainer's own line from here on: its trains and its time are the trainer's, not a server's.
     line->route.clear();
     line->scenario = {};
+    const auto& in = *line->infra;
     line->nab_detectors = built.line->nab_detectors;
     for (const auto& detector : built.line->nab_detectors) {
         const auto edge_id = built.line->binding.edge_at(detector.pedal_node, detector.pedal_offset);
@@ -101,7 +102,6 @@ sim::LineResult open_route(const fs::path& root, const std::string& route, std::
         const double b = static_cast<double>(in.nodes[edge.b].at_mm);
         line->nab_pedals.push_back({detector.entry, static_cast<std::int64_t>(std::llround(a + (b - a) * fraction))});
     }
-    const auto& in = *line->infra;
     // Its speeds and grades, from the track database the way the game's trains read them.
     const auto definition = formats::load_route_definition(vfs, *path);
     sg::RouteProfileReport report;
