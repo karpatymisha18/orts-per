@@ -76,6 +76,8 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
     // The game's handler of the consoles' messages outlives the host by a moment as the session goes.
     std::shared_ptr<bool> alive = std::make_shared<bool>(true);
     std::vector<sg::TrainPlace> places;
+    // Previous head position per game train, used to detect a real crossing of a configured НАБ pedal.
+    std::map<std::uint32_t, std::pair<std::uint32_t, double>> previous_heads;
     double pending_s = 0.0;     // game time not yet ticked
     std::int64_t start_s = 0;   // the game's clock at tick 0
     double built_ms = 0.0;
@@ -240,7 +242,9 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
         const auto& in = infra();
         places.clear();
         trains.clear();
+        field.pedal_passages.clear();
         uncertain = 0;
+        std::map<std::uint32_t, std::pair<std::uint32_t, double>> current_heads;
         for (const auto& t : game.train_places()) {
             sim::LineTrain row;
             row.id = t.id;
@@ -267,9 +271,32 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
             p.spans.reserve(t.spans.size());
             for (const auto& s : t.spans) p.spans.push_back({s.node, s.low, s.high, s.forward});
             trains.back().kind = p.kind;
+            if (!t.silent && !t.spans.empty()) {
+                // The spans run rear-to-front. When rear_first, the leading
+                // end is the first span's rear end instead.
+                const auto& head = t.rear_first ? t.spans.front() : t.spans.back();
+                const double head_offset = t.rear_first ? (head.forward ? head.low : head.high)
+                                                        : (head.forward ? head.high : head.low);
+                current_heads.emplace(t.id, std::pair{head.node, head_offset});
+                const auto extent = occupancy->extent(p);
+                if (!extent.edges.empty()) {
+                    for (const auto& detector : line->nab_detectors) {
+                        if (detector.entry == sg::SignalId::none || extent.dir != in.at(detector.entry).dir ||
+                            head.node != detector.pedal_node) continue;
+                        const auto previous = previous_heads.find(t.id);
+                        if (previous == previous_heads.end() || previous->second.first != head.node) continue;
+                        const double before = previous->second.second, after = head_offset, pedal = detector.pedal_offset;
+                        if ((before < pedal && after >= pedal) || (before > pedal && after <= pedal))
+                            field.pedal_passages.push_back(detector.entry);
+                    }
+                }
+            }
             places.push_back(std::move(p));
         }
+        previous_heads = std::move(current_heads);
         occupancy->build(places, field);
+        std::sort(field.pedal_passages.begin(), field.pedal_passages.end());
+        field.pedal_passages.erase(std::unique(field.pedal_passages.begin(), field.pedal_passages.end()), field.pedal_passages.end());
         // Each train's place and way, as the field has it (its extents come in the places' order; a
         // train off the line's track has none).
         for (const auto& e : field.extents)
@@ -1299,6 +1326,7 @@ std::unique_ptr<SignallingRouteHost> SignallingRouteHost::start(GameServer& game
     console_line->scenario.start_s = static_cast<std::int64_t>(game.time_of_day());
     impl.console_line = console_line;
     impl.room = std::make_unique<sim::Room>(impl.console_line, sim::Room::Options{.trainer = false, .outside = true, .voice = game.voice()});
+    impl.room->simulator().set_nab_detectors(impl.line->nab_detectors);
     // The selector's voice: the room says who hears a console's microphone.
     game.set_selector_hears([self = host->impl_.get(), alive = impl.alive](const std::uint32_t user) {
         return *alive ? self->room->hears(user) : std::vector<std::uint32_t>{};
