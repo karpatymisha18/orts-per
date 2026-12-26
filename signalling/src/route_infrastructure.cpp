@@ -1152,6 +1152,7 @@ struct Builder {
             // Draw repeater glyphs in the ARM, without treating them as
             // physical intermediate AB signals in server interlocking.
             s.als_only = src.function == SignalFunction::pre_entry;
+            s.preliminary = src.function == SignalFunction::pre_entry;
             s.wrong_track = src.wrong_track;
             s.lenses = src.lenses;
             // Its station: an entry's is the one it leads into; another's, the one whose track it ends.
