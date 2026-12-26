@@ -1392,6 +1392,7 @@ std::span<const TextPair> signalling_texts() {
         {"Artificial НАБ arrival proving at %s. Reason: %s", "Искусственное подтверждение прибытия НАБ на %s. Причина: %s"},
         {"Arrival block signal is sent from %s", "Блокировочный сигнал прибытия передан от %s"},
         {"the arrival proving relay ФП is not set", "реле подтверждения прибытия ФП не включено"},
+        {"the neighbouring station has not given НАБ consent for %s", "соседняя станция не дала согласие НАБ для %s"},
         {"entry signal %s is not closed", "входной светофор %s не закрыт"},
     };
     return texts;
