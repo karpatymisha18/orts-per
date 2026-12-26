@@ -266,6 +266,28 @@ struct NabEditorApp {
 
     bool save() {
         if (!loaded || !changed) return true;
+        // Refuse to write an incomplete НАБ configuration. A half-configured
+        // detector must never be mistaken for a working arrival interlocking.
+        for (const auto& block : database.block_systems) {
+            if (block.system != 1) continue;
+            const auto check_direction = [&](const std::string& from, const std::string& to) {
+                const auto found = std::find_if(database.nab_directions.begin(), database.nab_directions.end(), [&](const auto& d) {
+                    return setting_key(d.station_from) == setting_key(from) &&
+                           setting_key(d.station_to) == setting_key(to) &&
+                           setting_key(d.track) == setting_key(block.track);
+                });
+                if (found == database.nab_directions.end()) return false;
+                return !found->entry_signal.empty() && !found->exit_signal.empty() &&
+                       found->first_circuit != 0xFFFFFFFFu && found->second_circuit != 0xFFFFFFFFu &&
+                       found->first_circuit != found->second_circuit &&
+                       found->arrival_pedal != 0xFFFFFFFFu;
+            };
+            if (!check_direction(block.station_a, block.station_b) ||
+                !check_direction(block.station_b, block.station_a)) {
+                error = "НАБ не збережено: для обох напрямків потрібні вхідний/вихідний сигнали, два різні рейкові кола та педаль прибуття.";
+                return false;
+            }
+        }
         std::string why;
         const auto bytes = openrts::formats::write_route_database(original, database, why);
         if (bytes.empty()) { error = "Не вдалося сформувати .rtsdb: " + why; return false; }
