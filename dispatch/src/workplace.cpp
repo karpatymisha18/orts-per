@@ -2173,7 +2173,7 @@ struct Workplace::Impl {
     // entry approaches, signal aspects and direction state; departure buttons set real routes.
     void rnb_window() {
         if (!rnb_open || role != sg::Role::dsp || !client || station == sg::StationId::none) return;
-        if (!ImGui::Begin((std::string(tr("РНБ — керування перегоном")) + "###rnb_panel").c_str(), &rnb_open)) {
+        if (!ImGui::Begin((std::string(tr("Перегін")) + "###rnb_panel").c_str(), &rnb_open)) {
             ImGui::End();
             return;
         }
