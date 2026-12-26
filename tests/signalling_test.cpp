@@ -120,8 +120,9 @@ void test_nab_world_integration() {
     mirror.apply(Snapshot{world.state()});
     TickOutput output;
     Tick previous = 0;
-    const auto tick_with = [&](std::vector<std::uint32_t> edges) {
+    const auto tick_with = [&](std::vector<std::uint32_t> edges, const bool pedal = false) {
         Field field;
+        if (pedal) field.pedal_passages.push_back(static_cast<SignalId>(0));
         if (!edges.empty()) {
             TrainExtent train;
             train.train = static_cast<TrainId>(1);
@@ -156,7 +157,10 @@ void test_nab_world_integration() {
     tick_with({1, 0});
     check(!world.state().signals[0].arrival_proved, "overlap alone does not set ФП");
     tick_with({0});
-    check(world.state().signals[0].arrival_proved, "the real third tact sets server ФП");
+    check(!world.state().signals[0].arrival_proved, "the three circuit tacts without the physical arrival pedal do not set ФП");
+    tick_with({0}, true); // the separately detected physical pedal event
+    check(world.state().signals[0].arrival_pedal_seen, "the real arrival pedal is latched by the server");
+    check(world.state().signals[0].arrival_proved, "the real third tact and arrival pedal set server ФП");
     check(mirror.state.signals[0].arrival_proved, "the real ФП state reaches the АРМ mirror");
     World restored(shared, game_settings(), 9);
     const auto load_error = restored.load(world.save());
