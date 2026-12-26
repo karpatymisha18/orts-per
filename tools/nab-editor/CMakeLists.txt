@@ -1,5 +1,5 @@
 add_executable(openrts_nab_editor src/main.cpp)
-set_target_properties(openrts_nab_editor PROPERTIES OUTPUT_NAME openrts-nab-editor)
+set_target_properties(openrts_nab_editor PROPERTIES OUTPUT_NAME openrts-nab-editor WIN32_EXECUTABLE TRUE)
 openrts_configure_target(openrts_nab_editor)
 target_link_libraries(openrts_nab_editor PRIVATE openrts_signalling_route openrts_simulation openrts_formats openrts_core openrts_text)
 
