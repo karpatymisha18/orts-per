@@ -99,6 +99,7 @@ std::optional<SignalKind> kind_of(const SignalFunction f) {
     case SignalFunction::route: return SignalKind::route;
     case SignalFunction::shunt: return SignalKind::shunt;
     case SignalFunction::block: return SignalKind::block;
+    case SignalFunction::pre_entry: return SignalKind::block;
     case SignalFunction::other: break;
     }
     return std::nullopt;
@@ -1135,6 +1136,9 @@ struct Builder {
             s.node = st.node;
             s.dir = static_cast<std::int8_t>(dir_of(st));
             s.kind = *kind_of(src.function);
+            // Draw repeater glyphs in the ARM, without treating them as
+            // physical intermediate AB signals in server interlocking.
+            s.als_only = src.function == SignalFunction::pre_entry;
             s.wrong_track = src.wrong_track;
             s.lenses = src.lenses;
             // Its station: an entry's is the one it leads into; another's, the one whose track it ends.
@@ -1380,7 +1384,8 @@ struct Builder {
                     const auto joint = in.edges[c.edges[i]].b;
                     for (const int dir : {+1, -1})
                         if (const auto it = signal_by_place.find(static_cast<std::uint64_t>(joint) * 2 + (dir > 0 ? 1 : 0)); it != signal_by_place.end())
-                            if (in.signals[ix(it->second)].kind == SignalKind::block) votes += dir;
+                            if (in.signals[ix(it->second)].kind == SignalKind::block &&
+                                !in.signals[ix(it->second)].als_only) votes += dir;
                 }
                 if (votes == 0) votes = (same_b ? 0 : entry(c.node_b, +1)) + (same_a ? 0 : entry(c.node_a, -1));
                 if (votes == 0) {
