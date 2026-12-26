@@ -884,7 +884,7 @@ void World::set_nab_detectors(std::vector<NabDetectorBinding> bindings) {
         if (binding.entry == SignalId::none || ix(binding.entry) >= m.in.signals.size() ||
             binding.first_circuit == SectionId::none || ix(binding.first_circuit) >= m.in.sections.size() ||
             binding.second_circuit == SectionId::none || ix(binding.second_circuit) >= m.in.sections.size() ||
-            binding.first_circuit == binding.second_circuit || binding.pedal_node == 0)
+            binding.first_circuit == binding.second_circuit || binding.pedal_node == 0xFFFFFFFFu)
             continue;
         m.nab_sections[ix(binding.entry)] = {binding.first_circuit, binding.second_circuit};
     }
