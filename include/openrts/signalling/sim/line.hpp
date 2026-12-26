@@ -151,6 +151,11 @@ using StretchNorms = std::array<RunNorm, 5>; // by TrainPlan::kind
 // What a real route gave beside its line (timetable_line.hpp).
 struct RouteExtras;
 
+struct NabPedalBinding {
+    SignalId entry = SignalId::none;
+    std::int64_t at_mm = 0; // exact position on the simulator's route graph
+};
+
 struct Line {
     std::string name;
     std::string file; // its file's name without the folder: what a recording names
@@ -162,7 +167,8 @@ struct Line {
     std::vector<StationView> stations;
     std::vector<DispatchSection> sections; // at least one
     std::shared_ptr<const Infrastructure> infra;
-    std::vector<NabDetectorBinding> nab_detectors; // real route TDB bindings; hand-drawn lines use signal-node pedals
+    std::vector<NabDetectorBinding> nab_detectors; // real route TDB circuit bindings
+    std::vector<NabPedalBinding> nab_pedals; // TDB pedal positions mapped onto the simulator graph
     Scenario scenario; // the file's own
     std::shared_ptr<const LineFiles> files; // what it was read from
     // The stretches' running times, by the stretch; empty: the line gives none.
