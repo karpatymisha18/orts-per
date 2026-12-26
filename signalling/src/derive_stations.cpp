@@ -118,20 +118,21 @@ bool roman_or_digit(const std::string_view letter) {
 SignalFunction classify(const std::string& raw, const std::uint32_t flags, bool& wrong_track) {
     wrong_track = false;
     const std::string name = cyrillic_lookalikes(raw);
-    std::string model = name;
-    std::transform(model.begin(), model.end(), model.begin(), [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    // search_form folds case and Cyrillic/Latin look-alikes alike, so both
+    // "PredVhod" and "ПРЕДВХОД" reach the same family rule.
+    const std::string model = ui::search_form(name);
     // Repeater and preliminary heads stay visible in the dispatcher diagram,
     // but they are not physical intermediate AB signals.
     if (starts(model, "predupr") || starts(model, "predup") || starts(model, "t_head_yg") ||
-        starts(model, "t_head_ps45_yg") || starts(model, "predvhod") || starts(model, "предвход"))
+        starts(model, "t_head_ps45_yg") || starts(model, "predvhod"))
         return SignalFunction::pre_entry;
     // Explicit model families for physical intermediate AB signals.
     if (starts(model, "prod") || starts(model, "t_head_yrg") ||
-        starts(model, "t_head_ygr") || starts(model, "proh") || starts(model, "проход"))
+        starts(model, "t_head_ygr") || starts(model, "proh"))
         return SignalFunction::block;
     // Some route packs omit UnitFlags on entry heads; their model/liter still
     // identifies the entrance unambiguously.
-    if (starts(model, "vhod") || starts(model, "вход"))
+    if (starts(model, "vhod"))
         return SignalFunction::entry;
     const auto l = letters(name);
     if (flags == 4) return SignalFunction::block;
