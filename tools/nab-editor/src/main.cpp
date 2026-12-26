@@ -8,6 +8,7 @@
 #include <openrts/simulation/track_network.hpp>
 
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
