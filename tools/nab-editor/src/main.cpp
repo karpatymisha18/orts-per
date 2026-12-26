@@ -322,7 +322,16 @@ struct NabEditorApp {
                     : IM_COL32(145, 155, 170, 255);
                 const ImVec2 a(left, y), b(right, y);
                 dl->AddLine(a, b, col, (selected_stretch == si && selected_track == ti) ? 5.0f : 3.0f);
-                const std::string label = t.name + " · " + (mode == 1 ? "АБ*" : mode == 2 ? "НАБ*" : system_name(derived));
+                std::string label = t.name + " · " + (mode == 1 ? "АБ*" : mode == 2 ? "НАБ*" : system_name(derived));
+                label += " · СВ: ";
+                bool first_signal = true;
+                for (const auto& signal : in.signals) {
+                    if (signal.stretch != static_cast<sg::StretchId>(si) || signal.stretch_track != ti) continue;
+                    if (!first_signal) label += ", ";
+                    label += signal.name;
+                    first_signal = false;
+                }
+                if (first_signal) label += "—";
                 dl->AddText(ImVec2(left + 5, y + 3), IM_COL32(235, 239, 245, 255), label.c_str());
                 const ImVec2 hit_min(left, y - 9), hit_max(right, y + 12);
                 if (ImGui::IsMouseHoveringRect(hit_min, hit_max) && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
