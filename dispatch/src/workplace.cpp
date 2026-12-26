@@ -2287,8 +2287,10 @@ struct Workplace::Impl {
                     client->session.send(sg::NabControl{sid, static_cast<std::uint8_t>(k), station, 3});
                 ImGui::EndDisabled();
                 ImGui::SameLine();
+                ImGui::BeginDisabled(!can_control);
                 if (ImGui::SmallButton(tr("ВК")))
                     client->session.send(sg::NabControl{sid, static_cast<std::uint8_t>(k), station, 4});
+                ImGui::EndDisabled();
 
                 for (const auto signal_id : track.signals) {
                     if (ix(signal_id) >= in.signals.size() || ix(signal_id) >= st.signals.size()) continue;
