@@ -84,9 +84,9 @@ RouteDatabase parse_route_database(const std::string_view bytes) {
         const auto found = rts_find(t, keyword, block);
         return found ? rts_token(o, found->begin, found->end) : std::string();
     };
-    const auto number_of = [&](const TextRange block, const std::string_view keyword, const int base) {
+    const auto number_of = [&](const TextRange block, const std::string_view keyword, const int base, const std::uint32_t fallback = 0u) {
         const auto found = rts_find(t, keyword, block);
-        return found ? static_cast<std::uint32_t>(std::strtoul(rts_token(t, found->begin, found->end).c_str(), nullptr, base)) : 0u;
+        return found ? static_cast<std::uint32_t>(std::strtoul(rts_token(t, found->begin, found->end).c_str(), nullptr, base)) : fallback;
     };
     const auto places_in = [&](const TextRange block, const std::string_view list) {
         std::vector<RouteTrackPlace> out;
@@ -166,9 +166,11 @@ RouteDatabase parse_route_database(const std::string_view bytes) {
         direction.track = text_of(*block, "track");
         direction.entry_signal = text_of(*block, "entrysignal");
         direction.exit_signal = text_of(*block, "exitsignal");
-        direction.first_circuit = number_of(*block, "firstcircuit", 10);
-        direction.second_circuit = number_of(*block, "secondcircuit", 10);
-        direction.arrival_pedal = number_of(*block, "arrivalpedal", 10);
+        // Missing detector IDs must stay unassigned. Treating an absent
+        // field as item 0 silently binds the first TDB item as a circuit/pedal.
+        direction.first_circuit = number_of(*block, "firstcircuit", 10, 0xFFFFFFFFu);
+        direction.second_circuit = number_of(*block, "secondcircuit", 10, 0xFFFFFFFFu);
+        direction.arrival_pedal = number_of(*block, "arrivalpedal", 10, 0xFFFFFFFFu);
         if (!direction.station_from.empty() && !direction.station_to.empty() && !direction.track.empty())
             database.nab_directions.push_back(std::move(direction));
         from.begin = block->end + 1;
