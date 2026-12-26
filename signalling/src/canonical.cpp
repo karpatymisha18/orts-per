@@ -412,6 +412,13 @@ template <class Ar> void fields(Ar& ar, StretchTrackState& s) {
     ar("dir", s.dir, std::int8_t{+1});
     ar("asked", s.asked);
     ar("changing_until", s.changing_until);
+    ar("nab_consent_a_to_b", s.nab_consent_a_to_b);
+    ar("nab_consent_b_to_a", s.nab_consent_b_to_a);
+    ar("nab_call_a", s.nab_call_a);
+    ar("nab_call_b", s.nab_call_b);
+    ar("nab_departed_a_to_b", s.nab_departed_a_to_b);
+    ar("nab_departed_b_to_a", s.nab_departed_b_to_a);
+    ar("nab_aux_count", s.nab_aux_count);
 }
 template <class Ar> void fields(Ar& ar, StationState& s) {
     ar("rev", s.rev);
@@ -767,6 +774,12 @@ Value command_value(const Command& command, const Infrastructure& in) {
             canon::put(v, "signal", enc(c, b.entry));
             if (b.artificial) canon::put(v, "artificial", canon::boolean(true));
         }
+        void operator()(const NabControl& b) const {
+            canon::put(v, "cmd", canon::text("nab_control"));
+            put_stretch(b.stretch, b.track);
+            canon::put(v, "station", enc(c, b.station));
+            canon::put(v, "action", canon::number(b.action));
+        }
     };
     canon::put(v, "as", enc(c, command.actor.role));
     if (command.actor.user != 0) canon::put(v, "user", canon::number(command.actor.user));
@@ -892,6 +905,12 @@ std::string command_from(const Value& v, const Infrastructure& in, Command& comm
         NabArrival b;
         get("signal", b.entry);
         b.artificial = canon::flag(v.find("artificial"));
+        command.body = b;
+    } else if (cmd == "nab_control") {
+        NabControl b;
+        stretch(b.stretch, b.track);
+        get("station", b.station);
+        b.action = static_cast<std::uint8_t>(canon::integer(v.find("action")));
         command.body = b;
     } else {
         return trf("an unknown command «%s» (%s)", cmd.c_str(), v.where().c_str());
