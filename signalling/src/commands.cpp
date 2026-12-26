@@ -1270,8 +1270,9 @@ void World::Impl::execute(const Command& command, Reply& reply) {
                         } else if (entry.station == stretch.a) {
                             track.nab_departed_b_to_a = false;
                             track.nab_consent_b_to_a = false;
-                            touch(section.stretch, section.stretch_track);
                         }
+                        if (entry.station == stretch.a || entry.station == stretch.b)
+                            touch(section.stretch, section.stretch_track);
                     }
                 }
                 if (c.artificial)
