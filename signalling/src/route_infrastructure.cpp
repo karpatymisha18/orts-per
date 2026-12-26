@@ -25,20 +25,21 @@ std::int64_t milli(double metres) {
     return std::llround(metres * 1000.0);
 }
 
-// .rtsdb names are authored text. Ignore harmless case and spacing differences
-// when joining OpenRTSBlockSystem records to the topology-derived stretch.
+// .rtsdb names are authored text. Fold Unicode case (including Cyrillic)
+// and collapse whitespace before joining settings to derived stretches.
 std::string block_key(std::string_view value) {
+    const std::string folded = ui::search_form(value);
     std::string key;
-    key.reserve(value.size());
+    key.reserve(folded.size());
     bool pending_space = false;
-    for (const unsigned char c : value) {
+    for (const unsigned char c : folded) {
         if (c == ' ' || c == '\\t' || c == '\\r' || c == '\\n') {
             pending_space = !key.empty();
             continue;
         }
         if (pending_space) key.push_back(' ');
         pending_space = false;
-        key.push_back(c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : static_cast<char>(c));
+        key.push_back(static_cast<char>(c));
     }
     return key;
 }
@@ -443,8 +444,7 @@ struct Builder {
     // A repeater («ПНI» before НI, «ПЧМ2» before ЧМ2): it shows another signal's aspect and ends
     // no section. The files give it a block signal's function; it stands inside a station.
     [[nodiscard]] bool repeater(const RouteTrack::Signal& s) const {
-        if (s.function != SignalFunction::block || !s.name.starts_with("П")) return false;
-        if (odd_even(std::string_view(s.name).substr(std::string_view("П").size())) == 0) return false;
+        if (!s.repeater || s.piece >= t.pieces.size()) return false;
         return station_at(s.piece, std::clamp(s.offset, 0.0, t.pieces[s.piece].length)) != StationId::none;
     }
 
