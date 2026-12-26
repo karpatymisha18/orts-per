@@ -60,8 +60,18 @@ struct TrainExtent {
 };
 
 // What the field reports this tick besides the trains.
+struct NabDetectorBinding {
+    SignalId entry = SignalId::none;
+    SectionId first_circuit = SectionId::none;  // 1ІД, farther from the station
+    SectionId second_circuit = SectionId::none; // 2ІД, nearer the station
+    std::uint32_t pedal_node = 0;
+    double pedal_offset = 0.0;
+};
+
+// What the field reports this tick besides the trains.
 struct Field {
     std::vector<TrainExtent> extents;
+    std::vector<SignalId> pedal_passages; // a train head physically passed the configured TrItem pedal
     std::vector<SwitchId> no_control;                         // switches whose position is not reported
     std::vector<SwitchId> run_through;                        // trailed against their position this tick
     // Points moved in the field, not by the interlocking (a hand throw, a
@@ -100,6 +110,8 @@ public:
     [[nodiscard]] std::shared_ptr<const Infrastructure> infrastructure_ptr() const;
     [[nodiscard]] const State& state() const;
     [[nodiscard]] const Settings& settings() const;
+    // Replaces the inferred training layout with the route editor's explicit TDB item wiring.
+    void set_nab_detectors(std::vector<NabDetectorBinding> bindings);
 
     // Queued; applied in the next tick, in the order submitted.
     void submit(Command command);
