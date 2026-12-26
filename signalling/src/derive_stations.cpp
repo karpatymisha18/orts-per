@@ -281,7 +281,27 @@ struct Parsed {
 std::optional<Parsed> parse_label(const std::string_view text) {
     const std::string_view marker = " п.";
     const auto at = text.find(marker);
-    if (at == std::string_view::npos || at == 0) return std::nullopt;
+    if (at == std::string_view::npos) {
+        // MSTS routes use both «Station п.4» and «Station 4 путь» /
+        // «Station 4 колія» for the same siding label. Keep the original
+        // spelling for the station and only use case folding to recognize
+        // the suffix; otherwise real tracks are silently lost and platforms
+        // get synthetic ПЛ1/ПЛ2 names.
+        const std::string folded = core::fold_case(trim(text));
+        for (const std::string_view suffix : {" путь", " колія"}) {
+            if (!folded.ends_with(suffix) || text.size() <= suffix.size()) continue;
+            const auto body = trim(text.substr(0, text.size() - suffix.size()));
+            const auto split = body.find_last_of(" \t");
+            if (split == std::string::npos) return std::nullopt;
+            Parsed p;
+            p.station = trim(std::string_view(body).substr(0, split));
+            p.number = trim(std::string_view(body).substr(split + 1));
+            if (p.number.empty() || p.station.empty()) return std::nullopt;
+            return p;
+        }
+        return std::nullopt;
+    }
+    if (at == 0) return std::nullopt;
     Parsed p;
     p.station = trim(text.substr(0, at));
     std::string_view rest = text.substr(at + marker.size());
