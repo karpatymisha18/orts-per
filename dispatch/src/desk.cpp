@@ -670,6 +670,15 @@ void Desk::act(const std::string& action) {
             if (consent_asked(inst)) return send(sg::ConsentBeyond{inst.id, action.back() == '1'});
         return;
     }
+    if (const auto value = after("desk.nab-control:")) {
+        std::size_t stretch = 0, track = 0;
+        int operation = 0;
+        if (pair_of(*value, stretch, track, &operation) && stretch < in.stretches.size() &&
+            track < in.at(static_cast<sg::StretchId>(stretch)).tracks.size() && operation >= 0 && operation <= 4)
+            return send(sg::NabControl{static_cast<sg::StretchId>(stretch), static_cast<std::uint8_t>(track), station_,
+                                       static_cast<std::uint8_t>(operation)});
+        return;
+    }
     if (action == "desk.confirm") { // a window's button pressed the second time, or the strip's «Подтвердить»
         if (pending_.command) confirm();
         return;
@@ -867,6 +876,27 @@ std::vector<Desk::Act> Desk::acts(const diagram::Pick& pick) const {
         if (info.stretch != sg::StretchId::none) {
             const auto& t = st.stretches[ix(info.stretch)][info.stretch_track];
             const auto& stretch = in.at(info.stretch);
+            if (stretch.tracks[info.stretch_track].block_system == sg::StretchBlockSystem::semi_automatic) {
+                const bool from_a = station_ == stretch.a;
+                if (!from_a && station_ != stretch.b) break;
+                const bool consent = from_a ? t.nab_consent_b_to_a : t.nab_consent_a_to_b;
+                const bool received = from_a ? t.nab_consent_a_to_b : t.nab_consent_b_to_a;
+                const bool departed_local = from_a ? t.nab_departed_a_to_b : t.nab_departed_b_to_a;
+                const bool departed_neighbour = from_a ? t.nab_departed_b_to_a : t.nab_departed_a_to_b;
+                const bool calling = from_a ? t.nab_call_a : t.nab_call_b;
+                const bool incoming = from_a ? t.nab_call_b : t.nab_call_a;
+                const std::string ids = std::to_string(ix(info.stretch)) + ":" + std::to_string(info.stretch_track) + ":";
+                add(trf("%s: %s", from_a ? "НДС" : "ЧДС", consent ? tr("on") : tr("off")), "", true);
+                add(trf("%s: %s", from_a ? "ЧПС" : "НПС", received ? tr("on") : tr("off")), "", true);
+                add(trf("%s: %s", from_a ? "НПО" : "ЧПО", departed_local ? tr("on") : tr("off")), "", true);
+                add(trf("%s: %s", from_a ? "ЧПП" : "НПП", departed_neighbour ? tr("on") : tr("off")), "", true);
+                add(trf("Neighbour call: %s", incoming ? tr("incoming") : calling ? tr("calling") : tr("none")), "", true);
+                add(consent ? tr("Cancel НАБ consent") : tr("Give НАБ consent"), "desk.nab-control:" + ids + (consent ? "1" : "0"),
+                    consent && (departed_local || departed_neighbour), departed_local || departed_neighbour ? tr("a train has already been dispatched") : "");
+                add(calling ? tr("КО · cancel call") : tr("КВ · call neighbour"), "desk.nab-control:" + ids + (calling ? "3" : "2"));
+                add(tr("ВК · auxiliary control"), "desk.nab-control:" + ids + "4");
+                break;
+            }
             const auto sender = t.dir > 0 ? stretch.a : stretch.b;
             const std::string ids = std::to_string(ix(info.stretch)) + ":" + std::to_string(info.stretch_track);
             const bool asked_of_us = t.asked != 0 && t.changing_until == 0 && sender == station_;
