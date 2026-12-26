@@ -474,10 +474,12 @@ RouteTrack route_track(const simulation::TrackNetwork& network, const formats::R
         // Retain the identity even when this head must not become an
         // interlocking joint. It is drawn from the route's diagram source.
         const auto folded_name = ui::search_form(s.name);
+        std::string_view parity_name = folded_name;
+        if (parity_name.starts_with("p")) parity_name.remove_prefix(1); // ПН/ПЧ repeaters
         std::size_t lead = 0;
-        while (lead < folded_name.size() &&
-               (folded_name[lead] == 'i' || folded_name[lead] == 'v' || folded_name[lead] == 'x')) ++lead;
-        const auto parity_name = std::string_view(folded_name).substr(lead);
+        while (lead < parity_name.size() &&
+               (parity_name[lead] == 'i' || parity_name[lead] == 'v' || parity_name[lead] == 'x')) ++lead;
+        parity_name.remove_prefix(lead);
         const bool parity_liter = parity_name.starts_with("n") || parity_name.starts_with("h") || parity_name.starts_with("ch");
         s.repeater = s.function == SignalFunction::pre_entry ||
                      (s.function == SignalFunction::block && s.name.starts_with("П") && parity_liter);
