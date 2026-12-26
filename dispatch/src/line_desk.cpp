@@ -645,8 +645,9 @@ void LineDesk::draw(const Fonts& fonts, const double time, const bool bar) {
                             lamp("КВ", call);
                             lamp("виклик сусіда", title[0] == 'A' ? nab.nab_call_b : nab.nab_call_a);
                             ImGui::NewLine();
+                            const bool departure_in_progress = nab.nab_departed_a_to_b || nab.nab_departed_b_to_a;
                             const bool allowed = client_.link && client_.commands(station);
-                            ImGui::BeginDisabled(!allowed);
+                            ImGui::BeginDisabled(!allowed || departure_in_progress);
                             ImGui::SameLine();
                             if (ImGui::SmallButton((std::string(consent ? "Скасувати згоду##nab_cancel_" : "Дати згоду##nab_give_") +
                                                     std::to_string(s) + "_" + std::to_string(k) + "_" + title).c_str()))
