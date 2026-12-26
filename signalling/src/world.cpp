@@ -723,7 +723,13 @@ Aspect World::Impl::aspect(SignalId id) const {
         // A preliminary/warning mast remains illuminated: an opposing movement
         // must not extinguish its warning indication.
         if (!s.preliminary && (t.dir != s.dir || t.changing_until != 0)) return Aspect::off;
-        if (s.ahead == SectionId::none || occupied(s.ahead) || ss.fault == LampFault::permissive) {
+        if (ss.fault == LampFault::permissive) {
+            a = Aspect::red;
+        } else if (s.preliminary) {
+            // A preliminary mast has no independent block section: it warns
+            // about the next train signal instead of acting as a проходной.
+            a = s.next != SignalId::none && permits(s.next) ? Aspect::green : Aspect::yellow;
+        } else if (s.ahead == SectionId::none || occupied(s.ahead)) {
             a = Aspect::red;
         } else if (s.next != SignalId::none && !permits(s.next)) {
             a = Aspect::yellow;
