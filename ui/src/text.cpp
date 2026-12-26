@@ -3711,6 +3711,7 @@ const std::unordered_map<std::string_view, const char*>& russian() {
         {"this is a one-way АБ track: its direction does not change", "это односторонний путь АБ: направление не меняется"},
         {"the dispatcher changes direction from signal item %u", "диспетчер запрашивает смену направления от светофора %u"},
         {"%s, track %s: direction change asked; occupancy and opposing routes are checked", "%s, путь %s: запрошена смена направления; проверяются занятость и встречные маршруты"},
+        {"%s: stretch «%s» has an unknown block_system «%s» (use ab, nab or unknown)", "%s: перегон «%s» имеет неизвестную систему блокировки «%s» (используйте ab, nab или unknown)"},
         {"no such stretch track", "нет такого пути перегона"},
         {"this is a one-way automatic-block track: its direction does not change", "это односторонний путь автоблокировки: направление не меняется"},
         {"the server changes the direction of %s, track %s", "сервер меняет направление на перегоне %s, путь %s"},
