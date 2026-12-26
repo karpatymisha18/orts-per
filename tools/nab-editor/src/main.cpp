@@ -62,64 +62,12 @@ void show_graph(const sg::Infrastructure& in, const std::vector<openrts::formats
                 : found->system == 0 ? sg::StretchBlockSystem::automatic : sg::StretchBlockSystem::semi_automatic;
             std::cout << "      Колія " << track.name << " | " << system_name(system)
                       << " | блокових сигналів: " << track.automatic_signal_count
-                      << " | ознак НАБ: " << track.nab_signal_count << "\n";
+                      << " | налаштування .rtsdb: " << track.nab_signal_count << "\n";
         }
     }
     std::cout << "=================================================\n";
 }
 
-
-void show_nab_audit(const sg::RouteTrack& track, const sg::RouteLine& line,
-                    const openrts::simulation::TrackNetwork& network) {
-    const auto& infra = *line.infra;
-    const auto& items = network.database().items;
-    std::size_t total = 0, assigned = 0;
-    std::cout << "\n================ АУДИТ СИГНАЛІВ НАБ ================\n";
-    for (const auto& signal : track.signals) {
-        if (!signal.nab_evidence) continue;
-        ++total;
-        std::cout << "\nTDB-вузол " << track.pieces[signal.piece].tdb
-                  << ", координата " << signal.offset << " м"
-                  << ", літера: " << (signal.name.empty() ? "(без літери)" : signal.name)
-                  << ", напрямок: " << (signal.dir > 0 ? "+":"-")
-                  << ", UnitFlags: " << signal.unit_flags << "\n";
-        std::cout << "  Елементи TDB:";
-        for (const auto item : signal.items) {
-            std::cout << " [" << item << ":";
-            if (item < items.size()) std::cout << items[item].name;
-            else std::cout << "невідомий";
-            std::cout << "]";
-        }
-        std::cout << "\n";
-        bool found = false;
-        for (std::size_t si = 0; si < line.binding.signal_items.size() && si < infra.signals.size(); ++si) {
-            const auto& bound = line.binding.signal_items[si];
-            const bool matches = std::any_of(signal.items.begin(), signal.items.end(),
-                [&](const auto id) { return std::find(bound.begin(), bound.end(), id) != bound.end(); });
-            if (!matches) continue;
-            found = true;
-            ++assigned;
-            const auto& is = infra.signals[si];
-            if (is.stretch == sg::StretchId::none || sg::ix(is.stretch) >= infra.stretches.size()) {
-                std::cout << "  Прив'язка графа: сигнал розпізнано, але він не віднесений до перегону.\n";
-                continue;
-            }
-            const auto& stretch = infra.at(is.stretch);
-            std::cout << "  Перегін: " << station_name(infra, stretch.a) << " — "
-                      << station_name(infra, stretch.b);
-            if (is.stretch_track < stretch.tracks.size())
-                std::cout << ", колія " << stretch.tracks[is.stretch_track].name;
-            else std::cout << ", колія не визначена";
-            std::cout << ", SignalId " << si << "\n";
-        }
-        if (!found) std::cout << "  Прив'язка графа: сигнал не потрапив до інфраструктурних SignalId.\n";
-    }
-    std::cout << "\nПідсумок: попереджувальних головок " << total
-              << ", знайдено відповідностей у графі " << assigned
-              << ". Якщо відповідність відсутня — перевіряти треба зв'язок TDB signal object → RouteBinding, "
-                 "а не назву перегону.\n"
-              << "=====================================================\n";
-}
 
 bool save_database(const fs::path& path, const std::string& original,
                    openrts::formats::RouteDatabase& database) {
@@ -461,7 +409,7 @@ struct NabEditorApp {
                 ImGui::SetNextItemWidth(390);
                 if (ImGui::Combo("##block_mode", &selected_mode, modes, 3)) set_mode(selected_stretch, ti, selected_mode);
                 ImGui::SameLine();
-                ImGui::Text("Сигнали АБ: %u · ознаки НАБ: %u", t.automatic_signal_count, t.nab_signal_count);
+                ImGui::Text("Сигнали АБ: %u · НАБ задається у .rtsdb", t.automatic_signal_count, t.nab_signal_count);
                 ImGui::PopID();
             }
         }
@@ -606,8 +554,6 @@ int main(int argc, char** argv) {
     }
 
     const auto& in = *built.line->infra;
-    const auto audit_track = sg::route_track(*network, database);
-    show_nab_audit(audit_track, *built.line, *network);
     auto settings = database.block_systems;
     bool changed = false;
     std::cout << "\nРедактор графа НАБ/АБ: " << route
