@@ -642,6 +642,13 @@ void World::Impl::conditions(const Command& command, std::vector<Reason>& reason
                         return;
                     }
                 check(*r, false, RouteInstanceId::none, reasons);
+                if (r->cls == RouteClass::departure && r->stretch != StretchId::none &&
+                    ix(r->stretch) < in.stretches.size() && r->stretch_track < in.at(r->stretch).tracks.size() &&
+                    in.at(r->stretch).tracks[r->stretch_track].block_system == StretchBlockSystem::semi_automatic) {
+                    const auto& nab = st.stretches[ix(r->stretch)][r->stretch_track];
+                    const bool consent = r->dir > 0 ? nab.nab_consent_a_to_b : nab.nab_consent_b_to_a;
+                    if (!consent) reasons.push_back(reason(ReasonCode::nab_consent_missing, ref(r->stretch, r->stretch_track)));
+                }
             },
             [&](const CancelRoute& c) {
                 const auto* inst = st.instance(c.instance);
@@ -899,10 +906,11 @@ void World::Impl::conditions(const Command& command, std::vector<Reason>& reason
                 }
                 const auto& track = st.stretches[ix(c.stretch)][c.track];
                 const bool from_a = c.station == in.at(c.stretch).a;
-                const bool consent = from_a ? track.nab_consent_a_to_b : track.nab_consent_b_to_a;
-                const bool departed = from_a ? track.nab_departed_a_to_b : track.nab_departed_b_to_a;
-                const bool opposite_consent = from_a ? track.nab_consent_b_to_a : track.nab_consent_a_to_b;
-                const bool opposite_departed = from_a ? track.nab_departed_b_to_a : track.nab_departed_a_to_b;
+                // Consent is given by the receiving station: A gives it for B→A.
+                const bool consent = from_a ? track.nab_consent_b_to_a : track.nab_consent_a_to_b;
+                const bool departed = from_a ? track.nab_departed_b_to_a : track.nab_departed_a_to_b;
+                const bool opposite_consent = from_a ? track.nab_consent_a_to_b : track.nab_consent_b_to_a;
+                const bool opposite_departed = from_a ? track.nab_departed_a_to_b : track.nab_departed_b_to_a;
                 const bool departure_route = std::any_of(st.routes.begin(), st.routes.end(), [&](const RouteInstance& instance) {
                     const auto& route = in.at(instance.route);
                     return route.cls == RouteClass::departure && route.stretch == c.stretch &&
@@ -1257,14 +1265,14 @@ void World::Impl::execute(const Command& command, Reply& reply) {
                 const auto neighbour_name = neighbour == StationId::none ? std::string("кінець лінії") : in.at(neighbour).name;
                 switch (c.action) {
                 case 0:
-                    if (from_a) track.nab_consent_a_to_b = true;
-                    else track.nab_consent_b_to_a = true;
+                    if (from_a) track.nab_consent_b_to_a = true;
+                    else track.nab_consent_a_to_b = true;
                     say(JournalKind::command, c.station,
                         trf("НАБ: %s gives consent to station %s, track %s", in.at(c.station).name.c_str(), neighbour_name.c_str(), track_name.c_str()), by);
                     break;
                 case 1:
-                    if (from_a) track.nab_consent_a_to_b = false;
-                    else track.nab_consent_b_to_a = false;
+                    if (from_a) track.nab_consent_b_to_a = false;
+                    else track.nab_consent_a_to_b = false;
                     say(JournalKind::command, c.station,
                         trf("НАБ: %s cancels consent for station %s, track %s", in.at(c.station).name.c_str(), neighbour_name.c_str(), track_name.c_str()), by);
                     break;
