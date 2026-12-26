@@ -443,6 +443,54 @@ struct NabEditorApp {
             }
         }
         ImGui::Separator();
+        ImGui::Text("Налаштування НАБ — прив'язка окремо для кожного напрямку вибраної колії");
+        if (selected_stretch < in.stretches.size() && selected_track < in.stretches[selected_stretch].tracks.size()) {
+            const auto& selected = in.stretches[selected_stretch];
+            const auto& selected_track_data = selected.tracks[selected_track];
+            const std::string station_a = station_name(in, selected.a);
+            const std::string station_b = station_name(in, selected.b);
+            auto edit_direction = [&](const char* title, const std::string& from, const std::string& to, const char* suffix) {
+                ImGui::PushID(suffix);
+                ImGui::Text("%s: %s → %s · колія %s", title, from.c_str(), to.c_str(), selected_track_data.name.c_str());
+                auto it = std::find_if(database.nab_directions.begin(), database.nab_directions.end(), [&](const auto& d) {
+                    return setting_key(d.station_from) == setting_key(from) &&
+                           setting_key(d.station_to) == setting_key(to) &&
+                           setting_key(d.track) == setting_key(selected_track_data.name);
+                });
+                if (it == database.nab_directions.end()) {
+                    database.nab_directions.push_back({from, to, selected_track_data.name});
+                    it = std::prev(database.nab_directions.end());
+                    changed = true;
+                }
+                static char entry[128]{}, exit_signal[128]{};
+                static char editor_key[512]{};
+                static std::uint32_t first = 0xFFFFFFFFu, second = 0xFFFFFFFFu, pedal = 0xFFFFFFFFu;
+                char key[512]{};
+                std::snprintf(key, sizeof(key), "%s|%s|%s", from.c_str(), to.c_str(), selected_track_data.name.c_str());
+                if (std::strcmp(editor_key, key) != 0) {
+                    std::snprintf(editor_key, sizeof(editor_key), "%s", key);
+                    std::snprintf(entry, sizeof(entry), "%s", it->entry_signal.c_str());
+                    std::snprintf(exit_signal, sizeof(exit_signal), "%s", it->exit_signal.c_str());
+                    first = it->first_circuit; second = it->second_circuit; pedal = it->arrival_pedal;
+                }
+                bool edited = false;
+                edited |= ImGui::InputText("Вхідний сигнал (назва)", entry, sizeof(entry));
+                edited |= ImGui::InputText("Вихідний сигнал (назва)", exit_signal, sizeof(exit_signal));
+                ImGui::Text("ID рейкових кіл / педалі — TrItem ID з TDB; FFFFFFFF = не задано");
+                edited |= ImGui::InputScalar("Перше коло (1ІД)", ImGuiDataType_U32, &first);
+                edited |= ImGui::InputScalar("Друге коло (2ІД)", ImGuiDataType_U32, &second);
+                edited |= ImGui::InputScalar("Педаль прибуття", ImGuiDataType_U32, &pedal);
+                if (edited) {
+                    it->entry_signal = entry; it->exit_signal = exit_signal;
+                    it->first_circuit = first; it->second_circuit = second; it->arrival_pedal = pedal;
+                    changed = true;
+                }
+                ImGui::Separator();
+                ImGui::PopID();
+            };
+            edit_direction("Напрямок 1", station_a, station_b, "nab_a_b");
+            edit_direction("Напрямок 2", station_b, station_a, "nab_b_a");
+        }
         ImGui::Text("Легенда: зелений — АБ за маршрутом; синій — примусово АБ; жовтий — НАБ; * — ручне налаштування.");
         ImGui::Text("Після збереження перезапустіть сервер або перебудуйте лінію, щоб застосувати зміни.");
         ImGui::End();
