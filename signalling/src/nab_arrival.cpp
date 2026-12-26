@@ -2,7 +2,7 @@
 
 namespace openrts::signalling {
 
-NabArrivalDetector::Update NabArrivalDetector::observe(const bool first, const bool second) noexcept {
+NabArrivalDetector::Update NabArrivalDetector::observe(const bool first, const bool second, const bool pedal_seen) noexcept {
     bool newly_proved = false;
     switch (phase_) {
     case Phase::idle:
@@ -26,9 +26,15 @@ NabArrivalDetector::Update NabArrivalDetector::observe(const bool first, const b
         // ФП is held until the dispatcher sends НДП/ЧДП or uses the sealed НИФП/ЧИФП circuit.
         break;
     }
-    return {phase_, phase_ == Phase::proved, newly_proved};
+    const bool proved = phase_ == Phase::proved && pedal_seen;
+    const bool new_proof = proved && !reported_;
+    if (proved) reported_ = true;
+    return {phase_, proved, new_proof};
 }
 
-void NabArrivalDetector::reset() noexcept { phase_ = Phase::idle; }
+void NabArrivalDetector::reset() noexcept {
+    phase_ = Phase::idle;
+    reported_ = false;
+}
 
 } // namespace openrts::signalling
