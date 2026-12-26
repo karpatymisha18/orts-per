@@ -178,6 +178,7 @@ bool save_database(const fs::path& path, const std::string& original,
 #define NOMINMAX
 #define GLFW_INCLUDE_NONE
 #include <windows.h>
+#include <shellapi.h>
 #include <shlobj.h>
 #include <objbase.h>
 #include <GL/gl.h>
@@ -670,5 +671,23 @@ int main(int argc, char** argv) {
 }
 
 #else
-int main(int argc, char** argv) { return run_graphical_editor(argc, argv); }
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+    int argc = 0;
+    LPWSTR* wide_argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    if (!wide_argv) return run_graphical_editor(0, nullptr);
+
+    std::vector<std::string> utf8_storage(static_cast<std::size_t>(argc));
+    std::vector<char*> argv(static_cast<std::size_t>(argc));
+    for (int i = 0; i < argc; ++i) {
+        const int bytes = WideCharToMultiByte(CP_UTF8, 0, wide_argv[i], -1, nullptr, 0, nullptr, nullptr);
+        if (bytes <= 0) continue;
+        auto& value = utf8_storage[static_cast<std::size_t>(i)];
+        value.resize(static_cast<std::size_t>(bytes));
+        WideCharToMultiByte(CP_UTF8, 0, wide_argv[i], -1, value.data(), bytes, nullptr, nullptr);
+        value.pop_back();
+        argv[static_cast<std::size_t>(i)] = value.data();
+    }
+    LocalFree(wide_argv);
+    return run_graphical_editor(argc, argv.data());
+}
 #endif
