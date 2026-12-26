@@ -493,7 +493,14 @@ int run_graphical_editor(int argc, char** argv) {
     glfwSwapInterval(1);
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
-    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    ImGuiIO& io = ImGui::GetIO();
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    // The default ImGui bitmap font has no Ukrainian/Cyrillic glyphs.
+    // Use the standard Windows UI font so the whole editor is readable.
+    ImFontConfig font_config{};
+    font_config.OversampleH = 2;
+    io.Fonts->AddFontFromFileTTF("C:/Windows/Fonts/segoeui.ttf", 18.0f,
+                                 &font_config, io.Fonts->GetGlyphRangesCyrillic());
     ImGui::StyleColorsDark();
     ImGui::GetStyle().ScaleAllSizes(1.15f);
     ImGui_ImplGlfw_InitForOpenGL(window, true);
