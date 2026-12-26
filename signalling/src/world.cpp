@@ -859,11 +859,14 @@ void World::Impl::signals() {
             ix(r.stretch) < in.stretches.size() && r.stretch_track < in.at(r.stretch).tracks.size() &&
             in.at(r.stretch).tracks[r.stretch_track].block_system == StretchBlockSystem::semi_automatic) {
             auto& track = st.stretches[ix(r.stretch)][r.stretch_track];
-            const bool a_to_b = r.dir > 0;
-            if (a_to_b) {
+            // Route::dir is local to the track graph and may be reversed on a
+            // different stretch. The route's origin station defines the physical
+            // A→B / B→A direction consistently with the NAB consent controls.
+            const auto& stretch = in.at(r.stretch);
+            if (r.station == stretch.a) {
                 track.nab_departed_a_to_b = true; // НПО at A; НПП at B
                 track.nab_consent_a_to_b = false; // НПС/ЧПС goes out when the outgoing signal opens
-            } else {
+            } else if (r.station == stretch.b) {
                 track.nab_departed_b_to_a = true; // ЧПО at B; ЧПП at A
                 track.nab_consent_b_to_a = false;
             }
