@@ -435,12 +435,13 @@ void LineDesk::draw(const Fonts& fonts, const double time, const bool bar) {
         tools[2].width = 176.0f;
         tools[2].action = "line.zoom";
         draw_items(tools, context);
-        const bool has_nab = std::any_of(in.stretches.begin(), in.stretches.end(), [](const sg::Stretch& stretch) {
-            return std::any_of(stretch.tracks.begin(), stretch.tracks.end(), [](const sg::StretchTrack& track) {
+        std::size_t nab_rows = 0;
+        for (const auto& stretch : in.stretches)
+            nab_rows += static_cast<std::size_t>(std::count_if(stretch.tracks.begin(), stretch.tracks.end(), [](const sg::StretchTrack& track) {
                 return track.block_system == sg::StretchBlockSystem::semi_automatic;
-            });
-        });
-        const float nab_strip = has_nab ? ImGui::GetTextLineHeightWithSpacing() * 2.6f : 0.0f;
+            }));
+        const bool has_nab = nab_rows != 0;
+        const float nab_strip = has_nab ? ImGui::GetTextLineHeightWithSpacing() * (1.6f + static_cast<float>(nab_rows)) : 0.0f;
         const float legend = line_legend_height(6, ImGui::GetContentRegionAvail().x) + ImGui::GetStyle().ItemSpacing.y;
         draw_line(view_, context, {0.0f, std::max(120.0f, ImGui::GetContentRegionAvail().y - legend - nab_strip)});
         if (has_nab) {
