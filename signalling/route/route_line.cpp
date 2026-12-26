@@ -166,6 +166,10 @@ diagram::Layout console_layout(const RouteLine& line, const std::size_t station,
             for (const auto item : source.signals[k].items)
                 if (const auto it = by_item.find(item); it != by_item.end() && found == SignalId::none) found = it->second;
         if (found == SignalId::none) {
+            if (k >= source.signals.size()) {
+                if (counts) ++counts->signals_dropped;
+                continue;
+            }
             // Repeaters are intentionally absent from the interlocking graph:
             // they do not cut a track section or count as physical AB signals.
             // Keep their source glyph on the station diagram nevertheless.
