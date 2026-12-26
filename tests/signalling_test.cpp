@@ -498,6 +498,8 @@ void test_nab_training_line(const std::shared_ptr<const sim::Line>& line) {
     if (receiver == StationId::none) return;
     Rig departure(line, {}, in.at(receiver).name);
     Actor server{sim::player_user, 99, Role::server};
+    const auto call = departure.command(NabControl{straight->stretch, straight->stretch_track, straight->station, 2}, {}, 0, &server);
+    check(call.outcome == Outcome::done, "the sending station makes the НАБ КВ call: " + departure.why(call));
     const auto consent = departure.command(NabControl{straight->stretch, straight->stretch_track, receiver, 0}, {}, 0, &server);
     check(consent.outcome == Outcome::done, "the receiving station gives НАБ consent: " + departure.why(consent));
     SetRoute set;
