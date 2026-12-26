@@ -272,6 +272,19 @@ std::string write_route_database(const std::string_view original, const RouteDat
         if (end < text.size() && text[end] == '\n') ++end;
         text.erase(begin, end - begin);
     }
+    // Replace old НАБ wiring too; otherwise each editor save would append
+    // another copy of every direction and make the active binding ambiguous.
+    for (;;) {
+        const block = block_extent(lowered(text), "openrtsnabdirection", 0);
+        if (!block) break;
+        auto begin = block->begin;
+        while (begin > 0 && (text[begin - 1] == ' ' || text[begin - 1] == '\t')) --begin;
+        auto end = block->end;
+        while (end < text.size() && (text[end] == ' ' || text[end] == '\t')) ++end;
+        if (end < text.size() && text[end] == '\r') ++end;
+        if (end < text.size() && text[end] == '\n') ++end;
+        text.erase(begin, end - begin);
+    }
     // The old type lines out, each with its line.
     for (;;) {
         const auto block = block_extent(lowered(text), "signaltypeshownasnormal", 0);
