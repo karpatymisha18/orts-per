@@ -16,13 +16,14 @@ public:
         bool newly_proved = false;
     };
 
-    [[nodiscard]] Update observe(bool first_occupied, bool second_occupied) noexcept;
+    [[nodiscard]] Update observe(bool first_occupied, bool second_occupied, bool pedal_seen = true) noexcept;
     void reset() noexcept;
     [[nodiscard]] Phase phase() const noexcept { return phase_; }
     [[nodiscard]] bool arrival_proved() const noexcept { return phase_ == Phase::proved; }
 
 private:
     Phase phase_ = Phase::idle;
+    bool reported_ = false;
 };
 
 } // namespace openrts::signalling
