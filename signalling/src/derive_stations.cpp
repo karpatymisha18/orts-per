@@ -171,55 +171,36 @@ bool roman_or_digit(const std::string_view letter) {
            letter == "І";
 }
 
-SignalFunction classify(const std::string& raw, const std::string& raw_model, const std::uint32_t flags, bool& wrong_track) {
+SignalFunction classify(const std::string& raw, const std::uint32_t flags, const std::string& lenses, bool& wrong_track) {
     wrong_track = false;
     const std::string name = cyrillic_lookalikes(raw);
-    // RTSDB Name is a signal liter; TrackItem::name is the TDB signal model.
-    // Both are folded so route packs using Latin look-alikes work as well.
-    const std::string liter = ui::search_form(name);
-    const std::string model = ui::search_form(cyrillic_lookalikes(raw_model));
-    const auto has = [&](const std::string_view prefix) { return starts(liter, prefix) || starts(model, prefix); };
-    // Ukrainian/Russian preliminary and repeater heads. T_Head_YG and
-    // T_Head_PS45_YG are exact families: do not swallow T_Head_YG_R/RW or
-    // T_Head_YGR (the latter belongs to automatic block signalling).
-    if (has("predupr") || has("predup") || has("predvhod") ||
-        liter == "t_head_yg" || model == "t_head_yg" ||
-        liter == "t_head_ps45_yg" || model == "t_head_ps45_yg")
-        return SignalFunction::pre_entry;
-    // Explicit model/liter families for physical intermediate AB signals.
-    if (has("prod") || has("t_head_yrg") || has("t_head_ygr") || has("proh"))
-        return SignalFunction::block;
-    if (has("vhod"))
-        return SignalFunction::entry;
     const auto l = letters(name);
-    if (flags == 4) return SignalFunction::block;
-    if (flags == 1 || flags == 5) {
-        std::size_t lead = 0;
-        while (lead < l.size() && (l[lead] == "I" || l[lead] == "V" || l[lead] == "X")) ++lead;
-        const std::string_view first = lead < l.size() ? l[lead] : std::string_view{};
-        const std::string_view second = lead + 1 < l.size() ? l[lead + 1] : std::string_view{};
-        wrong_track = (first == "Н" || first == "Ч") &&
-                      (second == "Д" || (second == "Н" && lead + 2 < l.size() && l[lead + 2] == "Д"));
-        return SignalFunction::entry;
-    }
-    if (l.empty()) return SignalFunction::other;
-    if (l[0] == "М") return SignalFunction::shunt;
+    const bool train_lenses = lenses.find("Ж") != std::string::npos || lenses.find("З") != std::string::npos;
     std::size_t lead = 0;
     while (lead < l.size() && (l[lead] == "I" || l[lead] == "V" || l[lead] == "X")) ++lead;
     const std::string_view first = lead < l.size() ? l[lead] : std::string_view{};
     const std::string_view second = lead + 1 < l.size() ? l[lead + 1] : std::string_view{};
+    if (flags == 1 || flags == 5) {
+        wrong_track = (first == "Н" || first == "Ч") &&
+                      (second == "Д" || second == "д" || (second == "Н" && lead + 2 < l.size() && l[lead + 2] == "Д"));
+        return SignalFunction::entry;
+    }
+    if (flags == 4) return SignalFunction::block;
+    if (l.empty()) return train_lenses ? SignalFunction::exit : lenses.empty() ? SignalFunction::other : SignalFunction::shunt;
+    if (l[0] == "М") return SignalFunction::shunt;
     if ((first == "Н" || first == "Ч") && second == "М") return SignalFunction::route;
     if (first == "Н" || first == "Ч") {
-        if (second.empty() || second == "Д") {
+        if (second.empty() || second == "Д" || second == "д") {
             wrong_track = !second.empty();
             return SignalFunction::entry;
         }
         if (roman_or_digit(second)) return SignalFunction::exit;
-        return SignalFunction::other;
+        return train_lenses ? SignalFunction::exit : SignalFunction::shunt;
     }
     if (roman_or_digit(l[0]) && l[0] != "I" && l[0] != "V" && l[0] != "X") return SignalFunction::block;
     if (l[0] == "Г") return SignalFunction::shunt;
-    return SignalFunction::other;
+    if (train_lenses) return SignalFunction::exit;
+    return lenses.empty() ? SignalFunction::other : SignalFunction::shunt;
 }
 
 // ------------------------------------------------------------ paths on the pieces
@@ -538,7 +519,7 @@ RouteTrack route_track(const simulation::TrackNetwork& network, const formats::R
         // repeaters and warning heads.
         s.lenses = lenses_of(signal_models);
         if (s.name.empty()) s.name = model_name;
-        s.function = classify(s.name, model_name, s.unit_flags, s.wrong_track);
+        s.function = classify(s.name, s.unit_flags, s.lenses, s.wrong_track);
         // Retain the identity even when this head must not become an
         // interlocking joint. It is drawn from the route's diagram source.
         const auto folded_name = ui::search_form(s.name);
@@ -552,8 +533,7 @@ RouteTrack route_track(const simulation::TrackNetwork& network, const formats::R
         // search_form turns both «ПН/ПЧ» and Latin «PN/PC» spellings into
         // the same p+n/p+ch family; testing the original UTF-8 prefix missed
         // route packs whose RTSDB names are Latin.
-        s.repeater = s.function == SignalFunction::pre_entry ||
-                     (s.function == SignalFunction::block && folded_name.starts_with("p") && parity_liter);
+        s.repeater = false;
         t.signals.push_back(std::move(s));
     }
     std::sort(t.signals.begin(), t.signals.end(), [](const auto& a, const auto& b) {
