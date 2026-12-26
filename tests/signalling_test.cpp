@@ -452,7 +452,7 @@ void test_nab_training_line(const std::shared_ptr<const sim::Line>& line) {
         const auto edge = outer_edges[branch];
         if (edge == no_edge) continue;
         const auto section = in.edges[edge].section;
-        if (section != signal.behind && in.at(section).kind == SectionKind::block &&
+        if (section != SectionId::none && section != signal.behind && in.at(section).kind == SectionKind::block &&
             in.at(section).stretch == near.stretch && in.at(section).stretch_track == near.stretch_track) {
             first = section;
             break;
