@@ -2227,7 +2227,7 @@ struct Workplace::Impl {
                                                               : ImVec4(0.25f, 0.90f, 0.42f, 1.0f);
                     ImGui::TextColored(key_colour, "%s: %s", tr("Ключ-жезл"),
                                        key_staff_out ? tr("ВИЛУЧЕНИЙ · ПЕРЕГІН ЗАБЛОКОВАНИЙ")
-                                                     : tr("В АПАРАТІ · БЛОКУВАННЯ ДОЗВОЛЯЄ ОПЕРАЦІЮ"));
+                                                     : tr("В АПАРАТІ"));
                 } else {
                     ImGui::TextDisabled("%s: %s", tr("Ключ-жезл"), tr("Не застосовується для цього напрямку"));
                 }
