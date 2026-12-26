@@ -425,6 +425,24 @@ void test_nab_training_line(const std::shared_ptr<const sim::Line>& line) {
         }
     check(nab_tracks >= 2 && ab_tracks >= 1, "the separate training line keeps both НАБ and АБ tracks");
 
+    std::size_t nab_warning_masts = 0;
+    std::size_t nab_physical_block_masts = 0;
+    std::size_t ab_physical_block_masts = 0;
+    for (const auto& signal : in.signals) {
+        if (signal.stretch == StretchId::none || ix(signal.stretch) >= in.stretches.size() ||
+            signal.stretch_track >= in.at(signal.stretch).tracks.size() || signal.kind != SignalKind::block) continue;
+        const auto system = in.at(signal.stretch).tracks[signal.stretch_track].block_system;
+        if (system == StretchBlockSystem::semi_automatic) {
+            nab_warning_masts += signal.preliminary && signal.als_only;
+            nab_physical_block_masts += !signal.preliminary && !signal.als_only;
+        } else if (system == StretchBlockSystem::automatic) {
+            ab_physical_block_masts += !signal.als_only;
+        }
+    }
+    check(nab_warning_masts > 0, "НАБ training stretches have preliminary warning masts");
+    check(nab_physical_block_masts == 0, "НАБ warning masts are not counted as physical passing signals");
+    check(ab_physical_block_masts > 0, "АБ training stretches retain physical passing signals");
+
     const auto entry = in.signal("Берёзово:Н");
     check(entry != SignalId::none, "the НАБ training line has the Берёзово entry signal Н");
     if (entry == SignalId::none) return;
