@@ -2292,32 +2292,41 @@ struct Workplace::Impl {
                     client->session.send(sg::NabControl{sid, static_cast<std::uint8_t>(k), station, 4});
                 ImGui::EndDisabled();
 
+                bool has_entry_signal = false;
                 for (const auto signal_id : track.signals) {
                     if (ix(signal_id) >= in.signals.size() || ix(signal_id) >= st.signals.size()) continue;
                     const auto& entry = in.at(signal_id);
                     const auto& signal_state = st.signals[ix(signal_id)];
                     if (entry.station != station || entry.kind != sg::SignalKind::entry) continue;
-                    ImGui::SameLine();
-                    ImGui::TextColored(signal_state.arrival_pedal_seen ? white : dim, "%s %s",
-                                       signal_state.arrival_pedal_seen ? "●" : "○", entry.dir > 0 ? "НП" : "ЧП");
+                    has_entry_signal = true;
+                    const char* arrival_name = entry.dir > 0 ? "НДП · Дача прибуття" : "ЧДП · Дача прибуття";
+                    const bool can_arrive = signal_state.arrival_pedal_seen && signal_state.arrival_proved &&
+                                            signal_state.shown == sg::Aspect::red && can_control;
+                    ImGui::SeparatorText(tr("Підтвердження прибуття"));
+                    ImGui::Text("%s · %s", entry.name.c_str(), entry.dir > 0 ? "непарний напрямок" : "парний напрямок");
+                    ImGui::TextColored(signal_state.arrival_pedal_seen ? white : dim, "%s НП/ЧП",
+                                       signal_state.arrival_pedal_seen ? "●" : "○");
                     ImGui::SameLine();
                     ImGui::TextColored(signal_state.arrival_proved ? white : dim, "%s ФП",
                                        signal_state.arrival_proved ? "●" : "○");
-                    const bool can_arrive = signal_state.arrival_pedal_seen && signal_state.arrival_proved &&
-                                            signal_state.shown == sg::Aspect::red && can_control;
                     ImGui::BeginDisabled(!can_arrive || !desk);
-                    ImGui::SameLine();
-                    if (ImGui::SmallButton(entry.dir > 0 ? "НДП · Дача прибуття" : "ЧДП · Дача прибуття"))
+                    if (ImGui::Button(arrival_name, ImVec2(-FLT_MIN, 0.0f)))
                         desk->perform("desk.nab-arrival:" + entry.key);
                     ImGui::EndDisabled();
+                    if (!can_arrive)
+                        ImGui::TextDisabled("%s", !signal_state.arrival_pedal_seen ? tr("Очікується контроль педалі НП/ЧП")
+                            : !signal_state.arrival_proved ? tr("Очікується підтвердження ФП за двома рейковими колами")
+                            : signal_state.shown != sg::Aspect::red ? tr("Вхідний світлофор має бути закритий")
+                            : !can_control ? tr("Немає права керування перегоном") : tr("Дія недоступна"));
                     const bool can_artificial = !signal_state.arrival_proved &&
                         (signal_state.shown == sg::Aspect::red || signal_state.shown == sg::Aspect::invitation);
                     ImGui::BeginDisabled(!can_control || !can_artificial || !desk);
-                    ImGui::SameLine();
-                    if (ImGui::SmallButton(tr("Штучна дача прибуття")))
+                    if (ImGui::Button(tr("Штучна дача прибуття"), ImVec2(-FLT_MIN, 0.0f)))
                         desk->perform("desk.nab-artificial:" + entry.key);
                     ImGui::EndDisabled();
                 }
+                if (!has_entry_signal)
+                    ImGui::TextDisabled("%s", tr("На цій колії не налаштовано вхідний світлофор НАБ."));
                 ImGui::NewLine();
             }
                 if (track.block_system == sg::StretchBlockSystem::automatic) {
