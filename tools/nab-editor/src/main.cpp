@@ -169,6 +169,8 @@ bool save_database(const fs::path& path, const std::string& original,
 
 
 #ifdef OPENRTS_NAB_EDITOR_GUI
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
 #define GLFW_INCLUDE_NONE
 #include <windows.h>
 #include <shlobj.h>
@@ -386,10 +388,13 @@ struct NabEditorApp {
         ImGui::SameLine();
         ImGui::SetNextItemWidth(420);
         static char root_text[2048]{};
-        const std::string r = root.u8string().empty() ? std::string{} :
-            std::string(reinterpret_cast<const char*>(root.u8string().data()), root.u8string().size());
+        const auto root_utf8 = root.u8string();
+        const std::string r(reinterpret_cast<const char*>(root_utf8.data()), root_utf8.size());
         if (root_text[0] == '\0' && !r.empty()) std::snprintf(root_text, sizeof(root_text), "%s", r.c_str());
-        if (ImGui::InputText("##root", root_text, sizeof(root_text))) root = openrts::core::utf8_path(root_text);
+        if (ImGui::InputText("##root", root_text, sizeof(root_text))) {
+            root = openrts::core::utf8_path(root_text);
+            scan_routes();
+        }
         ImGui::SameLine();
         if (ImGui::Button("Огляд...")) {
             if (auto selected = choose_folder()) {
