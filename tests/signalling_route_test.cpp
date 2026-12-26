@@ -297,6 +297,9 @@ void test_station() {
                               [](const openrts::diagram::SignalGlyph& glyph) { return glyph.name == "S-UNBOUND"; }),
                   "a physical signal without an interlocking binding remains visible on the ARM station diagram");
             check(std::none_of(graph.infra->signals.begin(), graph.infra->signals.end(),
+                               [](const sg::Signal& signal) { return signal.name == "S-UNBOUND"; }),
+                  "an unclassified physical head remains outside the interlocking graph");
+            check(std::none_of(graph.infra->signals.begin(), graph.infra->signals.end(),
                                [](const sg::Signal& signal) { return signal.name == "ПНI"; }),
                   "a repeater does not become a physical interlocking signal");
         }
