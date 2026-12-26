@@ -704,6 +704,12 @@ RouteStations derive_stations(const RouteTrack& t, const simulation::TrackNetwor
         ++out.labels;
     }
     // The platforms.
+    // MSTS PlatformItem often has a Station field and a descriptive name
+    // ("Кулишки, 21.9"), not the siding-label form "Кулишки п.I".
+    // Such a platform still identifies a real station track: first attach it
+    // to an existing labelled track by geometric overlap; if there is no
+    // label, keep it as an explicitly inferred platform track rather than
+    // dropping the station from interlocking altogether.
     for (const auto& m : t.marks) {
         if (m.kind != RouteTrack::Mark::Kind::platform) continue;
         if (is_stop(m.station) || is_stop(m.text)) {
@@ -715,10 +721,44 @@ RouteStations derive_stations(const RouteTrack& t, const simulation::TrackNetwor
         std::optional<std::size_t> si;
         if (!trim(m.station).empty()) si = resolve(m.station, org);
         if (!si && parsed) si = resolve(parsed->station, org);
-        if (!si || !parsed) continue;
+        if (!si) continue;
+
         std::string park = org;
-        if (park.empty() && contains_word_park(parsed->purpose)) park = capitalised(parsed->purpose);
-        add_track(out.stations[*si], parsed->number, parsed->purpose, park, m.spans, "platform", true);
+        if (parsed && park.empty() && contains_word_park(parsed->purpose)) park = capitalised(parsed->purpose);
+        if (parsed) {
+            add_track(out.stations[*si], parsed->number, parsed->purpose, park, m.spans, "platform", true);
+        } else {
+            auto& station = out.stations[*si];
+            StationTrack* matched = nullptr;
+            double best_overlap = 0.0;
+            for (auto& track : station.tracks) {
+                double overlap = 0.0;
+                for (const auto& platform_span : m.spans)
+                    for (const auto& track_span : track.spans)
+                        if (platform_span.piece == track_span.piece)
+                            overlap += std::max(0.0, std::min(platform_span.to, track_span.to) -
+                                                       std::max(platform_span.from, track_span.from));
+                if (overlap > best_overlap) {
+                    best_overlap = overlap;
+                    matched = &track;
+                }
+            }
+            double platform_length = 0.0;
+            for (const auto& span : m.spans) platform_length += std::max(0.0, span.to - span.from);
+            if (matched && best_overlap >= std::max(2.0, platform_length * 0.25)) {
+                add_track(station, matched->number, {}, park, m.spans, "platform", true);
+            } else {
+                unsigned number = 1;
+                std::string inferred;
+                do {
+                    inferred = "ПЛ" + std::to_string(number++);
+                } while (std::any_of(station.tracks.begin(), station.tracks.end(),
+                                     [&](const StationTrack& track) { return track.number == inferred; }));
+                add_track(station, inferred, "платформа (номер колії не заданий у TDB)", park, m.spans, "platform", true);
+                out.notes.push_back(ui::trf("station «%s»: platform track %s inferred from TDB platform geometry",
+                                            station.name.c_str(), inferred.c_str()));
+            }
+        }
         ++out.platforms;
     }
     // The route database's tracks.
