@@ -84,6 +84,7 @@ sim::LineResult open_route(const fs::path& root, const std::string& route, std::
     // The trainer's own line from here on: its trains and its time are the trainer's, not a server's.
     line->route.clear();
     line->scenario = {};
+    line->nab_detectors = built.line->nab_detectors;
     const auto& in = *line->infra;
     // Its speeds and grades, from the track database the way the game's trains read them.
     const auto definition = formats::load_route_definition(vfs, *path);
