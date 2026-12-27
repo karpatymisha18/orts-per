@@ -110,6 +110,10 @@ public:
     // Crossing requests go to the server; the resulting state is read from its replication.
     bool send_crossing_command(std::uint32_t uid, net::CrossingCommandKind command);
     [[nodiscard]] const std::map<std::uint32_t, net::CrossingStatePacket>& crossing_states() const noexcept { return crossing_states_; }
+    [[nodiscard]] std::uint32_t maneuver_column_id() const noexcept { return maneuver_column_id_; }
+    [[nodiscard]] const std::string& maneuver_column_name() const noexcept { return maneuver_column_name_; }
+    [[nodiscard]] const std::vector<std::uint32_t>& maneuver_junctions() const noexcept { return maneuver_junctions_; }
+    [[nodiscard]] const std::vector<std::uint32_t>& maneuver_crossings() const noexcept { return maneuver_crossings_; }
     // A consist put on the track by its cars (console_place).
     void send_place(const net::ConsolePlace& place);
     // The station routes server train `train` can take next (console_next),
@@ -716,6 +720,9 @@ private:
     std::optional<net::RouteHash> server_route_hash_;
     bool hello_answered_ = false;
     std::vector<std::string> console_log_;
+    std::uint32_t maneuver_column_id_{};
+    std::string maneuver_column_name_;
+    std::vector<std::uint32_t> maneuver_junctions_, maneuver_crossings_;
 };
 
 // The way back after the connection to the server broke (2026-12-20; the
