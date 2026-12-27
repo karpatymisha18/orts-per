@@ -1614,8 +1614,8 @@ std::vector<TrackPoint> SignalSystem::unit_places(const std::uint32_t unit) cons
     return {};
 }
 
-std::optional<TrackPoint> rts_moved_place(const TrackNetwork& network, const std::uint32_t node_index, const formats::TrackItem& item,
-                                          TrackNetwork* const walk_on) {
+std::optional<RtsSignalTrackPlace> rts_moved_track_place(const TrackNetwork& network, const std::uint32_t node_index,
+                                                                       const formats::TrackItem& item, TrackNetwork* const walk_on) {
     if (!item.has_position) return std::nullopt;
     const TrackPoint at{.tile_x = item.tile_x, .tile_z = item.tile_z, .x = item.x, .y = item.y, .z = item.z};
     // 0x402F80 moves it from where 0x429BB4 finds it on its node: the
@@ -1637,11 +1637,21 @@ std::optional<TrackPoint> rts_moved_place(const TrackNetwork& network, const std
     }
     if (!found) return std::nullopt;
     const double to = *found + (item.signal_direction != 0 ? 20.0 : -20.0);
-    if (to >= 0.0 && to <= node->length) return network.point(node_index, to);
+    if (to >= 0.0 && to <= node->length) {
+        const auto point = network.point(node_index, to);
+        if (!point) return std::nullopt;
+        return RtsSignalTrackPlace{node_index, to, *point};
+    }
     if (!walk_on) return std::nullopt;
     TrackTraveller walk(*walk_on, node_index, *found, item.signal_direction != 0);
     if (!walk.move(20.0).ok()) return std::nullopt;
-    return walk.pose();
+    return RtsSignalTrackPlace{walk.node(), walk.offset(), walk.pose()};
+}
+
+std::optional<TrackPoint> rts_moved_place(const TrackNetwork& network, const std::uint32_t node_index, const formats::TrackItem& item,
+                                          TrackNetwork* const walk_on) {
+    const auto place = rts_moved_track_place(network, node_index, item, walk_on);
+    return place ? std::optional<TrackPoint>{place->point} : std::nullopt;
 }
 
 std::vector<RtsSignalObject> rts_signal_objects(const formats::TrackDatabase& db) {
