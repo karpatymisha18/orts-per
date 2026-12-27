@@ -1297,6 +1297,16 @@ struct Workplace::Impl {
             if (const auto file = layout_file(key); fs::exists(file, ec)) {
                 ImGui::LoadIniSettingsFromDisk(utf8(file).c_str());
                 layout_restored = true;
+                // Migrate the old DSP layout: its saved "Перегін" dock could
+                // leave the stretch panel in the lower dock. Give the side
+                // panel a fresh identity and rebuild the default side layout
+                // once, rather than reviving the obsolete lower-dock window.
+                if (role == sg::Role::dsp) {
+                    if (const auto saved = read_file(file); saved && saved->find("###rnb_panel") != std::string::npos) {
+                        layout_restored = false;
+                        layout_midway = false;
+                    }
+                }
                 if (layout_midway) {
                     // ImGui docks the windows shown a frame ago at once and the others as they come, which
                     // loses the file's order of the tabs: it is put back once all of them stand.
@@ -1351,7 +1361,7 @@ struct Workplace::Impl {
         dock("###graph", centre);
         if (role == sg::Role::dnc) dock("###line_alerts", right_top);
         dock("###object", right_top);
-        if (role == sg::Role::dsp) dock("###rnb_panel", right_top);
+        if (role == sg::Role::dsp) dock("###rnb_side_panel", right_top);
         dock("###sim", right_bottom);
         if (role == sg::Role::dnc) dock("###line_trains", queue);
         dock("###queue", queue);
@@ -1414,7 +1424,7 @@ struct Workplace::Impl {
             if (role == sg::Role::dsp && client && station != sg::StationId::none) {
                 if (ImGui::MenuItem(tr("Перегін"), nullptr, rnb_open)) {
                     rnb_open = !rnb_open;
-                    if (rnb_open) front.push_back("###rnb_panel");
+                    if (rnb_open) front.push_back("###rnb_side_panel");
                 }
             }
             if (role == sg::Role::dnc && on_line) {
@@ -2179,7 +2189,7 @@ struct Workplace::Impl {
     // entry approaches, signal aspects and direction state; departure buttons set real routes.
     void rnb_window() {
         if (!rnb_open || role != sg::Role::dsp || !client || station == sg::StationId::none) return;
-        if (!ImGui::Begin((std::string(tr("Перегін")) + "###rnb_panel").c_str(), &rnb_open)) {
+        if (!ImGui::Begin((std::string(tr("Перегін")) + "###rnb_side_panel").c_str(), &rnb_open)) {
             ImGui::End();
             return;
         }
