@@ -675,6 +675,11 @@ void test_signal_names() {
     check(std::abs(z_of(0) - 600.0) < 0.01 && std::abs(z_of(1) - 620.0) < 0.01 && std::abs(z_of(2) - 637.0) < 0.01 &&
               std::abs(z_of(3) - 655.0) < 0.01,
           "places: 600, moved 620; 637, moved from the 635 m step to 655");
+    const auto moved_first = simulation::rts_moved_track_place(*network, objects[1].node, network->database().items[objects[1].items.front()], network.get());
+    const auto moved_second = simulation::rts_moved_track_place(*network, objects[3].node, network->database().items[objects[3].items.front()], network.get());
+    check(moved_first && moved_first->node == objects[1].node && std::abs(moved_first->offset - 620.0) < 0.01 &&
+              moved_second && moved_second->node == objects[3].node && std::abs(moved_second->offset - 655.0) < 0.01,
+          "moved signal positions retain the exact TrackTraveller node and offset");
 
     // The file as rts_server.exe writes it: a unit per object, in order,
     // the shunting signals named.
