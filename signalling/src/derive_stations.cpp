@@ -465,17 +465,19 @@ RouteTrack route_track(const simulation::TrackNetwork& network, const formats::R
         // opposite-facing head moved by RTS, use its actual post-move place:
         // it can belong to the next vector, not the vector holding its marker.
         auto signal_piece = piece_of.find(object.node);
+        bool moved_location = false;
         if (object.moved && object_index < object_places.size() && object_places[object_index]) {
             if (const auto location = network.locate(*object_places[object_index], 0.5)) {
                 if (const auto moved_piece = piece_of.find(location->node); moved_piece != piece_of.end()) {
                     signal_piece = moved_piece;
                     s.offset = location->offset;
+                    moved_location = true;
                 }
             }
         }
         if (signal_piece == piece_of.end()) continue;
         s.piece = signal_piece->second;
-        if (!object.moved || s.offset == 0.0) {
+        if (!moved_location) {
             for (const auto& ni : n->items)
                 if (ni.item == first) s.offset = ni.offset;
         }
