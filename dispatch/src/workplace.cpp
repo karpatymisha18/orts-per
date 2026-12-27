@@ -2287,9 +2287,6 @@ struct Workplace::Impl {
                 // determines which local command buttons are available below.
                 const bool from_a = station == stretch.a;
                 const bool given = from_a ? current.nab_consent_b_to_a : current.nab_consent_a_to_b;
-                const bool received = from_a ? current.nab_consent_a_to_b : current.nab_consent_b_to_a;
-                const bool departed_out = from_a ? current.nab_departed_a_to_b : current.nab_departed_b_to_a;
-                const bool departed_in = from_a ? current.nab_departed_b_to_a : current.nab_departed_a_to_b;
                 const bool own_call = from_a ? current.nab_call_a : current.nab_call_b;
                 bool arrival_at_a = false;
                 bool arrival_at_b = false;
