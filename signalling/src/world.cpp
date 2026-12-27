@@ -632,6 +632,22 @@ bool World::Impl::may_open(const RouteInstance& inst, Reason& why) const {
             why = Reason{ReasonCode::stretch_direction, ref(r.stretch, r.stretch_track), {}, -1, true};
             return false;
         }
+        // НАБ is a permission-based departure system: an exit route must not
+        // open until the receiving station has given consent for this exact
+        // direction. A/B flags describe train movement A→B and B→A.
+        if (t.block_system == StretchBlockSystem::semi_automatic) {
+            const bool consent_received = r.dir > 0 ? t.nab_consent_a_to_b : t.nab_consent_b_to_a;
+            if (!consent_received) {
+                why = Reason{ReasonCode::stretch_departure, ref(r.stretch, r.stretch_track), {}, -1, true};
+                return false;
+            }
+            const bool opposite_busy = r.dir > 0 ? (t.nab_departed_b_to_a || t.nab_consent_b_to_a)
+                                                 : (t.nab_departed_a_to_b || t.nab_consent_a_to_b);
+            if (opposite_busy) {
+                why = Reason{ReasonCode::stretch_departure, ref(r.stretch, r.stretch_track), {}, -1, true};
+                return false;
+            }
+        }
         if (r.beyond != SectionId::none && occupied(r.beyond)) {
             why = Reason{ReasonCode::block_occupied, ref(r.beyond), {}, -1, true};
             return false;
