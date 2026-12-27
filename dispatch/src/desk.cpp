@@ -886,8 +886,12 @@ std::vector<Desk::Act> Desk::acts(const diagram::Pick& pick) const {
                 const bool calling = from_a ? t.nab_call_a : t.nab_call_b;
                 const bool incoming = from_a ? t.nab_call_b : t.nab_call_a;
                 const std::string ids = std::to_string(ix(info.stretch)) + ":" + std::to_string(info.stretch_track) + ":";
-                add(trf("%s: %s", from_a ? "НДС" : "ЧДС", consent ? tr("on") : tr("off")), "", true);
-                add(trf("%s: %s", from_a ? "ЧПС" : "НПС", received ? tr("on") : tr("off")), "", true);
+                // The local station sees the consent it gives and the
+                // consent it receives under different direction labels:
+                // A gives ЧДС for Б→А and receives НПС for А→Б;
+                // B gives НДС for А→Б and receives ЧПС for Б→А.
+                add(trf("%s: %s", from_a ? "ЧДС" : "НДС", consent ? tr("on") : tr("off")), "", true);
+                add(trf("%s: %s", from_a ? "НПС" : "ЧПС", received ? tr("on") : tr("off")), "", true);
                 add(trf("%s: %s", from_a ? "НПО" : "ЧПО", departed_local ? tr("on") : tr("off")), "", true);
                 add(trf("%s: %s", from_a ? "ЧПП" : "НПП", departed_neighbour ? tr("on") : tr("off")), "", true);
                 add(trf("Neighbour call: %s", incoming ? tr("incoming") : calling ? tr("calling") : tr("none")), "", true);
