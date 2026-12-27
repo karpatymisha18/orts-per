@@ -3186,10 +3186,16 @@ public:
         if (crossings_) {
             ImGui::SameLine();
             ImGui::Checkbox(tr("Crossing control"), &crossing_panel_open_);
-            if (crossing_panel_open_) const_cast<CrossingView*>(crossings_.get())->draw_panel(
-                &crossing_panel_open_, [this](const std::uint32_t uid, const net::CrossingCommandKind command) {
-                    return net_ && net_->send_crossing_command(uid, command);
-                });
+            if (crossing_panel_open_) {
+                // In a single-player trainer the CrossingSystem is the
+                // authority: operate it directly, without requiring a server.
+                // In a network session commands still go through the server.
+                std::function<bool(std::uint32_t, net::CrossingCommandKind)> send_crossing;
+                if (net_) send_crossing = [this](const std::uint32_t uid, const net::CrossingCommandKind command) {
+                    return net_->send_crossing_command(uid, command);
+                };
+                const_cast<CrossingView*>(crossings_.get())->draw_panel(&crossing_panel_open_, std::move(send_crossing));
+            }
         }
         if (net_ && !net_->console() && net_->maneuver_column_id() != 0) {
             ImGui::SameLine();
