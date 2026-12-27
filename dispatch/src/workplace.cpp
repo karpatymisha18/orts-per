@@ -1427,14 +1427,11 @@ struct Workplace::Impl {
                     if (rnb_open) front.push_back("###rnb_side_panel");
                 }
             }
-            if ((role == sg::Role::dsp || role == sg::Role::dnc) && on_line && server) {
-                const char* crossings_title = role == sg::Role::dsp ? tr("Переїзди") : tr("Level crossings on the line");
-                if (ImGui::MenuItem(crossings_title, nullptr, crossings_open)) {
+            if (role == sg::Role::dnc && on_line) {
+                if (ImGui::MenuItem(tr("Level crossings on the line"), nullptr, crossings_open)) {
                     crossings_open = !crossings_open;
                     if (crossings_open) front.push_back("###line_crossings");
                 }
-            }
-            if (role == sg::Role::dnc && on_line) {
                 if (ImGui::MenuItem(tr("Інформація про системи блокування"), nullptr, block_systems_open)) {
                     block_systems_open = !block_systems_open;
                     if (block_systems_open) front.push_back("###stretch_block_systems");
@@ -2177,12 +2174,10 @@ struct Workplace::Impl {
         }
     }
 
-    // Separate live crossing panel for both the DSP and DNC when connected to the line.
-    // The indication and commands use the server's authoritative crossing state.
+    // The DNC's separate window for crossings of the connected route.
     void crossings_window() {
-        if (!crossings_open || (role != sg::Role::dsp && role != sg::Role::dnc) || !on_line || !server) return;
-        const char* title = role == sg::Role::dsp ? tr("Переїзди") : tr("Level crossings on the line");
-        if (!ImGui::Begin((std::string(title) + "###line_crossings").c_str(), &crossings_open)) {
+        if (!crossings_open || role != sg::Role::dnc || !on_line || !server) return;
+        if (!ImGui::Begin((std::string(tr("Level crossings on the line")) + "###line_crossings").c_str(), &crossings_open)) {
             ImGui::End();
             return;
         }
@@ -3099,7 +3094,7 @@ struct Workplace::Impl {
         }
         sim_window(time);
         if (role == sg::Role::dsp) rnb_window();
-        if (role == sg::Role::dsp || role == sg::Role::dnc) crossings_window();
+        if (role == sg::Role::dnc) crossings_window();
         if (role == sg::Role::dnc) block_systems_window();
         if (!embedded) timetable.draw(&timetable_open, &route_data_open);
         if (selector_open) selector->draw(fonts, time, &selector_open);
