@@ -2308,18 +2308,24 @@ struct Workplace::Impl {
                 };
                 ImGui::SeparatorText(tr("Індикація НАБ"));
                 if (ImGui::BeginTable("##nab_lamps", 4, ImGuiTableFlags_SizingStretchSame)) {
+                    // ПО and ПП are the two ends of the same departure event:
+                    // A→B lights НПО at A and НПП at B; B→A lights ЧПО at B and ЧПП at A.
+                    // ФП is a separate white proof-of-arrival relay, shown below.
                     ImGui::TableNextColumn(); nab_lamp("НДС", current.nab_consent_b_to_a, amber);
                     ImGui::TableNextColumn(); nab_lamp("НПС", current.nab_consent_a_to_b, green);
                     ImGui::TableNextColumn(); nab_lamp("ЧПО", current.nab_departed_b_to_a, red);
-                    ImGui::TableNextColumn(); nab_lamp("ЧПП", arrival_at_a, white);
+                    ImGui::TableNextColumn(); nab_lamp("ЧПП", current.nab_departed_b_to_a, red);
                     ImGui::TableNextRow();
                     ImGui::TableNextColumn(); nab_lamp("ЧДС", current.nab_consent_a_to_b, amber);
                     ImGui::TableNextColumn(); nab_lamp("ЧПС", current.nab_consent_b_to_a, green);
                     ImGui::TableNextColumn(); nab_lamp("НПО", current.nab_departed_a_to_b, red);
-                    ImGui::TableNextColumn(); nab_lamp("НПП", arrival_at_b, white);
+                    ImGui::TableNextColumn(); nab_lamp("НПП", current.nab_departed_a_to_b, red);
                     ImGui::EndTable();
                 }
                 nab_lamp("КВ", own_call, amber);
+                nab_lamp("ФП-А", arrival_at_a, white);
+                ImGui::SameLine();
+                nab_lamp("ФП-Б", arrival_at_b, white);
                 ImGui::NewLine();
 
                 const bool can_control = client->link && client->commands(station);
