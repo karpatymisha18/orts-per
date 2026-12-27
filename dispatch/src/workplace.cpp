@@ -2308,19 +2308,18 @@ struct Workplace::Impl {
                 };
                 ImGui::SeparatorText(tr("Індикація НАБ"));
                 if (ImGui::BeginTable("##nab_lamps", 4, ImGuiTableFlags_SizingStretchSame)) {
-                    // ПО is selected by the signal's direction family, not by the
-                    // endpoint's role as sender/receiver: Н1 at A and входной Н at B
-                    // both indicate НПО for A→B; Ч1 at A and входной Ч at B
-                    // both indicate ЧПО for B→A. ПП is not a duplicate departure lamp.
+                    // Directional pair is shown at both ends of the stretch:
+                    // A→B: НПО at outgoing Н1 on A, НПП at incoming Н on B.
+                    // B→A: ЧПО at outgoing Ч1 on B, ЧПП at incoming Ч on A.
                     ImGui::TableNextColumn(); nab_lamp("НДС", current.nab_consent_b_to_a, amber);
                     ImGui::TableNextColumn(); nab_lamp("НПС", current.nab_consent_a_to_b, green);
                     ImGui::TableNextColumn(); nab_lamp("ЧПО", current.nab_departed_b_to_a, red);
-                    ImGui::TableNextColumn(); nab_lamp("ЧПП", false, red);
+                    ImGui::TableNextColumn(); nab_lamp("ЧПП", current.nab_departed_b_to_a, red);
                     ImGui::TableNextRow();
                     ImGui::TableNextColumn(); nab_lamp("ЧДС", current.nab_consent_a_to_b, amber);
                     ImGui::TableNextColumn(); nab_lamp("ЧПС", current.nab_consent_b_to_a, green);
                     ImGui::TableNextColumn(); nab_lamp("НПО", current.nab_departed_a_to_b, red);
-                    ImGui::TableNextColumn(); nab_lamp("НПП", false, red);
+                    ImGui::TableNextColumn(); nab_lamp("НПП", current.nab_departed_a_to_b, red);
                     ImGui::EndTable();
                 }
                 nab_lamp("КВ", own_call, amber);
