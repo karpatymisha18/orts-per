@@ -3156,7 +3156,7 @@ private:
         const auto configured_junctions = parse_ids(maneuver_junctions_);
         const auto configured_crossings = parse_ids(maneuver_crossings_);
         ImGui::BeginDisabled(maneuver_column_id_ <= 0 || maneuver_column_name_[0] == 0 ||
-                             configured_junctions.empty() || configured_crossings.empty());
+                             (configured_junctions.empty() && configured_crossings.empty()));
         if (ImGui::Button(tr("Create / update column"))) {
             report(game.define_maneuver_column(static_cast<std::uint32_t>(maneuver_column_id_), maneuver_column_name_,
                                                configured_junctions, configured_crossings, error),
