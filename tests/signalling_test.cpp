@@ -443,6 +443,27 @@ void test_nab_training_line(const std::shared_ptr<const sim::Line>& line) {
     check(nab_physical_block_masts == 0, "НАБ warning masts are not counted as physical passing signals");
     check(ab_physical_block_masts > 0, "АБ training stretches retain physical passing signals");
 
+    // A pre-entry warning mast is not a directional passing signal. It must
+    // remain lit even when its own track currently carries the opposite route.
+    Rig reverse_warning(line, {}, "Берёзово");
+    reverse_warning.run(1);
+    std::size_t reverse_warning_masts = 0;
+    std::size_t lit_reverse_warning_masts = 0;
+    for (std::size_t i = 0; i < in.signals.size(); ++i) {
+        const auto& warning = in.signals[i];
+        if (warning.kind != SignalKind::block || !warning.preliminary || warning.stretch == StretchId::none ||
+            ix(warning.stretch) >= in.stretches.size() || warning.stretch_track >= in.at(warning.stretch).tracks.size() ||
+            in.at(warning.stretch).tracks[warning.stretch_track].block_system != StretchBlockSystem::semi_automatic)
+            continue;
+        const auto& track_state = reverse_warning.st().stretches[ix(warning.stretch)][warning.stretch_track];
+        if (warning.dir == track_state.dir) continue;
+        ++reverse_warning_masts;
+        if (reverse_warning.st().signals[i].shown != Aspect::off) ++lit_reverse_warning_masts;
+    }
+    check(reverse_warning_masts > 0, "the НАБ training line has a warning mast facing against the current direction");
+    check(lit_reverse_warning_masts == reverse_warning_masts,
+          "НАБ warning masts remain lit for the reverse direction");
+
     const auto entry = in.signal("Берёзово:Н");
     check(entry != SignalId::none, "the НАБ training line has the Берёзово entry signal Н");
     if (entry == SignalId::none) return;
