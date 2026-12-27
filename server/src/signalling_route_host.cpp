@@ -1290,7 +1290,7 @@ std::unique_ptr<SignallingRouteHost> SignallingRouteHost::start(GameServer& game
                                                                const std::filesystem::path& data, std::string& error,
                                                                std::vector<std::string>& lines) {
     const auto began = std::chrono::steady_clock::now();
-    auto built = sg::build_route_line(network, database);
+    auto built = sg::build_route_line(network, database, {}, {}, signals ? &signals->config() : nullptr);
     if (!built.ok()) {
         error = trf("the interlocking on the route: %s", built.error.c_str());
         return nullptr;

@@ -5,6 +5,7 @@
 #include <openrts/core/vfs.hpp>
 #include <openrts/core/virtual_path.hpp>
 #include <openrts/formats/route_database.hpp>
+#include <openrts/formats/signal_config.hpp>
 #include <openrts/formats/route_world.hpp>
 #include <openrts/signalling/route_line.hpp>
 #include <openrts/signalling/route_profile.hpp>
@@ -61,7 +62,8 @@ sim::LineResult open_route(const fs::path& root, const std::string& route, std::
         return out;
     }
     const auto database = formats::load_route_database(vfs, *path);
-    auto built = sg::build_route_line(*network, database);
+    const auto signal_config = formats::load_signal_config(vfs, *path);
+    auto built = sg::build_route_line(*network, database, {}, {}, signal_config.ok() ? &signal_config : nullptr);
     if (!built.ok()) {
         out.error = trf("the interlocking on the route: %s", built.error.c_str());
         return out;

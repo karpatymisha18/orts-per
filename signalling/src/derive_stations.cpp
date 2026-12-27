@@ -259,6 +259,49 @@ std::optional<Parsed> parse_label(const std::string_view text) {
     return p;
 }
 
+
+// Diagram lenses come from the route's sigcfg.dat: SignalItem -> SignalType
+// -> LightsTab colour and physical vertical position. Never infer lamps from
+// the signal's liter or script name.
+std::string signal_lenses(const formats::TrackDatabase& tdb, const simulation::RtsSignalObject& object,
+                          const formats::SignalConfig* config) {
+    if (!config) return {};
+    struct Lens { float height; std::string letter; };
+    std::vector<Lens> lamps;
+    for (const auto item : object.items) {
+        if (item >= tdb.items.size() || tdb.items[item].kind != formats::TrackItemKind::signal) continue;
+        const auto* type = config->find_type(tdb.items[item].name);
+        if (!type) continue;
+        for (const auto& light : type->lights) {
+            const auto* colour = config->find_colour(light.colour);
+            if (!colour) continue;
+            const auto hue = simulation::light_colour(colour->argb);
+            if (!hue) continue;
+            std::string letter;
+            switch (*hue) {
+            case simulation::LightColour::yellow: letter = "Ж"; break;
+            case simulation::LightColour::green:  letter = "З"; break;
+            case simulation::LightColour::red:    letter = "К"; break;
+            case simulation::LightColour::white:  letter = "Б"; break;
+            case simulation::LightColour::blue:   letter = "С"; break;
+            case simulation::LightColour::other:  break;
+            }
+            if (!letter.empty()) lamps.push_back({light.position[1], std::move(letter)});
+        }
+    }
+    std::stable_sort(lamps.begin(), lamps.end(), [](const Lens& a, const Lens& b) { return a.height > b.height; });
+    std::string result;
+    std::optional<float> previous_height;
+    std::string previous_letter;
+    for (const auto& lamp : lamps) {
+        if (previous_height && std::abs(lamp.height - *previous_height) < 0.01f && lamp.letter == previous_letter) continue;
+        result += lamp.letter;
+        previous_height = lamp.height;
+        previous_letter = lamp.letter;
+    }
+    return result;
+}
+
 } // namespace
 
 const char* to_string(const SignalFunction function) noexcept {
@@ -300,7 +343,8 @@ const DerivedStation* RouteStations::find(const std::string_view name) const {
     return nullptr;
 }
 
-RouteTrack route_track(const simulation::TrackNetwork& network, const formats::RouteDatabase& database) {
+RouteTrack route_track(const simulation::TrackNetwork& network, const formats::RouteDatabase& database,
+                       const formats::SignalConfig* signal_config) {
     RouteTrack t;
     const auto& tdb = network.database();
     std::map<std::uint32_t, std::uint32_t> node_of;  // TDB junction/end -> nodes
@@ -460,6 +504,7 @@ RouteTrack route_track(const simulation::TrackNetwork& network, const formats::R
         if (!n) continue;
         RouteTrack::Signal s;
         s.items = object.items;
+        s.lenses = signal_lenses(tdb, object, signal_config);
         const auto first = object.items.front();
         // Keep ordinary heads on their original TDB vector/offset. For the
         // opposite-facing head moved by RTS, use its actual post-move place:

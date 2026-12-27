@@ -31,6 +31,7 @@ class TrackNetwork;
 }
 namespace openrts::formats {
 struct RouteDatabase;
+struct SignalConfig;
 }
 
 namespace openrts::signalling {
@@ -91,6 +92,7 @@ struct ConsoleFiles {
 [[nodiscard]] std::map<std::uint32_t, std::vector<diagram::Point>> console_shapes(const RouteLine& line, std::size_t station);
 [[nodiscard]] ConsoleFiles console_files(const RouteLine& line, std::string_view name, std::string_view route, const RouteSearch& search);
 [[nodiscard]] RouteLineResult build_route_line(const simulation::TrackNetwork& network, const formats::RouteDatabase& database,
-                                               std::span<const diagram::Edit> edits = {}, const RouteBuildOptions& options = {});
+                                               std::span<const diagram::Edit> edits = {}, const RouteBuildOptions& options = {},
+                                               const formats::SignalConfig* signal_config = nullptr);
 
 } // namespace openrts::signalling

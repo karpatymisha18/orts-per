@@ -35,6 +35,9 @@ namespace openrts::simulation {
 class TrackNetwork;
 }
 namespace openrts::formats {
+struct SignalConfig;
+}
+namespace openrts::formats {
 struct RouteDatabase;
 }
 
@@ -189,7 +192,8 @@ struct RouteStations {
 [[nodiscard]] std::string station_key(std::string_view name);
 
 // The route's track, from its network and route database.
-[[nodiscard]] RouteTrack route_track(const simulation::TrackNetwork& network, const formats::RouteDatabase& database);
+[[nodiscard]] RouteTrack route_track(const simulation::TrackNetwork& network, const formats::RouteDatabase& database,
+                                     const formats::SignalConfig* signal_config = nullptr);
 // Its stations, tracks and parks.
 [[nodiscard]] RouteStations derive_stations(const RouteTrack& track, const simulation::TrackNetwork& network,
                                             const formats::RouteDatabase& database);

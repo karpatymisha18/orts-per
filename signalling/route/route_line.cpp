@@ -319,11 +319,12 @@ ConsoleFiles console_files(const RouteLine& line, const std::string_view name, c
 }
 
 RouteLineResult build_route_line(const simulation::TrackNetwork& network, const formats::RouteDatabase& database,
-                                 const std::span<const diagram::Edit> edits, const RouteBuildOptions& options) {
+                                 const std::span<const diagram::Edit> edits, const RouteBuildOptions& options,
+                                 const formats::SignalConfig* signal_config) {
     RouteLineResult result;
     auto line = std::make_shared<RouteLine>();
     auto t0 = std::chrono::steady_clock::now();
-    line->track = route_track(network, database);
+    line->track = route_track(network, database, signal_config);
     const auto& tdb = network.database();
     for (const auto& crossing : network.level_crossings()) {
         for (const auto item_id : crossing.rail_items) {
