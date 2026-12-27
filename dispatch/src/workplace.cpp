@@ -2311,12 +2311,12 @@ struct Workplace::Impl {
                     // Directional pair is shown at both ends of the stretch:
                     // A→B: НПО at outgoing Н1 on A, НПП at incoming Н on B.
                     // B→A: ЧПО at outgoing Ч1 on B, ЧПП at incoming Ч on A.
-                    ImGui::TableNextColumn(); nab_lamp("НДС", current.nab_consent_b_to_a, amber);
+                    ImGui::TableNextColumn(); nab_lamp("НДС", current.nab_consent_a_to_b, amber);
                     ImGui::TableNextColumn(); nab_lamp("НПС", current.nab_consent_a_to_b, green);
                     ImGui::TableNextColumn(); nab_lamp("ЧПО", current.nab_departed_b_to_a, red);
                     ImGui::TableNextColumn(); nab_lamp("ЧПП", current.nab_departed_b_to_a, red);
                     ImGui::TableNextRow();
-                    ImGui::TableNextColumn(); nab_lamp("ЧДС", current.nab_consent_a_to_b, amber);
+                    ImGui::TableNextColumn(); nab_lamp("ЧДС", current.nab_consent_b_to_a, amber);
                     ImGui::TableNextColumn(); nab_lamp("ЧПС", current.nab_consent_b_to_a, green);
                     ImGui::TableNextColumn(); nab_lamp("НПО", current.nab_departed_a_to_b, red);
                     ImGui::TableNextColumn(); nab_lamp("НПП", current.nab_departed_a_to_b, red);
