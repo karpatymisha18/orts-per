@@ -460,11 +460,6 @@ RouteTrack route_track(const simulation::TrackNetwork& network, const formats::R
             if (ni.item == first) s.offset = ni.offset;
         // TrSignalType direction 0 faces against the vector (a -> b is direction 1).
         s.dir = first < tdb.items.size() && tdb.items[first].signal_direction == 0 ? +1 : -1;
-        if (object_index < unit_by_object.size()) {
-            const auto unit = unit_by_object[object_index];
-            if (unit >= 0 && static_cast<std::size_t>(unit) < database.signal_units.size())
-                s.unit_flags = database.signal_units[static_cast<std::size_t>(unit)].flags;
-        }
         std::string model_name;
         for (const auto item : object.items) {
             if (s.name.empty())
@@ -472,9 +467,20 @@ RouteTrack route_track(const simulation::TrackNetwork& network, const formats::R
             if (model_name.empty() && item < tdb.items.size() && tdb.items[item].kind == formats::TrackItemKind::signal)
                 model_name = tdb.items[item].name;
         }
-        // A few route packs have no named RTSDB unit for a repeater. Keep
-        // its TDB model as a visible fallback label rather than dropping it.
-        if (s.name.empty()) s.name = model_name;
+        // The RTSDB SignalUnit is authoritative for both the signal's
+        // displayed name and its flags. The object-to-unit match also covers
+        // signals whose TDB item was moved by RTS (0x402F80), for which the
+        // item-name table has no exact-position match.
+        if (object_index < unit_by_object.size()) {
+            const auto unit = unit_by_object[object_index];
+            if (unit >= 0 && static_cast<std::size_t>(unit) < database.signal_units.size()) {
+                const auto& record = database.signal_units[static_cast<std::size_t>(unit)];
+                s.unit_flags = record.flags;
+                if (s.name.empty()) s.name = record.name;
+            }
+        }
+        // Never invent a displayed signal name from the TDB model. It may
+        // still help classify a named RTSDB signal's physical function.
         s.function = classify(s.name, model_name, s.unit_flags, s.wrong_track);
         // Retain the identity even when this head must not become an
         // interlocking joint. It is drawn from the route's diagram source.
