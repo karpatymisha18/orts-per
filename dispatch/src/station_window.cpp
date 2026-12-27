@@ -1,6 +1,6 @@
 // АРМ ДСП: the station window (screen 01): its toolbar, the strip of what
 // the console waits for, the diagram with the live state and what is drawn
-// over it, the stretches' cells under it and the legend line.
+// over it, and the legend line.
 
 #include <openrts/dispatch/console.hpp>
 
@@ -23,24 +23,7 @@ namespace {
 
 ImVec2 add(const ImVec2 a, const ImVec2 b) { return {a.x + b.x, a.y + b.y}; }
 
-// The stretches' cells folded to one line (a 1280×720 window leaves the diagram ~100 px under
-// them otherwise): kept in the windows' layout file, as the dispatcher left it.
-bool stretches_folded = false;
-
-void* settings_open(ImGuiContext*, ImGuiSettingsHandler*, const char* name) {
-    return std::string_view(name) == "station" ? &stretches_folded : nullptr;
-}
-
-void settings_line(ImGuiContext*, ImGuiSettingsHandler*, void*, const char* line) {
-    const std::string_view text(line);
-    if (constexpr std::string_view key = "StretchesFolded="; text.starts_with(key)) stretches_folded = text.substr(key.size()) == "1";
-}
-
-void settings_write(ImGuiContext*, ImGuiSettingsHandler* handler, ImGuiTextBuffer* out) {
-    out->appendf("[%s][station]\nStretchesFolded=%d\n\n", handler->TypeName, stretches_folded ? 1 : 0);
-}
-
-// The legend line: what each colour and mark means.
+ // The legend line: what each colour and mark means.
 std::vector<LegendItem> usual_legend() {
     return {
         {"line", {"track"}, tr("free")},
@@ -67,8 +50,7 @@ void register_console_settings() {
 }
 
 void station_window(Console& console, const Fonts& fonts, const double time, const bool still) {
-    register_console_settings();
-    console.interaction = {};
+     console.interaction = {};
     console.diagram_hovered = false;
     if (console.station_tabs.empty() || !console.layout) return;
     const ImGuiWindowFlags flags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
@@ -95,14 +77,7 @@ void station_window(Console& console, const Fonts& fonts, const double time, con
         bar[2].options = {scales[0], scales[1], scales[2]};
         bar[2].width = 176.0f;
         bar[2].action = "scale";
-        if (!console.cells.empty()) {
-            Item fold;
-            fold.kind = "button";
-            fold.text = stretches_folded ? tr("Stretches: unfold") : tr("Stretches: fold");
-            fold.action = "station.stretches_fold";
-            bar.push_back(std::move(fold));
-        }
-        if (!console.back.empty()) {
+         if (!console.back.empty()) {
             Item back;
             back.kind = "button";
             back.text = console.back;
@@ -130,11 +105,7 @@ void station_window(Console& console, const Fonts& fonts, const double time, con
         console.section_names = bar[1].on;
         for (const auto& action : context.actions) {
             if (action == "station.back") console.back_asked = true;
-            if (action == "station.stretches_fold") {
-                stretches_folded = !stretches_folded;
-                ImGui::MarkIniSettingsDirty();
-            }
-            if (action.starts_with("scale:"))
+             if (action.starts_with("scale:"))
                 for (int i = 0; i < 3; ++i)
                     if (action.substr(6) == scales[i]) {
                         console.scale = i;
@@ -160,26 +131,8 @@ void station_window(Console& console, const Fonts& fonts, const double time, con
     const auto usual = console.legend.empty() ? usual_legend() : std::vector<LegendItem>{};
     const auto& legend = console.legend.empty() ? usual : console.legend;
     const float legend_h = legend_height(legend, avail.x) + ImGui::GetStyle().ItemSpacing.y;
-    // The stretches' cells under it take what they need up to what leaves the diagram over half the
-    // room (never a strip: testers 2026-12-20); more of them scroll in their own box. Folded, one
-    // line (scrolling sideways where it is longer); a consent asked of the station unfolds them.
-    const float room = avail.y - legend_h;
-    bool consent_asked = false;
-    for (const auto& c : console.cells)
-        for (const auto& t : c.tracks) consent_asked = consent_asked || t.pending == "consent";
-    const bool folded = stretches_folded && !consent_asked;
-    float cells_box = 0.0f;
-    if (folded && !console.cells.empty()) {
-        const ImVec2 line = cells_line_size(console.cells, context);
-        cells_box = line.y + (line.x > avail.x ? ImGui::GetStyle().ScrollbarSize : 0.0f);
-    } else if (!console.cells.empty()) {
-        const float cells_full = cells_height(console.cells, avail.x - ImGui::GetStyle().ScrollbarSize, context);
-        const float one_row = ImGui::GetTextLineHeight() + 5.0f + 28.0f + 6.0f;
-        const float diagram_min = std::min(room, std::max(220.0f, room * 0.55f));
-        cells_box = std::min(cells_full, std::max(room - diagram_min - ImGui::GetStyle().ItemSpacing.y, one_row));
-    }
-    const float cells_h = console.cells.empty() ? 0.0f : cells_box + ImGui::GetStyle().ItemSpacing.y;
-    const ImVec2 size{avail.x, std::max(80.0f, room - cells_h)};
+    const ImVec2 size = avail;
+
     const auto& view = console.layout->view;
     // A layout with its own spacing (a real route's station: diagram/builder.hpp, BuildOptions) is drawn by it.
     const bool spaced = console.layout->xscale > 0.0 && console.layout->yscale > 0.0;
@@ -283,13 +236,6 @@ void station_window(Console& console, const Fonts& fonts, const double time, con
     }
     ImGui::EndChild();
 
-    // The stretches' cells (in their box, scrolling where they need more), then the legend.
-    if (!console.cells.empty()) {
-        ImGui::BeginChild("##cells", {avail.x, cells_box}, ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar);
-        if (folded) draw_cells_line(console.cells, context);
-        else draw_cells(console.cells, context);
-        ImGui::EndChild();
-    }
     draw_legend(legend, 0, context);
     console.actions.insert(console.actions.end(), context.actions.begin(), context.actions.end());
     ImGui::End();
