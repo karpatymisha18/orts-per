@@ -2307,6 +2307,9 @@ struct Workplace::Impl {
                     ImGui::TextColored(on ? colour : dim, "%s %s", on ? "●" : "○", label);
                 };
                 ImGui::SeparatorText(tr("Індикація НАБ"));
+                // ПН is local to the receiving station: it follows the real
+                // approach track circuit and is also used by the approach bell.
+                nab_lamp("ПН", approach, amber);
                 if (ImGui::BeginTable("##nab_lamps", 4, ImGuiTableFlags_SizingStretchSame)) {
                     // Both station-end lamps for a consent share the same direction state:
                     // A→B: B gives consent (НДС), A receives it (НПС).
@@ -2323,14 +2326,15 @@ struct Workplace::Impl {
                     ImGui::EndTable();
                 }
                 nab_lamp("КВ", own_call, amber);
-                nab_lamp("ФП-А", arrival_at_a, white);
+                nab_lamp("П-А", arrival_at_a, white);
                 ImGui::SameLine();
-                nab_lamp("ФП-Б", arrival_at_b, white);
+                nab_lamp("П-Б", arrival_at_b, white);
                 ImGui::NewLine();
 
                 const bool can_control = client->link && client->commands(station);
                 const bool any_departure = current.nab_departed_a_to_b || current.nab_departed_b_to_a;
-                ImGui::BeginDisabled(!can_control || any_departure || given);
+                const bool any_consent = current.nab_consent_a_to_b || current.nab_consent_b_to_a;
+                ImGui::BeginDisabled(!can_control || any_departure || any_consent);
                 if (ImGui::SmallButton(tr("Дати згоду")))
                     client->session.send(sg::NabControl{sid, static_cast<std::uint8_t>(k), station, 0});
                 ImGui::EndDisabled();
