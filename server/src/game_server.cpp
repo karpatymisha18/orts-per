@@ -6556,6 +6556,10 @@ bool GameServer::define_maneuver_column(const std::uint32_t column, std::string 
     }
     std::set<std::uint32_t> switch_set(junctions.begin(), junctions.end());
     std::set<std::uint32_t> crossing_set(crossings.begin(), crossings.end());
+    if (switch_set.empty() && crossing_set.empty()) {
+        error = tr("a maneuver column must contain at least one junction or crossing");
+        return false;
+    }
     if (switch_set.size() != junctions.size() || crossing_set.size() != crossings.size()) {
         error = tr("a maneuver column contains duplicate equipment IDs");
         return false;
