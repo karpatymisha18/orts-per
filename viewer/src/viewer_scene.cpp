@@ -3197,15 +3197,24 @@ public:
                 const_cast<CrossingView*>(crossings_.get())->draw_panel(&crossing_panel_open_, std::move(send_crossing));
             }
         }
-        if (net_ && !net_->console() && net_->maneuver_column_id() != 0) {
+        // Keep the entry visible for every connected player, including while
+        // the server assignment packet is still pending. Hiding it until the
+        // id arrives made a successful dispatcher assignment look like a
+        // missing Viewer feature.
+        if (net_ && !net_->console()) {
             ImGui::SameLine();
             ImGui::Checkbox(tr("Maneuver column"), &maneuver_panel_open_);
             if (maneuver_panel_open_) {
                 ImGui::SetNextWindowSize(ImVec2(430.0f, 520.0f), ImGuiCond_FirstUseEver);
-                const std::string title = trf("Maneuver column: %s###maneuver_column",
-                                              net_->maneuver_column_name().c_str());
+                const auto column_id = net_->maneuver_column_id();
+                const std::string title = column_id != 0
+                    ? trf("Maneuver column: %s###maneuver_column", net_->maneuver_column_name().c_str())
+                    : std::string(tr("Maneuver column")) + "###maneuver_column";
                 if (ImGui::Begin(title.c_str(), &maneuver_panel_open_)) {
-                    ImGui::Text("%s #%u", net_->maneuver_column_name().c_str(), net_->maneuver_column_id());
+                    if (column_id == 0) {
+                        ImGui::TextDisabled("%s", tr("waiting for server state"));
+                    } else {
+                    ImGui::Text("%s #%u", net_->maneuver_column_name().c_str(), column_id);
                     ImGui::TextDisabled("%s", tr("Local control: junctions and level crossings"));
                     ImGui::Separator();
                     ImGui::TextUnformatted(tr("Junctions"));
@@ -3272,6 +3281,7 @@ public:
                         }
                         ImGui::PopID();
                         ImGui::Separator();
+                    }
                     }
                 }
                 ImGui::End();
