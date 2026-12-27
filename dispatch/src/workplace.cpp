@@ -2282,59 +2282,33 @@ struct Workplace::Impl {
             }
 
             if (track.block_system == sg::StretchBlockSystem::semi_automatic) {
-                // The panel always shows both fixed НАБ lamp groups.  The labels are
-                // apparatus positions, not a parity selector: station A/B only
-                // determines which local command buttons are available below.
+                // These indications are read from the authoritative interlocking state.
                 const bool from_a = station == stretch.a;
                 const bool given = from_a ? current.nab_consent_b_to_a : current.nab_consent_a_to_b;
+                const bool received = from_a ? current.nab_consent_a_to_b : current.nab_consent_b_to_a;
+                const bool departed_out = from_a ? current.nab_departed_a_to_b : current.nab_departed_b_to_a;
+                const bool departed_in = from_a ? current.nab_departed_b_to_a : current.nab_departed_a_to_b;
                 const bool own_call = from_a ? current.nab_call_a : current.nab_call_b;
-                bool arrival_at_a = false;
-                bool arrival_at_b = false;
-                for (const auto signal_id : track.signals) {
-                    if (ix(signal_id) >= in.signals.size() || ix(signal_id) >= st.signals.size()) continue;
-                    const auto& entry = in.at(signal_id);
-                    if (entry.kind != sg::SignalKind::entry || entry.stretch != sid ||
-                        entry.stretch_track != k || !st.signals[ix(signal_id)].arrival_proved) continue;
-                    if (entry.station == stretch.a) arrival_at_a = true;
-                    else if (entry.station == stretch.b) arrival_at_b = true;
-                }
                 const ImVec4 amber(1.0f, 0.78f, 0.20f, 1.0f);
                 const ImVec4 green(0.25f, 0.90f, 0.42f, 1.0f);
-                const ImVec4 red(1.0f, 0.22f, 0.18f, 1.0f);
+                const ImVec4 red(1.0f, 0.25f, 0.22f, 1.0f);
                 const ImVec4 white(0.96f, 0.96f, 0.98f, 1.0f);
                 const ImVec4 dim(0.48f, 0.52f, 0.55f, 1.0f);
                 const auto nab_lamp = [&](const char* label, bool on, const ImVec4& colour) {
                     ImGui::TextColored(on ? colour : dim, "%s %s", on ? "●" : "○", label);
+                    ImGui::SameLine();
                 };
                 ImGui::SeparatorText(tr("Індикація НАБ"));
-                // ПН is local to the receiving station: it follows the real
-                // approach track circuit and is also used by the approach bell.
-                nab_lamp("ПН", approach, amber);
-                if (ImGui::BeginTable("##nab_lamps", 4, ImGuiTableFlags_SizingStretchSame)) {
-                    // Both station-end lamps for a consent share the same direction state:
-                    // A→B: B gives consent (НДС), A receives it (НПС).
-                    // B→A: A gives consent (ЧДС), B receives it (ЧПС).
-                    ImGui::TableNextColumn(); nab_lamp("НДС", current.nab_consent_a_to_b, amber);
-                    ImGui::TableNextColumn(); nab_lamp("НПС", current.nab_consent_a_to_b, green);
-                    ImGui::TableNextColumn(); nab_lamp("ЧПО", current.nab_departed_b_to_a, red);
-                    ImGui::TableNextColumn(); nab_lamp("ЧПП", current.nab_departed_b_to_a, red);
-                    ImGui::TableNextRow();
-                    ImGui::TableNextColumn(); nab_lamp("ЧДС", current.nab_consent_b_to_a, amber);
-                    ImGui::TableNextColumn(); nab_lamp("ЧПС", current.nab_consent_b_to_a, green);
-                    ImGui::TableNextColumn(); nab_lamp("НПО", current.nab_departed_a_to_b, red);
-                    ImGui::TableNextColumn(); nab_lamp("НПП", current.nab_departed_a_to_b, red);
-                    ImGui::EndTable();
-                }
+                nab_lamp(from_a ? "НДС" : "ЧДС", given, amber);
+                nab_lamp(from_a ? "НПС" : "ЧПС", received, green);
+                nab_lamp(from_a ? "НПО" : "ЧПО", departed_out, red);
+                nab_lamp(from_a ? "НПП" : "ЧПП", departed_in, red);
                 nab_lamp("КВ", own_call, amber);
-                nab_lamp("П-А", arrival_at_a, white);
-                ImGui::SameLine();
-                nab_lamp("П-Б", arrival_at_b, white);
                 ImGui::NewLine();
 
                 const bool can_control = client->link && client->commands(station);
-                const bool any_departure = current.nab_departed_a_to_b || current.nab_departed_b_to_a;
-                const bool any_consent = current.nab_consent_a_to_b || current.nab_consent_b_to_a;
-                ImGui::BeginDisabled(!can_control || any_departure || any_consent);
+                const bool any_departure = departed_out || departed_in;
+                ImGui::BeginDisabled(!can_control || any_departure || given);
                 if (ImGui::SmallButton(tr("Дати згоду")))
                     client->session.send(sg::NabControl{sid, static_cast<std::uint8_t>(k), station, 0});
                 ImGui::EndDisabled();
@@ -2367,11 +2341,7 @@ struct Workplace::Impl {
                     if (entry.station != station || entry.kind != sg::SignalKind::entry) continue;
                     has_entry_signal = true;
                     const char* arrival_name = entry.dir > 0 ? "НДП · Дача прибуття" : "ЧДП · Дача прибуття";
-                    // A normal ФП requires pedal + the 1ІД/2ІД sequence.
-                    // Sealed НИФП/ЧИФП is the explicit exception: it proves
-                    // arrival without a physical pedal event, after which ДП
-                    // must still be available to finish the block cycle.
-                    const bool can_arrive = signal_state.arrival_proved &&
+                    const bool can_arrive = signal_state.arrival_pedal_seen && signal_state.arrival_proved &&
                                             signal_state.shown == sg::Aspect::red && can_control;
                     ImGui::SeparatorText(tr("Підтвердження прибуття"));
                     ImGui::Text("%s · %s", entry.name.c_str(), entry.dir > 0 ? "непарний напрямок" : "парний напрямок");
@@ -2385,9 +2355,8 @@ struct Workplace::Impl {
                         desk->perform("desk.nab-arrival:" + entry.key);
                     ImGui::EndDisabled();
                     if (!can_arrive)
-                        ImGui::TextDisabled("%s", !signal_state.arrival_proved
-                            ? (!signal_state.arrival_pedal_seen ? tr("Очікується контроль педалі НП/ЧП")
-                               : tr("Очікується підтвердження ФП за двома рейковими колами"))
+                        ImGui::TextDisabled("%s", !signal_state.arrival_pedal_seen ? tr("Очікується контроль педалі НП/ЧП")
+                            : !signal_state.arrival_proved ? tr("Очікується підтвердження ФП за двома рейковими колами")
                             : signal_state.shown != sg::Aspect::red ? tr("Вхідний світлофор має бути закритий")
                             : !can_control ? tr("Немає права керування перегоном") : tr("Дія недоступна"));
                     const bool can_artificial = !signal_state.arrival_proved &&
@@ -2434,7 +2403,8 @@ struct Workplace::Impl {
                 if (current.changing_until > st.tick) ImGui::TextColored(ImVec4(1,0.75f,0.2f,1), "%s", tr("Зміна напрямку триває"));
                 else if (current.asked != 0) ImGui::TextColored(ImVec4(1,0.75f,0.2f,1), "%s", tr("Очікується згода сусідньої станції"));
                 if (track.block_system == sg::StretchBlockSystem::semi_automatic) {
-                    ImGui::TextDisabled("%s: %u", tr("Сигнали НАБ"), track.nab_signal_count);
+                    ImGui::TextDisabled("%s: %u    %s: %u", tr("Сигнали АБ"), track.automatic_signal_count,
+                                        tr("Сигнали НАБ"), track.nab_signal_count);
                     // НАБ does not use the АБ direction-change command. Direction is fixed by
                     // the НАБ consent / departure / arrival sequence shown above.
                     // The station's existing route table remains the source of departure routes.
