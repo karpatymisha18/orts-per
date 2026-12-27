@@ -568,7 +568,11 @@ void test_nab_training_line(const std::shared_ptr<const sim::Line>& line) {
     for (const auto& route : in.routes)
         if (route.kind == RouteKind::train && route.cls == RouteClass::departure &&
             route.stretch == straight->stretch && route.stretch_track == straight->stretch_track &&
-            route.station == receiver && !route.diverging && !route.wrong_track) {
+            route.station == receiver && route.dir != straight->dir && !route.diverging) {
+            // On a single-track НАБ stretch the opposite-direction departure is
+            // expected to be marked wrong_track by the physical running-direction
+            // metadata. Consent authorizes that reverse movement; excluding it
+            // here made the regression test fail before exercising the command.
             reverse = &route;
             break;
         }
