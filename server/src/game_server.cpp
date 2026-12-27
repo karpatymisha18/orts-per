@@ -3365,9 +3365,19 @@ void GameServer::handle_package(const ConnectionId connection, const std::uint16
             const auto column = impl.maneuver_columns.find(user->maneuver_column);
             if (!user->openrts || column == impl.maneuver_columns.end() ||
                 column->second.assigned_user != user->id ||
-                (command->uid == 0 || !column->second.crossings.contains(command->uid))) {
+                command->uid == 0 || !column->second.crossings.contains(command->uid)) {
                 impl.note(trf("crossing command from %s rejected: no permission for maneuver column crossing %u",
                               nick.c_str(), command->uid));
+                return;
+            }
+            // Local operators may use normal automatic/manual open-close
+            // controls. Emergency overrides and ZG/protection configuration
+            // remain dispatcher-only.
+            if (command->command != net::CrossingCommandKind::automatic &&
+                command->command != net::CrossingCommandKind::manual_close &&
+                command->command != net::CrossingCommandKind::manual_open) {
+                impl.note(trf("crossing command from %s rejected: command %u is dispatcher-only",
+                              nick.c_str(), static_cast<unsigned>(command->command)));
                 return;
             }
         }
