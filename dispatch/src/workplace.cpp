@@ -2367,7 +2367,11 @@ struct Workplace::Impl {
                     if (entry.station != station || entry.kind != sg::SignalKind::entry) continue;
                     has_entry_signal = true;
                     const char* arrival_name = entry.dir > 0 ? "НДП · Дача прибуття" : "ЧДП · Дача прибуття";
-                    const bool can_arrive = signal_state.arrival_pedal_seen && signal_state.arrival_proved &&
+                    // A normal ФП requires pedal + the 1ІД/2ІД sequence.
+                    // Sealed НИФП/ЧИФП is the explicit exception: it proves
+                    // arrival without a physical pedal event, after which ДП
+                    // must still be available to finish the block cycle.
+                    const bool can_arrive = signal_state.arrival_proved &&
                                             signal_state.shown == sg::Aspect::red && can_control;
                     ImGui::SeparatorText(tr("Підтвердження прибуття"));
                     ImGui::Text("%s · %s", entry.name.c_str(), entry.dir > 0 ? "непарний напрямок" : "парний напрямок");
@@ -2381,8 +2385,9 @@ struct Workplace::Impl {
                         desk->perform("desk.nab-arrival:" + entry.key);
                     ImGui::EndDisabled();
                     if (!can_arrive)
-                        ImGui::TextDisabled("%s", !signal_state.arrival_pedal_seen ? tr("Очікується контроль педалі НП/ЧП")
-                            : !signal_state.arrival_proved ? tr("Очікується підтвердження ФП за двома рейковими колами")
+                        ImGui::TextDisabled("%s", !signal_state.arrival_proved
+                            ? (!signal_state.arrival_pedal_seen ? tr("Очікується контроль педалі НП/ЧП")
+                               : tr("Очікується підтвердження ФП за двома рейковими колами"))
                             : signal_state.shown != sg::Aspect::red ? tr("Вхідний світлофор має бути закритий")
                             : !can_control ? tr("Немає права керування перегоном") : tr("Дія недоступна"));
                     const bool can_artificial = !signal_state.arrival_proved &&
