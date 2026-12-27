@@ -6591,6 +6591,10 @@ bool GameServer::define_maneuver_column(const std::uint32_t column, std::string 
         }
     }
     auto& target = impl.maneuver_columns[column];
+    if (target.assigned_user != 0) {
+        error = tr("revoke the current assignment before changing this maneuver column");
+        return false;
+    }
     target.name = std::move(name);
     target.junctions = std::move(switch_set);
     target.crossings = std::move(crossing_set);
@@ -6603,7 +6607,7 @@ bool GameServer::assign_maneuver_column(const std::uint32_t user_id, const std::
     auto& impl = *impl_;
     const auto user = impl.users.find(user_id);
     const auto column = impl.maneuver_columns.find(column_id);
-    if (user == impl.users.end() || user->second.console || !user->second.connected || !user->second.openrts) {
+    if (user == impl.users.end() || user->second.console || user->second.connection == 0 || !user->second.openrts) {
         error = tr("select a connected openRTS player");
         return false;
     }
