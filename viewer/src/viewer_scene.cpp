@@ -3191,6 +3191,80 @@ public:
                     return net_ && net_->send_crossing_command(uid, command);
                 });
         }
+        if (net_ && !net_->console() && net_->maneuver_column_id() != 0) {
+            ImGui::SameLine();
+            ImGui::Checkbox(tr("Maneuver column"), &maneuver_panel_open_);
+            if (maneuver_panel_open_) {
+                ImGui::SetNextWindowSize(ImVec2(430.0f, 520.0f), ImGuiCond_FirstUseEver);
+                const std::string title = trf("Maneuver column: %s###maneuver_column",
+                                              net_->maneuver_column_name().c_str());
+                if (ImGui::Begin(title.c_str(), &maneuver_panel_open_)) {
+                    ImGui::Text("%s #%u", net_->maneuver_column_name().c_str(), net_->maneuver_column_id());
+                    ImGui::TextDisabled("%s", tr("Local control: junctions and level crossings"));
+                    ImGui::Separator();
+                    ImGui::TextUnformatted(tr("Junctions"));
+                    if (net_->maneuver_junctions().empty()) {
+                        ImGui::TextDisabled("%s", tr("No junctions assigned"));
+                    }
+                    for (const auto node : net_->maneuver_junctions()) {
+                        ImGui::PushID(static_cast<int>(node));
+                        const auto* definition = track_ ? track_->network().node(node) : nullptr;
+                        const auto* state = track_ ? track_->network().junction(node) : nullptr;
+                        if (!definition || !state || definition->branch_count() == 0) {
+                            ImGui::TextDisabled("%s %u: %s", tr("Junction"), node, tr("not available"));
+                        } else {
+                            ImGui::Text("%s %u  |  %s %u", tr("Junction"), node, tr("Position"), state->selected + 1);
+                            for (std::uint32_t branch = 0; branch < definition->branch_count(); ++branch) {
+                                if (branch) ImGui::SameLine();
+                                ImGui::BeginDisabled(state->selected == branch);
+                                const auto label = trf("%s %u", branch == state->main_route ? tr("Plus") : tr("Branch"),
+                                                        branch + 1);
+                                if (ImGui::SmallButton(label.c_str())) net_->ask_junction(node, branch);
+                                ImGui::EndDisabled();
+                            }
+                            if (state->occupied || !state->reservations.empty())
+                                ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.15f, 1.0f), "%s", tr("Occupied / locked"));
+                        }
+                        ImGui::PopID();
+                        ImGui::Separator();
+                    }
+                    ImGui::TextUnformatted(tr("Level crossings"));
+                    if (net_->maneuver_crossings().empty()) {
+                        ImGui::TextDisabled("%s", tr("No crossings assigned"));
+                    }
+                    for (const auto uid : net_->maneuver_crossings()) {
+                        ImGui::PushID(static_cast<int>(uid));
+                        const auto found = net_->crossing_states().find(uid);
+                        if (found == net_->crossing_states().end()) {
+                            ImGui::TextDisabled("%s %u: %s", tr("Crossing"), uid, tr("waiting for server state"));
+                        } else {
+                            const auto& state = found->second;
+                            const char* status = state.state == 2 ? tr("CLOSED") : state.state == 1 ? tr("WARNING") : tr("OPEN");
+                            const ImVec4 colour = state.state == 2 ? ImVec4(0.2f, 0.9f, 0.3f, 1.0f)
+                                                       : state.state == 1 ? ImVec4(1.0f, 0.75f, 0.1f, 1.0f)
+                                                                          : ImVec4(0.7f, 0.7f, 0.7f, 1.0f);
+                            ImGui::Text("%s %u", tr("Crossing"), uid);
+                            ImGui::SameLine();
+                            ImGui::TextColored(colour, "%s", status);
+                            ImGui::SameLine();
+                            ImGui::TextDisabled("%s %.0f%%", tr("Barrier"), state.barrier_position * 100.0f);
+                            ImGui::BeginDisabled((state.flags & net::crossing_occupied) != 0 ||
+                                                 (state.flags & net::crossing_train_approaching) != 0 ||
+                                                 (state.flags & net::crossing_train_in_signal_zone) != 0);
+                            if (ImGui::SmallButton(tr("Close"))) net_->send_crossing_command(uid, net::CrossingCommandKind::manual_close);
+                            ImGui::SameLine();
+                            if (ImGui::SmallButton(tr("Open"))) net_->send_crossing_command(uid, net::CrossingCommandKind::manual_open);
+                            ImGui::EndDisabled();
+                            if ((state.flags & net::crossing_emergency) != 0)
+                                ImGui::TextColored(ImVec4(1.0f, 0.2f, 0.2f, 1.0f), "%s", tr("Emergency mode"));
+                        }
+                        ImGui::PopID();
+                        ImGui::Separator();
+                    }
+                }
+                ImGui::End();
+            }
+        }
         ImGui::Checkbox(tr("Names (F7)"), &place_names_);
         ImGui::SameLine();
         ImGui::Checkbox(tr("Signal names (Ctrl+F7)"), &signal_names_);
@@ -4855,6 +4929,7 @@ private:
     bool snapshot_signals_ = false; // the snapshot's aspects wait for the signals to load
     std::unique_ptr<CrossingView> crossings_;
     mutable bool crossing_panel_open_ = false; // Crossing control panel
+    mutable bool maneuver_panel_open_ = false; // Assigned local maneuver column
     std::unique_ptr<RetarderSounds> retarder_sounds_;
     std::unique_ptr<CouplerSounds> coupler_sounds_; // openRTS's couplers' jerks
     std::unique_ptr<CargoView> cargo_; // pickups and the cars' cargo (docs/cargo.md)
