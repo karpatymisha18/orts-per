@@ -514,56 +514,98 @@ struct NabEditorApp {
             }
         }
         ImGui::Separator();
-        ImGui::Text("Налаштування НАБ — прив'язка окремо для кожного напрямку вибраної колії");
+        ImGui::Text("НАБ — таблиця параметрів обох напрямків вибраної колії");
         if (selected_stretch < in.stretches.size() && selected_track < in.stretches[selected_stretch].tracks.size()) {
             const auto& selected = in.stretches[selected_stretch];
             const auto& selected_track_data = selected.tracks[selected_track];
-            const std::string station_a = station_name(in, selected.a);
-            const std::string station_b = station_name(in, selected.b);
-            auto edit_direction = [&](const char* title, const std::string& from, const std::string& to, const char* suffix, const std::size_t direction_index) {
-                ImGui::PushID(suffix);
-                ImGui::Text("%s: %s → %s · колія %s", title, from.c_str(), to.c_str(), selected_track_data.name.c_str());
-                auto it = std::find_if(database.nab_directions.begin(), database.nab_directions.end(), [&](const auto& d) {
-                    return setting_key(d.station_from) == setting_key(from) &&
-                           setting_key(d.station_to) == setting_key(to) &&
-                           setting_key(d.track) == setting_key(selected_track_data.name);
+            const std::string from[2] = {
+                station_name(in, selected.a),
+                station_name(in, selected.b)
+            };
+            const std::string to[2] = {from[1], from[0]};
+            std::size_t row_index[2]{};
+            for (std::size_t d = 0; d < 2; ++d) {
+                auto it = std::find_if(database.nab_directions.begin(), database.nab_directions.end(), [&](const auto& value) {
+                    return setting_key(value.station_from) == setting_key(from[d]) &&
+                           setting_key(value.station_to) == setting_key(to[d]) &&
+                           setting_key(value.track) == setting_key(selected_track_data.name);
                 });
                 if (it == database.nab_directions.end()) {
-                    database.nab_directions.push_back({from, to, selected_track_data.name});
+                    database.nab_directions.push_back({from[d], to[d], selected_track_data.name});
                     it = std::prev(database.nab_directions.end());
                     changed = true;
                 }
-                static char entry[2][128]{}, exit_signal[2][128]{};
-                static char editor_key[2][512]{};
-                static std::uint32_t first[2]{0xFFFFFFFFu, 0xFFFFFFFFu};
-                static std::uint32_t second[2]{0xFFFFFFFFu, 0xFFFFFFFFu};
-                static std::uint32_t pedal[2]{0xFFFFFFFFu, 0xFFFFFFFFu};
-                const auto d = direction_index;
-                char key[512]{};
-                std::snprintf(key, sizeof(key), "%s|%s|%s", from.c_str(), to.c_str(), selected_track_data.name.c_str());
-                if (std::strcmp(editor_key[d], key) != 0) {
-                    std::snprintf(editor_key[d], sizeof(editor_key[d]), "%s", key);
-                    std::snprintf(entry[d], sizeof(entry[d]), "%s", it->entry_signal.c_str());
-                    std::snprintf(exit_signal[d], sizeof(exit_signal[d]), "%s", it->exit_signal.c_str());
-                    first[d] = it->first_circuit; second[d] = it->second_circuit; pedal[d] = it->arrival_pedal;
+                row_index[d] = static_cast<std::size_t>(std::distance(database.nab_directions.begin(), it));
+            }
+            static char entry[2][128]{}, exit_signal[2][128]{};
+            static char editor_key[2][512]{};
+            static std::uint32_t first[2]{0xFFFFFFFFu, 0xFFFFFFFFu};
+            static std::uint32_t second[2]{0xFFFFFFFFu, 0xFFFFFFFFu};
+            static std::uint32_t pedal[2]{0xFFFFFFFFu, 0xFFFFFFFFu};
+            if (ImGui::BeginTable("nab_direction_settings", 7,
+                    ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable |
+                    ImGuiTableFlags_ScrollX | ImGuiTableFlags_SizingStretchProp)) {
+                ImGui::TableSetupColumn("Напрямок", ImGuiTableColumnFlags_WidthStretch, 1.2f);
+                ImGui::TableSetupColumn("Вхідний сигнал", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+                ImGui::TableSetupColumn("Вихідний сигнал", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+                ImGui::TableSetupColumn("1ІД · ID кола", ImGuiTableColumnFlags_WidthFixed, 112.0f);
+                ImGui::TableSetupColumn("2ІД · ID кола", ImGuiTableColumnFlags_WidthFixed, 112.0f);
+                ImGui::TableSetupColumn("Педаль · ID", ImGuiTableColumnFlags_WidthFixed, 112.0f);
+                ImGui::TableSetupColumn("Стан", ImGuiTableColumnFlags_WidthFixed, 112.0f);
+                ImGui::TableHeadersRow();
+                for (std::size_t d = 0; d < 2; ++d) {
+                    auto& config = database.nab_directions[row_index[d]];
+                    char key[512]{};
+                    std::snprintf(key, sizeof(key), "%s|%s|%s", from[d].c_str(), to[d].c_str(), selected_track_data.name.c_str());
+                    if (std::strcmp(editor_key[d], key) != 0) {
+                        std::snprintf(editor_key[d], sizeof(editor_key[d]), "%s", key);
+                        std::snprintf(entry[d], sizeof(entry[d]), "%s", config.entry_signal.c_str());
+                        std::snprintf(exit_signal[d], sizeof(exit_signal[d]), "%s", config.exit_signal.c_str());
+                        first[d] = config.first_circuit;
+                        second[d] = config.second_circuit;
+                        pedal[d] = config.arrival_pedal;
+                    }
+                    bool edited = false;
+                    ImGui::PushID(static_cast<int>(d));
+                    ImGui::TableNextRow();
+                    ImGui::TableNextColumn();
+                    ImGui::Text("%s → %s", from[d].c_str(), to[d].c_str());
+                    ImGui::Text("Колія %s", selected_track_data.name.c_str());
+                    ImGui::TableNextColumn();
+                    ImGui::SetNextItemWidth(-1.0f);
+                    edited |= ImGui::InputText("##entry", entry[d], sizeof(entry[d]));
+                    ImGui::TableNextColumn();
+                    ImGui::SetNextItemWidth(-1.0f);
+                    edited |= ImGui::InputText("##exit", exit_signal[d], sizeof(exit_signal[d]));
+                    ImGui::TableNextColumn();
+                    ImGui::SetNextItemWidth(-1.0f);
+                    edited |= ImGui::InputScalar("##first", ImGuiDataType_U32, &first[d], nullptr, nullptr, "%08X");
+                    ImGui::TableNextColumn();
+                    ImGui::SetNextItemWidth(-1.0f);
+                    edited |= ImGui::InputScalar("##second", ImGuiDataType_U32, &second[d], nullptr, nullptr, "%08X");
+                    ImGui::TableNextColumn();
+                    ImGui::SetNextItemWidth(-1.0f);
+                    edited |= ImGui::InputScalar("##pedal", ImGuiDataType_U32, &pedal[d], nullptr, nullptr, "%08X");
+                    ImGui::TableNextColumn();
+                    if (edited) {
+                        config.entry_signal = entry[d];
+                        config.exit_signal = exit_signal[d];
+                        config.first_circuit = first[d];
+                        config.second_circuit = second[d];
+                        config.arrival_pedal = pedal[d];
+                        changed = true;
+                    }
+                    const bool valid = !config.entry_signal.empty() && !config.exit_signal.empty() &&
+                        config.first_circuit != 0xFFFFFFFFu && config.second_circuit != 0xFFFFFFFFu &&
+                        config.first_circuit != config.second_circuit && config.arrival_pedal != 0xFFFFFFFFu;
+                    ImGui::TextColored(valid ? ImVec4(0.35f, 0.85f, 0.48f, 1.0f)
+                                              : ImVec4(1.0f, 0.68f, 0.25f, 1.0f),
+                                       valid ? "Заповнено" : "Не повністю");
+                    ImGui::PopID();
                 }
-                bool edited = false;
-                edited |= ImGui::InputText("Вхідний сигнал (назва)", entry[d], sizeof(entry[d]));
-                edited |= ImGui::InputText("Вихідний сигнал (назва)", exit_signal[d], sizeof(exit_signal[d]));
-                ImGui::Text("ID рейкових кіл / педалі — TrItem ID з TDB; FFFFFFFF = не задано");
-                edited |= ImGui::InputScalar("Перше коло (1ІД)", ImGuiDataType_U32, &first[d]);
-                edited |= ImGui::InputScalar("Друге коло (2ІД)", ImGuiDataType_U32, &second[d]);
-                edited |= ImGui::InputScalar("Педаль прибуття", ImGuiDataType_U32, &pedal[d]);
-                if (edited) {
-                    it->entry_signal = entry[d]; it->exit_signal = exit_signal[d];
-                    it->first_circuit = first[d]; it->second_circuit = second[d]; it->arrival_pedal = pedal[d];
-                    changed = true;
-                }
-                ImGui::Separator();
-                ImGui::PopID();
-            };
-            edit_direction("Напрямок 1", station_a, station_b, "nab_a_b", 0);
-            edit_direction("Напрямок 2", station_b, station_a, "nab_b_a", 1);
+                ImGui::EndTable();
+            }
+            ImGui::TextWrapped("ID вводяться у шістнадцятковому форматі (TrItem ID з TDB); FFFFFFFF — об'єкт не задано. Для збереження НАБ мають бути заповнені обидва напрямки.");
         }
         ImGui::Text("Легенда: зелений — АБ за маршрутом; синій — примусово АБ; жовтий — НАБ; * — ручне налаштування.");
         ImGui::Text("Після збереження перезапустіть сервер або перебудуйте лінію, щоб застосувати зміни.");
