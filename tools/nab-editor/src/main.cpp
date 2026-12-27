@@ -443,9 +443,57 @@ struct NabEditorApp {
         ImGui::BeginChild("graph_area", ImVec2(0, 380), true);
         draw_graph();
         ImGui::EndChild();
+
         ImGui::Separator();
         const auto& in = *infra();
-        ImGui::Text("Вибраний перегін і його колії");
+        ImGui::Text("Таблиця перегонів і систем блокування");
+        if (ImGui::BeginTable("block_systems_table", 8,
+                ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable |
+                ImGuiTableFlags_ScrollX | ImGuiTableFlags_SizingStretchProp)) {
+            ImGui::TableSetupColumn("№", ImGuiTableColumnFlags_WidthFixed, 34.0f);
+            ImGui::TableSetupColumn("Станція А");
+            ImGui::TableSetupColumn("Станція Б");
+            ImGui::TableSetupColumn("Колія", ImGuiTableColumnFlags_WidthFixed, 70.0f);
+            ImGui::TableSetupColumn("Система блокування", ImGuiTableColumnFlags_WidthStretch, 1.7f);
+            ImGui::TableSetupColumn("Сигнали АБ", ImGuiTableColumnFlags_WidthFixed, 75.0f);
+            ImGui::TableSetupColumn("Ознаки НАБ", ImGuiTableColumnFlags_WidthFixed, 75.0f);
+            ImGui::TableSetupColumn("Редагування", ImGuiTableColumnFlags_WidthFixed, 92.0f);
+            ImGui::TableHeadersRow();
+            for (std::size_t si = 0; si < in.stretches.size(); ++si) {
+                const auto& stretch = in.stretches[si];
+                for (std::size_t ti = 0; ti < stretch.tracks.size(); ++ti) {
+                    const auto& track = stretch.tracks[ti];
+                    ImGui::PushID(static_cast<int>(si * 1024 + ti));
+                    ImGui::TableNextRow();
+                    ImGui::TableNextColumn();
+                    ImGui::Text("%zu", si + 1);
+                    ImGui::TableNextColumn();
+                    ImGui::TextUnformatted(station_name(in, stretch.a).c_str());
+                    ImGui::TableNextColumn();
+                    ImGui::TextUnformatted(station_name(in, stretch.b).c_str());
+                    ImGui::TableNextColumn();
+                    ImGui::TextUnformatted(track.name.c_str());
+                    ImGui::TableNextColumn();
+                    int mode = override_mode(si, ti);
+                    const char* modes[] = {"Авто", "АБ", "НАБ"};
+                    ImGui::SetNextItemWidth(-1.0f);
+                    if (ImGui::Combo("##system", &mode, modes, 3)) set_mode(si, ti, mode);
+                    ImGui::TableNextColumn();
+                    ImGui::Text("%u", track.automatic_signal_count);
+                    ImGui::TableNextColumn();
+                    ImGui::Text("%u", track.nab_signal_count);
+                    ImGui::TableNextColumn();
+                    if (ImGui::SmallButton("Налаштувати")) {
+                        selected_stretch = si;
+                        selected_track = ti;
+                    }
+                    ImGui::PopID();
+                }
+            }
+            ImGui::EndTable();
+        }
+        ImGui::Separator();
+        ImGui::Text("Налаштування вибраного перегону");
         if (selected_stretch < in.stretches.size()) {
             const auto& s = in.stretches[selected_stretch];
             ImGui::Text("%s  —  %s", station_name(in, s.a).c_str(), station_name(in, s.b).c_str());
