@@ -1133,6 +1133,30 @@ void NetSession::apply(const net::ReceivedPackage& package, simulation::TrackNet
                        simulation::SignalSystem* signals, TrainView& trains, const double now) {
     const net::ByteView body = package.body;
     switch (package.id) {
+    case P(net::Package::maneuver_column): {
+        net::WireReader r(body);
+        const auto id = r.u32();
+        const auto name = net::to_utf8(r.text_u32());
+        const auto junction_count = r.u32();
+        if (!r.ok() || junction_count > 4096) return;
+        std::vector<std::uint32_t> junctions;
+        junctions.reserve(junction_count);
+        for (std::uint32_t i = 0; i < junction_count; ++i) junctions.push_back(r.u32());
+        const auto crossing_count = r.u32();
+        if (!r.ok() || crossing_count > 4096) return;
+        std::vector<std::uint32_t> crossings;
+        crossings.reserve(crossing_count);
+        for (std::uint32_t i = 0; i < crossing_count; ++i) crossings.push_back(r.u32());
+        if (!r.ok() || !r.at_end() || (id == 0 && (junction_count != 0 || crossing_count != 0))) return;
+        maneuver_column_id_ = id;
+        maneuver_column_name_ = id == 0 ? std::string{} : name;
+        maneuver_junctions_ = std::move(junctions);
+        maneuver_crossings_ = std::move(crossings);
+        std::cout << (id == 0 ? tr("net: maneuver column access revoked") :
+                      trf("net: assigned maneuver column %u (%s), %zu junctions, %zu crossings",
+                          id, name.c_str(), maneuver_junctions_.size(), maneuver_crossings_.size())) << std::endl;
+        return;
+    }
     case P(net::Package::crossing_state):
         if (const auto state = net::decode_crossing_state(body)) crossing_states_[state->uid] = *state;
         return;
