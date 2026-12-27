@@ -39,14 +39,9 @@ std::vector<LegendItem> usual_legend() {
 } // namespace
 
 void register_console_settings() {
-    if (!ImGui::GetCurrentContext() || ImGui::FindSettingsHandler("OpenrtsConsole")) return;
-    ImGuiSettingsHandler handler;
-    handler.TypeName = "OpenrtsConsole";
-    handler.TypeHash = ImHashStr("OpenrtsConsole");
-    handler.ReadOpenFn = settings_open;
-    handler.ReadLineFn = settings_line;
-    handler.WriteAllFn = settings_write;
-    ImGui::AddSettingsHandler(&handler);
+    // No custom ImGui settings section is currently serialized by the console.
+    // Keep the hook for the workplace's layout-loading sequence; standard
+    // ImGui window/docking settings continue to be handled by ImGui itself.
 }
 
 void station_window(Console& console, const Fonts& fonts, const double time, const bool still) {
