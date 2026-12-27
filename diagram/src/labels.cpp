@@ -158,7 +158,7 @@ void label_items(Work& w) {
         const auto node = w.signal_node[si];
         if (node < 0 || w.signal_hidden[si]) continue;
         const auto& s = sl.signals[si];
-        if (s.kind == SignalKind::block) continue; // not on the ДСП's console
+        // Block/pre-entry signals are part of the station's signalling scheme too.
         const int d = w.signal_dir[si];
         int side = d > 0 ? 1 : -1; // +1 below
         if (s.wrong_track) side = -side;
@@ -449,10 +449,9 @@ LabelCount count_labels(const Layout& layout, const LabelView& view) {
             on_track(tb);
         }
     }
-    // Signals (the ДСП's console: no block signals).
+    // All signals, including block/pre-entry signals used by НАБ.
     const double r_l = std::clamp(U * 0.22, 4.0, 7.0);
     for (const auto& s : layout.signals) {
-        if (s.kind == SignalKind::block) continue;
         const auto base = G(s.at);
         int side = s.dir > 0 ? 1 : -1;
         if (s.wrong_track) side = -side;

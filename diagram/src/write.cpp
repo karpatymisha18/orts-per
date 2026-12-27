@@ -127,6 +127,9 @@ std::string write_layout(const Layout& layout, const LayoutSource* source, const
     o += "  ],\n  direction_marks: [\n";
     for (const auto& m : layout.direction_marks)
         o += "    {stretch: " + str(m.stretch) + ", track: " + str(m.track) + ", at: " + pt(m.at) + ", normal: " + (m.normal_dir > 0 ? "+1" : "-1") + "},\n";
+    o += "  ],\n  crossings: [\n";
+    for (const auto& crossing : layout.crossings)
+        o += "    {uid: " + std::to_string(crossing.uid) + ", at: " + pt(crossing.at) + "},\n";
     o += "  ],\n  routes: [],\n}\n";
     return o;
 }

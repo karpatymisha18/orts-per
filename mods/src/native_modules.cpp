@@ -62,6 +62,10 @@ using ui::trf;
 
 namespace {
 
+// Unique across all ModHost instances in this process: tests and hot reloads can
+// create a new host while Windows still has bookkeeping for an earlier DLL path.
+std::atomic_uint64_t shadow_copy_sequence{0};
+
 #if defined(_WIN32)
 constexpr const char* platform_suffix = ".win64.dll";
 #elif defined(__APPLE__)
@@ -1073,7 +1077,8 @@ std::filesystem::path shadow_copy(ModHost::Impl& impl, const std::string& name, 
     }
     std::filesystem::create_directories(own, ec);
     const std::string suffix = platform_suffix;
-    const auto path = own / (name + "." + hash.substr(0, 8) + "." + std::to_string(native.copies++) + suffix.substr(suffix.rfind('.')));
+    const auto sequence = shadow_copy_sequence.fetch_add(1, std::memory_order_relaxed);
+    const auto path = own / (name + "." + hash.substr(0, 8) + "." + std::to_string(sequence) + suffix.substr(suffix.rfind('.')));
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
     out.close();

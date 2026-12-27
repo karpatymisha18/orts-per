@@ -45,7 +45,7 @@ std::string names(const std::vector<SectionId>& sections, const Infrastructure& 
 bool responsible(const CommandBody& body) {
     return std::visit(overloaded{[](const ArtificialRelease&) { return true; }, [](const ThrowSwitch& c) { return c.auxiliary; },
                                  [](const Invitation& c) { return !c.held; }, [](const CloseTrack& c) { return !c.closed; },
-                                 [](const ShuntBeyond&) { return true; }, [](const auto&) { return false; }},
+                                 [](const ShuntBeyond&) { return true; }, [](const NabArrival& c) { return c.artificial; }, [](const auto&) { return false; }},
                       body);
 }
 
@@ -97,7 +97,17 @@ std::uint64_t body_hash(const CommandBody& body, const Infrastructure&) {
                               h.add(static_cast<std::uint64_t>(ix(c.start)));
                               h.add(static_cast<std::uint64_t>(ix(c.entry)));
                           },
-                          [](const auto&) {}},
+                          [&](const NabArrival& c) {
+                               h.add(static_cast<std::uint64_t>(ix(c.entry)));
+                               h.add(static_cast<std::uint64_t>(c.artificial ? 1 : 0));
+                           },
+                           [&](const NabControl& c) {
+                               h.add(static_cast<std::uint64_t>(ix(c.stretch)));
+                               h.add(static_cast<std::uint64_t>(c.track));
+                               h.add(static_cast<std::uint64_t>(ix(c.station)));
+                               h.add(static_cast<std::uint64_t>(c.action));
+                           },
+                           [](const auto&) {}},
                body);
     return h.digest()[0];
 }
@@ -137,6 +147,7 @@ std::string describe(const CommandBody& body, const Infrastructure& in, const St
             },
             [&](const Invitation& c) { return trf("Invitation %s", route_name(c.signal, c.end, RouteKind::train).c_str()); },
             [&](const ChangeDirection& c) { return trf("Change of direction: %s", name_of(ref(c.stretch, c.track), in, &st).c_str()); },
+            [&](const ForceChangeDirection& c) { return trf("Forced change of direction: %s", name_of(ref(c.stretch, c.track), in, &st).c_str()); },
             [&](const GiveConsent& c) {
                 const auto name = name_of(ref(c.stretch, c.track), in, &st);
                 return c.on ? trf("Consent to the change of direction: %s", name.c_str()) : trf("Consent refused: %s", name.c_str());
@@ -176,6 +187,17 @@ std::string describe(const CommandBody& body, const Infrastructure& in, const St
                 const auto name = inst && in.at(inst->route).end_signal != SignalId::none ? in.at(in.at(inst->route).end_signal).name : std::string("?");
                 return c.on ? trf("Consent to shunting beyond entry signal %s", name.c_str())
                             : trf("Consent refused: shunting beyond entry signal %s", name.c_str());
+            },
+            [&](const NabArrival& c) {
+                const auto name = known(c.entry, in.signals) ? in.at(c.entry).name : std::string("?");
+                return c.artificial ? trf("Artificial НАБ arrival proving at %s", name.c_str())
+                                    : trf("Arrival block signal from %s", name.c_str());
+            },
+            [&](const NabControl& c) {
+                static const char* actions[] = {"give consent", "cancel consent", "call neighbour", "cancel call", "auxiliary ВК"};
+                const auto action = c.action < 5 ? actions[c.action] : "unknown НАБ control";
+                const auto name = known(c.station, in.stations) ? in.at(c.station).name : std::string("?");
+                return trf("НАБ %s: %s", action, name.c_str());
             },
         },
         body);
@@ -535,6 +557,7 @@ StationId World::Impl::station_of(const CommandBody& body) const {
             },
             [&](const Invitation& c) { return known(c.signal, in.signals) ? in.at(c.signal).station : StationId::none; },
             [&](const ChangeDirection& c) { return sender_after(c.stretch, c.track, false); },
+            [&](const ForceChangeDirection& c) { return sender_after(c.stretch, c.track, false); },
             [&](const GiveConsent& c) {
                 // The other end: the station that sends now and will receive.
                 const auto sender = sender_after(c.stretch, c.track, true);
@@ -549,6 +572,8 @@ StationId World::Impl::station_of(const CommandBody& body) const {
             [&](const Reopen& c) { return known(c.signal, in.signals) ? in.at(c.signal).station : StationId::none; },
             [&](const ShuntBeyond& c) { return known(c.start, in.signals) ? in.at(c.start).station : StationId::none; },
             [&](const ConsentBeyond& c) { return of_instance(c.instance); },
+            [&](const NabArrival& c) { return known(c.entry, in.signals) ? in.at(c.entry).station : StationId::none; },
+            [&](const NabControl& c) { return c.station; },
         },
         body);
 }
@@ -587,7 +612,8 @@ void World::Impl::touched(const CommandBody& body, std::vector<std::pair<ObjectR
                                   if (const auto sec = past(c.entry); sec != SectionId::none) objects.push_back(ref(sec));
                               }
                           },
-                          [](const auto&) {}},
+                          [&](const NabArrival& c) { objects.push_back(ref(c.entry)); },
+                           [](const auto&) {}},
                body);
     for (const auto& o : objects) revs.emplace_back(o, rev_of(o));
 }
@@ -616,6 +642,13 @@ void World::Impl::conditions(const Command& command, std::vector<Reason>& reason
                         return;
                     }
                 check(*r, false, RouteInstanceId::none, reasons);
+                if (r->cls == RouteClass::departure && r->stretch != StretchId::none &&
+                    ix(r->stretch) < in.stretches.size() && r->stretch_track < in.at(r->stretch).tracks.size() &&
+                    in.at(r->stretch).tracks[r->stretch_track].block_system == StretchBlockSystem::semi_automatic) {
+                    const auto& nab = st.stretches[ix(r->stretch)][r->stretch_track];
+                    const bool consent = r->dir > 0 ? nab.nab_consent_a_to_b : nab.nab_consent_b_to_a;
+                    if (!consent) reasons.push_back(reason(ReasonCode::nab_consent_missing, ref(r->stretch, r->stretch_track)));
+                }
             },
             [&](const CancelRoute& c) {
                 const auto* inst = st.instance(c.instance);
@@ -731,6 +764,10 @@ void World::Impl::conditions(const Command& command, std::vector<Reason>& reason
                 }
                 const auto& t = st.stretches[ix(c.stretch)][c.track];
                 const auto subject = ref(c.stretch, c.track);
+                if (in.at(c.stretch).tracks[c.track].block_system == StretchBlockSystem::semi_automatic) {
+                    reasons.push_back(reason(ReasonCode::not_built, subject));
+                    return;
+                }
                 if (in.at(c.stretch).tracks[c.track].one_way) {
                     reasons.push_back(reason(ReasonCode::stretch_one_way, subject));
                     return;
@@ -739,12 +776,35 @@ void World::Impl::conditions(const Command& command, std::vector<Reason>& reason
                 else if (t.asked != 0) reasons.push_back(reason(ReasonCode::already_so));
                 direction_obstacles(c.stretch, c.track, reasons);
             },
+            [&](const ForceChangeDirection& c) {
+                if (c.stretch == StretchId::none || ix(c.stretch) >= in.stretches.size() || c.track >= in.at(c.stretch).tracks.size()) {
+                    reasons.push_back(reason(ReasonCode::not_built));
+                    return;
+                }
+                const auto& t = st.stretches[ix(c.stretch)][c.track];
+                const auto subject = ref(c.stretch, c.track);
+                if (in.at(c.stretch).tracks[c.track].block_system == StretchBlockSystem::semi_automatic) {
+                    reasons.push_back(reason(ReasonCode::not_built, subject));
+                    return;
+                }
+                if (in.at(c.stretch).tracks[c.track].one_way) {
+                    reasons.push_back(reason(ReasonCode::stretch_one_way, subject));
+                    return;
+                }
+                if (t.changing_until != 0) reasons.push_back(reason(ReasonCode::stretch_changing, subject));
+                else if (t.asked != 0 && t.asked != -t.dir) reasons.push_back(reason(ReasonCode::already_so));
+                direction_obstacles(c.stretch, c.track, reasons);
+            },
             [&](const GiveConsent& c) {
                 if (c.stretch == StretchId::none || ix(c.stretch) >= in.stretches.size() || c.track >= in.at(c.stretch).tracks.size()) {
                     reasons.push_back(reason(ReasonCode::not_built));
                     return;
                 }
                 const auto& t = st.stretches[ix(c.stretch)][c.track];
+                if (in.at(c.stretch).tracks[c.track].block_system == StretchBlockSystem::semi_automatic) {
+                    reasons.push_back(reason(ReasonCode::not_built, ref(c.stretch, c.track)));
+                    return;
+                }
                 if (t.asked == 0 || t.changing_until != 0) reasons.push_back(reason(ReasonCode::already_so));
                 else if (c.on) direction_obstacles(c.stretch, c.track, reasons);
             },
@@ -830,6 +890,60 @@ void World::Impl::conditions(const Command& command, std::vector<Reason>& reason
                 else if (!inst->consent_wanted || consent_of(*inst, command.actor) == 0) reasons.push_back(reason(ReasonCode::already_so));
                 else if (c.on && (inst->consent_missing & ~consent_of(*inst, command.actor)) == 0)
                     beyond_obstacles(in.at(inst->route), inst->id, reasons); // the last consent: the move is let out with it
+            },
+            [&](const NabArrival& c) {
+                if (c.entry == SignalId::none || ix(c.entry) >= in.signals.size() || ix(c.entry) >= nab_sections.size() ||
+                    in.at(c.entry).kind != SignalKind::entry || nab_sections[ix(c.entry)].first == SectionId::none) {
+                    reasons.push_back(reason(ReasonCode::not_built));
+                    return;
+                }
+                const auto& signal = st.signals[ix(c.entry)];
+                const auto* route = st.from_signal(in, c.entry);
+                const bool closed = signal.shown == Aspect::red && (!route || !route->signal_open);
+                const bool invitation = signal.shown == Aspect::invitation && route && route->invitation;
+                if (c.artificial ? !(closed || invitation) : !closed) {
+                    reasons.push_back(reason(ReasonCode::signal_not_closed, ref(c.entry)));
+                    return;
+                }
+                if (signal.arrival_proved && c.artificial) reasons.push_back(reason(ReasonCode::already_so));
+                else if (!c.artificial && !signal.arrival_proved)
+                    reasons.push_back(reason(ReasonCode::nab_not_proved));
+            },
+            [&](const NabControl& c) {
+                if (c.stretch == StretchId::none || ix(c.stretch) >= in.stretches.size() ||
+                    c.track >= in.at(c.stretch).tracks.size() || c.action > 4 ||
+                    in.at(c.stretch).tracks[c.track].block_system != StretchBlockSystem::semi_automatic ||
+                    (c.station != in.at(c.stretch).a && c.station != in.at(c.stretch).b)) {
+                    reasons.push_back(reason(ReasonCode::not_built));
+                    return;
+                }
+                const auto& track = st.stretches[ix(c.stretch)][c.track];
+                const bool from_a = c.station == in.at(c.stretch).a;
+                // Consent is given by the receiving station: A gives it for B→A.
+                const bool consent = from_a ? track.nab_consent_b_to_a : track.nab_consent_a_to_b;
+                const bool departed = from_a ? track.nab_departed_b_to_a : track.nab_departed_a_to_b;
+                const bool opposite_consent = from_a ? track.nab_consent_a_to_b : track.nab_consent_b_to_a;
+                const bool opposite_departed = from_a ? track.nab_departed_a_to_b : track.nab_departed_b_to_a;
+                const bool departure_route = std::any_of(st.routes.begin(), st.routes.end(), [&](const RouteInstance& instance) {
+                    const auto& route = in.at(instance.route);
+                    return route.cls == RouteClass::departure && route.stretch == c.stretch &&
+                           route.stretch_track == c.track && instance.phase != Phase::ended && instance.phase != Phase::refused;
+                });
+                const bool occupied_track = std::any_of(in.at(c.stretch).tracks[c.track].sections.begin(),
+                                                        in.at(c.stretch).tracks[c.track].sections.end(),
+                                                        [&](SectionId section) { return occupied(section); });
+                if (c.action == 0) {
+                    if (consent || opposite_consent || departed || opposite_departed || departure_route || occupied_track)
+                        reasons.push_back(reason(ReasonCode::stretch_departure, ref(c.stretch, c.track)));
+                } else if (c.action == 1) {
+                    if (!consent) reasons.push_back(reason(ReasonCode::already_so));
+                    else if (departed || departure_route || occupied_track)
+                        reasons.push_back(reason(ReasonCode::stretch_departure, ref(c.stretch, c.track)));
+                } else if (c.action == 2) {
+                    if (from_a ? track.nab_call_a : track.nab_call_b) reasons.push_back(reason(ReasonCode::already_so));
+                } else if (c.action == 3) {
+                    if (!(from_a ? track.nab_call_a : track.nab_call_b)) reasons.push_back(reason(ReasonCode::already_so));
+                }
             },
         },
         command.body);
@@ -949,6 +1063,15 @@ void World::Impl::execute(const Command& command, Reply& reply) {
                     say(JournalKind::command, StationId::none,
                         trf("Change of direction, %s: waits for the consent of station %s", name.c_str(), in.at(other).name.c_str()), by);
                 }
+                touch(c.stretch, c.track);
+            },
+            [&](const ForceChangeDirection& c) {
+                auto& t = st.stretches[ix(c.stretch)][c.track];
+                t.asked = static_cast<std::int8_t>(-t.dir);
+                const auto name = name_of(ref(c.stretch, c.track), in, &st);
+                say(JournalKind::command, StationId::none,
+                    trf("Forced change of direction, %s: neighbour's consent bypassed; the direction is changing", name.c_str()), by);
+                start_change(c.stretch, c.track);
                 touch(c.stretch, c.track);
             },
             [&](const GiveConsent& c) {
@@ -1119,6 +1242,75 @@ void World::Impl::execute(const Command& command, Reply& reply) {
                 std::erase_if(st.routes, [&](const RouteInstance& x) { return x.id == id; });
                 log.routes.push_back(id);
             },
+            [&](const NabArrival& c) {
+                auto& signal = st.signals[ix(c.entry)];
+                signal.arrival_pedal_seen = false;
+                signal.arrival_proved = c.artificial;
+                nab_detectors[ix(c.entry)].reset();
+                touch(c.entry);
+                const auto& entry = in.at(c.entry);
+                if (!c.artificial && entry.behind != SectionId::none) {
+                    const auto& section = in.at(entry.behind);
+                    if (section.stretch != StretchId::none && section.stretch_track < st.stretches[ix(section.stretch)].size()) {
+                        auto& track = st.stretches[ix(section.stretch)][section.stretch_track];
+                        if (entry.dir > 0) {
+                            track.nab_departed_a_to_b = false;
+                            track.nab_consent_a_to_b = false;
+                        } else {
+                            track.nab_departed_b_to_a = false;
+                            track.nab_consent_b_to_a = false;
+                        }
+                        touch(section.stretch, section.stretch_track);
+                    }
+                }
+                if (c.artificial)
+                    say(JournalKind::responsible, entry.station,
+                        trf("Artificial НАБ arrival proving at %s. Reason: %s", entry.name.c_str(), command.reason.c_str()), by);
+                else
+                    say(JournalKind::command, entry.station,
+                        trf("Arrival block signal is sent from %s", entry.name.c_str()), by);
+            },
+            [&](const NabControl& c) {
+                auto& track = st.stretches[ix(c.stretch)][c.track];
+                const bool from_a = c.station == in.at(c.stretch).a;
+                const auto& stretch = in.at(c.stretch);
+                const auto& track_name = stretch.tracks[c.track].name;
+                const auto neighbour = from_a ? stretch.b : stretch.a;
+                const auto neighbour_name = neighbour == StationId::none ? std::string("кінець лінії") : in.at(neighbour).name;
+                switch (c.action) {
+                case 0:
+                    if (from_a) track.nab_consent_b_to_a = true;
+                    else track.nab_consent_a_to_b = true;
+                    say(JournalKind::command, c.station,
+                        trf("НАБ: %s gives consent to station %s, track %s", in.at(c.station).name.c_str(), neighbour_name.c_str(), track_name.c_str()), by);
+                    break;
+                case 1:
+                    if (from_a) track.nab_consent_b_to_a = false;
+                    else track.nab_consent_a_to_b = false;
+                    say(JournalKind::command, c.station,
+                        trf("НАБ: %s cancels consent for station %s, track %s", in.at(c.station).name.c_str(), neighbour_name.c_str(), track_name.c_str()), by);
+                    break;
+                case 2:
+                    if (from_a) track.nab_call_a = true;
+                    else track.nab_call_b = true;
+                    say(JournalKind::bell, c.station,
+                        trf("НАБ: %s calls neighbouring station %s, track %s (КВ)", in.at(c.station).name.c_str(), neighbour_name.c_str(), track_name.c_str()), by);
+                    break;
+                case 3:
+                    if (from_a) track.nab_call_a = false;
+                    else track.nab_call_b = false;
+                    say(JournalKind::command, c.station,
+                        trf("НАБ: %s cancels the call to station %s, track %s (КО)", in.at(c.station).name.c_str(), neighbour_name.c_str(), track_name.c_str()), by);
+                    break;
+                case 4:
+                    ++track.nab_aux_count;
+                    say(JournalKind::command, c.station,
+                        trf("НАБ: auxiliary ВК operated at %s, track %s (operation %u)", in.at(c.station).name.c_str(), track_name.c_str(), track.nab_aux_count), by);
+                    break;
+                default: break;
+                }
+                touch(c.stretch, c.track);
+            },
         },
         command.body);
 }
@@ -1227,6 +1419,7 @@ Reply World::Impl::handle(const Command& command) {
     const bool above = command.actor.role == Role::admin || command.actor.role == Role::server;
     const bool own = above || station == StationId::none || command.actor.answers_for(station);
     const bool allowed = std::visit(overloaded{[&](const Handover&) { return above || (command.actor.role == Role::dnc && own); },
+                                               [&](const ForceChangeDirection&) { return command.actor.role == Role::dnc && own; },
                                                [&](const RequestControl& c) {
                                                    return c.on ? command.actor.role == Role::dsp && own : command.actor.role != Role::automation && own;
                                                },
@@ -1296,6 +1489,7 @@ Reply World::Impl::handle(const Command& command) {
     else if (std::holds_alternative<Invitation>(command.body)) kind = ResponsibleKind::invitation;
     else if (std::holds_alternative<CloseTrack>(command.body)) kind = ResponsibleKind::open_track;
     else if (std::holds_alternative<ShuntBeyond>(command.body)) kind = ResponsibleKind::beyond_entry;
+    else if (const auto* nab = std::get_if<NabArrival>(&command.body); nab && nab->artificial) kind = ResponsibleKind::nab_arrival;
     ++st.responsible[{static_cast<std::uint16_t>(station), static_cast<std::uint8_t>(kind)}];
     log.counters = true;
     return reply;

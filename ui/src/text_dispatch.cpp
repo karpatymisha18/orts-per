@@ -10,6 +10,11 @@ namespace openrts::ui {
 
 std::span<const TextPair> dispatch_texts() {
     static constexpr TextPair own[] = {
+        // Line desk and TDB-derived platform diagnostics (UI text test).
+        {"LMB chooses a station; a double click opens its diagram", "ЛКМ выбирает станцию; двойной щелчок открывает её схему"},
+        {"No requests and no alarms. Choose a station on the line to see its commands here.", "Нет заявок и предупреждений. Выберите станцию на линии, чтобы увидеть здесь её команды."},
+        {"station «%s»: platform track %s inferred from TDB platform geometry", "станция «%s»: путь платформы %s определён по геометрии платформы TDB"},
+        {"not identified", "не определено"},
         // The object panel: a track's length and what fits in it.
         {"%.0f m, %d conventional cars", "%.0f м, %d усл. ваг."},
         // The menu bar.
@@ -58,6 +63,7 @@ std::span<const TextPair> dispatch_texts() {
         {"waits for consent", "ждёт согласия"},
         {"Change the stretch's direction", "Смена направления"},
         {"Give consent", "Дача согласия"},
+        {"Give arrival (%s)", "Дача прибытия (%s)"},
         {"free", "свободно"},
         {"train route", "поездной маршрут"},
         {"shunting route", "маневровый"},

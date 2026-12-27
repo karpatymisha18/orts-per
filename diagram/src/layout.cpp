@@ -329,6 +329,12 @@ LoadResult parse_layout(const std::string_view text) {
         m.normal_dir = Reader::number(o, "normal", 1.0) < 0 ? -1 : +1;
         layout.direction_marks.push_back(std::move(m));
     });
+    each("crossings", [&](const Value& o) {
+        CrossingGlyph crossing;
+        crossing.uid = static_cast<std::uint32_t>(Reader::number(o, "uid", 0));
+        if (!r.point_of(o, "at", crossing.at)) return;
+        layout.crossings.push_back(crossing);
+    });
     each("routes", [&](const Value& o) {
         RouteDef route;
         route.name = Reader::text(o, "name");

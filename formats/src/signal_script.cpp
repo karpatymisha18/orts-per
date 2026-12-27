@@ -737,9 +737,18 @@ SignalScriptFile compile_signal_scripts(const std::string_view bytes, const Sign
     SignalScriptFile file;
     Text text;
     text.reserve(bytes.size());
-    for (const auto byte : bytes) {
-        const auto c = static_cast<unsigned char>(byte);
-        text.push_back(c < 0x80 ? static_cast<char16_t>(c) : static_cast<char16_t>(0x400 + c));
+    if (bytes.size() >= 2 && static_cast<unsigned char>(bytes[0]) == 0xFF && static_cast<unsigned char>(bytes[1]) == 0xFE) {
+        // sigscr.dat is usually 8-bit, but some routes save it as UTF-16 LE,
+        // like sigcfg.dat. Decode the BOM-marked form instead of treating
+        // each byte as a separate character (which hides every SCRIPT block).
+        for (std::size_t i = 2; i + 1 < bytes.size(); i += 2)
+            text.push_back(static_cast<char16_t>(static_cast<unsigned char>(bytes[i]) |
+                                                 (static_cast<unsigned char>(bytes[i + 1]) << 8)));
+    } else {
+        for (const auto byte : bytes) {
+            const auto c = static_cast<unsigned char>(byte);
+            text.push_back(c < 0x80 ? static_cast<char16_t>(c) : static_cast<char16_t>(0x400 + c));
+        }
     }
     blank_comments(text);
 

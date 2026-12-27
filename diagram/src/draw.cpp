@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
+#include <cstdio>
 #include <filesystem>
 #include <numbers>
 #include <string>
@@ -792,7 +793,6 @@ Geometry draw(ImDrawList* list, const ImRect& rect, const Layout& layout, const 
     // («поверни как было», the same dispatcher).
     const float r_l = std::clamp(U * 0.22f, 4.0f, 7.0f);
     for (const auto& s : layout.signals) {
-        if (options.stretch_arrows && s.kind == SignalKind::block) continue; // the ДСП's console: no block signals
         SignalState state;
         if (const auto it = st.signals.find(s.name); it != st.signals.end()) state = it->second;
         Aspect aspect = state.aspect.value_or(s.kind == SignalKind::shunt ? Aspect::blue : s.kind == SignalKind::block ? Aspect::green : Aspect::red);
@@ -853,8 +853,21 @@ Geometry draw(ImDrawList* list, const ImRect& rect, const Layout& layout, const 
         } else {
             nb = text(list, f_sig, {base.x - d * 4, sy}, d > 0 ? "rm" : "lm", name_col, s.name);
         }
+        float arrival_lamp_x = nb.Max.x + 5.0f;
+        float arrival_right = nb.Max.x;
+        if (state.nab_entry && s.kind == SignalKind::entry) {
+            const float lamp_r = std::max(3.0f, r * 0.62f);
+            const ImU32 lamp = state.arrival_proved ? rgb(245, 247, 250) : mix(rgb(245, 247, 250), bg, 0.88f);
+            list->AddCircleFilled({arrival_lamp_x + lamp_r, sy}, lamp_r, lamp, 20);
+            list->AddCircle({arrival_lamp_x + lamp_r, sy}, lamp_r,
+                            state.arrival_proved ? rgb(105, 112, 122) : named("label"), 20, 1.0f);
+            const auto label_box = text(list, pick(sans_bold_sizes(), std::max(9.0f, r * 1.35f) * arial),
+                                        {arrival_lamp_x + 2.0f * lamp_r + 3.0f, sy}, "lm", named("label"),
+                                        s.dir > 0 ? "НП" : "ЧП");
+            arrival_right = label_box.Max.x;
+        }
         const float bx0 = std::min({nb.Min.x, lens_x0, base.x});
-        const float bx1 = std::max({nb.Max.x, lens_x1, base.x});
+        const float bx1 = std::max({nb.Max.x, lens_x1, base.x, arrival_right});
         const ImRect box{{bx0 - 3, sy - r - 4}, {bx1 + 3, sy + r + 4}};
         if (state.blocked) {
             draw_icon(list, "lock", {d > 0 ? lens_x1 + 10 : lens_x0 - 10, sy - side * (r + 6)}, std::max(13.0f, U * 0.6f), named("blocked"), bg);
@@ -915,6 +928,23 @@ Geometry draw(ImDrawList* list, const ImRect& rect, const Layout& layout, const 
             const ImRect nb = text(list, f_st, a, e.right ? "rb" : "lb", rgb(226, 232, 240), e.name);
             text(list, f_sec, {a.x, nb.Max.y + 4}, e.right ? "rt" : "lt", rgb(140, 148, 160), e.info);
         }
+    }
+    for (const auto& crossing : layout.crossings) {
+        const ImVec2 p = G(crossing.at);
+        const auto state = st.crossings.find(crossing.uid);
+        const bool known = state != st.crossings.end();
+        const std::uint8_t value = known ? state->second : 0;
+        const ImU32 lamp = !known ? rgb(125, 132, 142)
+                                  : value == 2 ? rgb(235, 55, 55)
+                                  : value == 1 ? rgb(245, 190, 45)
+                                               : rgb(55, 205, 105);
+        const float radius = std::max(4.0f, U * 0.28f);
+        list->AddCircleFilled(p, radius + 2.0f, rgb(18, 20, 24), 20);
+        list->AddCircleFilled(p, radius, lamp, 20);
+        list->AddCircle(p, radius, rgb(235, 235, 235), 20, 1.2f);
+        char uid[24]{};
+        std::snprintf(uid, sizeof(uid), "%u", crossing.uid);
+        text(list, f_sec, {p.x + radius + 3.0f, p.y - radius - 2.0f}, "lt", rgb(235, 235, 235), uid);
     }
     for (const auto& m : layout.direction_marks) {
         int d = m.normal_dir;

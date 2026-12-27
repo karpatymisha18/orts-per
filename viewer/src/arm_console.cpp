@@ -107,6 +107,15 @@ public:
     [[nodiscard]] std::string address() const override { return address_; }
     [[nodiscard]] std::unique_ptr<sim::Wire> wire() override { return std::make_unique<GameWire>(slot_); }
     [[nodiscard]] double round_trip_ms() const override { return *slot_ ? (*slot_)->round_trip_ms() : -1.0; }
+    [[nodiscard]] std::vector<net::CrossingStatePacket> crossings() const override {
+        std::vector<net::CrossingStatePacket> out;
+        if (const auto* session = *slot_)
+            for (const auto& [_, state] : session->crossing_states()) out.push_back(state);
+        return out;
+    }
+    bool send_crossing_command(const std::uint32_t uid, const net::CrossingCommandKind command) override {
+        return *slot_ && (*slot_)->send_crossing_command(uid, command);
+    }
 
 private:
     Slot slot_;

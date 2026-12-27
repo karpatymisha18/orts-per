@@ -80,6 +80,43 @@ const std::string yg_assembly =
     "MOV AX,next_state\r\nMOV BX,5\r\nCMPE AX,BX\r\nMOV BX,next_state\r\nMOV CX,6\r\nCMPE BX,CX\r\nOR AX,BX\r\n"
     "JZ if2\r\nMOV BX,4\r\nMOV draw_state,BX\r\nJMP else2\r\n:if2\r\n:else2\r\n:else1\r\nJMP else0\r\n:if0\r\n:else0\r\n";
 
+void test_signal_block_system() {
+    using formats::SignalBlockSystem;
+    check(formats::signal_block_system("predupr") == SignalBlockSystem::semi_automatic, "НАБ: predupr");
+    check(formats::signal_block_system("PREDUP_ABC") == SignalBlockSystem::semi_automatic, "НАБ: predup* is case-insensitive");
+    check(formats::signal_block_system("T_Head_YG") == SignalBlockSystem::semi_automatic, "НАБ: T_Head_YG");
+    check(formats::signal_block_system("T_Head_PS45_YG") == SignalBlockSystem::semi_automatic, "НАБ: T_Head_PS45_YG");
+    check(formats::signal_block_system("T_Head_YG_R") == SignalBlockSystem::unknown, "NORMAL T_Head_YG_R is not НАБ");
+    check(formats::signal_block_system("T_Head_YG_RW") == SignalBlockSystem::unknown, "NORMAL T_Head_YG_RW is not НАБ");
+    check(formats::signal_block_system("T_Head_YGR") == SignalBlockSystem::automatic, "АБ: T_Head_YGR");
+    formats::SignalType normal_yg;
+    normal_yg.name = "t_head_yg_r";
+    normal_yg.function = formats::SignalFunction::normal;
+    check(formats::signal_block_system(normal_yg) == SignalBlockSystem::unknown, "parsed NORMAL YG head is not НАБ");
+    formats::SignalType distance_yg;
+    distance_yg.name = "t_head_yg";
+    distance_yg.function = formats::SignalFunction::distance;
+    check(formats::signal_block_system(distance_yg) == SignalBlockSystem::semi_automatic, "parsed DISTANCE YG head proves НАБ");
+    check(formats::signal_block_system("PredVhod") == SignalBlockSystem::automatic, "АБ: PredVhod");
+    check(formats::signal_block_system("prodABC") == SignalBlockSystem::automatic, "АБ: prod*");
+    check(formats::signal_block_system("t_head_yrg") == SignalBlockSystem::automatic, "АБ: t_head_yrg");
+    check(formats::signal_block_system("T_HEAD_YGR") == SignalBlockSystem::automatic, "АБ: t_head_ygr");
+    check(formats::signal_block_system("proh3L_AB3") == SignalBlockSystem::automatic, "АБ: proh3L family");
+    check(formats::signal_block_system("some_other_signal") == SignalBlockSystem::unknown, "unlisted script is not guessed");
+    formats::SignalType route_override;
+    route_override.name = "custom_signal_family";
+    route_override.block_system = SignalBlockSystem::automatic;
+    check(formats::signal_block_system(route_override) == SignalBlockSystem::automatic,
+          "explicit route setting overrides an unrecognised signal family");
+    route_override.block_system = SignalBlockSystem::semi_automatic;
+    check(formats::signal_block_system(route_override) == SignalBlockSystem::semi_automatic,
+          "explicit НАБ route setting overrides an АБ-like name");
+    route_override.block_system = SignalBlockSystem::unknown;
+    route_override.name = "T_Head_YG";
+    check(formats::signal_block_system(route_override) == SignalBlockSystem::semi_automatic,
+          "unknown explicit setting falls back to signal-family detection");
+}
+
 void test_compiler() {
     const auto file = formats::compile_signal_scripts(yg_source);
     check(file.scripts.size() == 1, "one script");
@@ -638,6 +675,11 @@ void test_signal_names() {
     check(std::abs(z_of(0) - 600.0) < 0.01 && std::abs(z_of(1) - 620.0) < 0.01 && std::abs(z_of(2) - 637.0) < 0.01 &&
               std::abs(z_of(3) - 655.0) < 0.01,
           "places: 600, moved 620; 637, moved from the 635 m step to 655");
+    const auto moved_first = simulation::rts_moved_track_place(*network, objects[1].node, network->database().items[objects[1].items.front()], network.get());
+    const auto moved_second = simulation::rts_moved_track_place(*network, objects[3].node, network->database().items[objects[3].items.front()], network.get());
+    check(moved_first && moved_first->node == objects[1].node && std::abs(moved_first->offset - 620.0) < 0.01 &&
+              moved_second && moved_second->node == objects[3].node && std::abs(moved_second->offset - 655.0) < 0.01,
+          "moved signal positions retain the exact TrackTraveller node and offset");
 
     // The file as rts_server.exe writes it: a unit per object, in order,
     // the shunting signals named.
@@ -875,6 +917,7 @@ void test_uspensk_names(const std::filesystem::path& root) {
 } // namespace
 
 int main(int argc, char* argv[]) {
+    test_signal_block_system();
     test_compiler();
     test_system();
     test_other_train();

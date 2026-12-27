@@ -59,6 +59,8 @@ enum class Aspect : std::uint8_t {
 struct SignalState {
     std::optional<Aspect> aspect; // none: closed (red; a shunting signal blue, a block signal green)
     bool blocked = false;
+    bool arrival_proved = false; // НАБ's ФП, shown as a separate white lamp
+    bool nab_entry = false; // this entry signal belongs to a НАБ stretch; show its НП/ЧП lamp even while off
 };
 
 struct RouteState {
@@ -98,6 +100,7 @@ struct Pick {
 struct LiveState {
     std::map<std::string, SwitchState, std::less<>> switches; // missing: plus, or as its route sets it
     std::map<std::string, SignalState, std::less<>> signals;
+    std::map<std::uint32_t, std::uint8_t> crossings; // server state: 0 open, 1 warning, 2 closed
     std::set<std::string, std::less<>> occupied;
     std::set<std::string, std::less<>> nodata;
     bool nodata_all = false;

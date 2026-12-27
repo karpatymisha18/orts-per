@@ -63,12 +63,21 @@ struct RouteNames {
     std::map<std::string, Station> stations; // by the derivation's key (DerivedStation::key)
 };
 
+struct BlockSystemOverride {
+    std::string station_a;
+    std::string station_b;
+    std::string track;
+    StretchBlockSystem system = StretchBlockSystem::unknown;
+};
+
 struct RouteBuildOptions {
     double fouling_m = 50.0; // from a switch to the joint assumed on its way
     double joint_m = 3.0;    // signals this close stand at one joint
     // The diamond crossings (RouteTrack::diamonds): over one only one route at a time (Infrastructure::
     // crossings). Off: none (only for comparing).
     bool diamonds = true;
+    // Explicit settings read from the route's .rtsdb by the OpenRTS editor.
+    std::vector<BlockSystemOverride> block_systems;
     RouteSearch search{.max_edges = 400, .max_variants = 3, .variant_slack = 2, .max_visits = 64, .max_crossover_mm = 150000};
 };
 

@@ -1,4 +1,5 @@
 #include <openrts/simulation/track_network.hpp>
+#include <openrts/formats/route_world.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -22,8 +23,9 @@ void TrackNetwork::set_rail_joint_layout(const RailJointLayout layout) {
     rail_joints_.set_layout(layout, lengths);
 }
 
-TrackNetwork::TrackNetwork(formats::TrackDatabase database, formats::TrackSectionLibrary sections)
-    : database_(std::move(database)), sections_(std::move(sections)) {
+TrackNetwork::TrackNetwork(formats::TrackDatabase database, formats::TrackSectionLibrary sections,
+                           std::vector<LevelCrossing> crossings)
+    : database_(std::move(database)), sections_(std::move(sections)), crossings_(std::move(crossings)) {
     nodes_.resize(database_.nodes.size());
     for (const auto& source : database_.nodes) {
         if (source.index == 0) continue;
@@ -99,7 +101,62 @@ std::unique_ptr<TrackNetwork> TrackNetwork::load(const core::Vfs& vfs, const cor
         if (error) *error = "track database: " + database.error;
         return nullptr;
     }
-    return std::make_unique<TrackNetwork>(std::move(database), std::move(sections));
+
+    // Do not construct a graph with zero-length placeholders for missing
+    // section definitions: that produces a route which appears to load but
+    // has broken geometry and unreliable item-to-track bindings.
+    std::vector<std::uint32_t> missing_sections;
+    std::vector<std::uint32_t> missing_shapes;
+    for (const auto& node : database.nodes) {
+        if (node.kind == formats::TrackNodeKind::vector) {
+            for (const auto& placement : node.sections) {
+                if (!sections.section(placement.section) &&
+                    std::find(missing_sections.begin(), missing_sections.end(), placement.section) == missing_sections.end())
+                    missing_sections.push_back(placement.section);
+            }
+        } else if (node.kind == formats::TrackNodeKind::junction && !sections.shape(node.junction_shape) &&
+                   std::find(missing_shapes.begin(), missing_shapes.end(), node.junction_shape) == missing_shapes.end()) {
+            missing_shapes.push_back(node.junction_shape);
+        }
+    }
+    if (!missing_sections.empty() || !missing_shapes.empty()) {
+        std::string message = "the route's tsection.dat library is incomplete: ";
+        if (!missing_sections.empty()) {
+            message += "missing TrackSection IDs ";
+            for (std::size_t i = 0; i < missing_sections.size() && i < 12; ++i) {
+                if (i) message += ", ";
+                message += std::to_string(missing_sections[i]);
+            }
+            if (missing_sections.size() > 12) message += ", ...";
+            message += ". ";
+        }
+        if (!missing_shapes.empty()) {
+            message += "missing TrackShape IDs ";
+            for (std::size_t i = 0; i < missing_shapes.size() && i < 12; ++i) {
+                if (i) message += ", ";
+                message += std::to_string(missing_shapes[i]);
+            }
+            if (missing_shapes.size() > 12) message += ", ...";
+            message += ". ";
+        }
+        message += "Add the missing definitions to ROUTES/<route>/tsection.dat or install the required XTracks 3.20 definitions in GLOBAL/tsection.dat.";
+        if (error) *error = std::move(message);
+        return nullptr;
+    }
+
+    std::vector<LevelCrossing> crossings;
+    if (const auto world = route.resolve("WORLD")) {
+        for (const auto& entry : vfs.list(*world)) {
+            if (entry.directory || core::fold_case(entry.path.extension()) != ".w") continue;
+            auto tile = formats::load_world_tile(vfs, entry.path);
+            if (!tile.ok()) continue;
+            for (const auto& object : tile.objects) {
+                if (object.kind != formats::WorldObjectKind::level_crossing || object.rail_items.empty()) continue;
+                crossings.push_back({object.uid, object.rail_items});
+            }
+        }
+    }
+    return std::make_unique<TrackNetwork>(std::move(database), std::move(sections), std::move(crossings));
 }
 
 const NetworkNode* TrackNetwork::node(const std::uint32_t index) const {

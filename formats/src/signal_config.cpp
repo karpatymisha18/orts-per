@@ -53,6 +53,16 @@ void read_type(const TextNode& node, SignalConfig& config) {
     }
     if (const auto* texture = node.child("signallighttex")) type.light_texture = value(*texture, 0);
     type.semaphore = has_flag(node, "semaphore");
+    // Optional OpenRTS extension in sigcfg.dat. It lets a route author
+    // identify a non-standard signal family without relying on its name.
+    if (const auto* block = node.child("signalblocksystem")) {
+        const auto system = lower_ascii(value(*block, 0));
+        type.block_system = system == "ab" || system == "automatic" ? SignalBlockSystem::automatic
+            : system == "nab" || system == "semi_automatic" || system == "semiautomatic"
+                ? SignalBlockSystem::semi_automatic : SignalBlockSystem::unknown;
+        if (type.block_system == SignalBlockSystem::unknown)
+            config.warnings.push_back("signal type " + type.display_name + ": unknown SignalBlockSystem " + system);
+    }
     if (const auto* lights = node.child("signallights")) {
         for (const auto& light : lights->children) {
             if (light.name != "signallight") continue;
@@ -159,6 +169,34 @@ std::string signal_name_key(const std::string_view name) {
         }
     }
     return result;
+}
+
+SignalBlockSystem signal_block_system(const std::string_view name) {
+    const auto key = signal_name_key(name);
+    // Check the explicit АБ families first: T_Head_YGR must never be
+    // mistaken for the similarly named НАБ family T_Head_YG*.
+    if (key.starts_with("predvhod") || key.starts_with("prod") || key == "t_head_yrg" || key.starts_with("t_head_ygr") ||
+        key.starts_with("proh3l"))
+        return SignalBlockSystem::automatic;
+    // НАБ warning heads are not the whole T_Head_YG* prefix family:
+    // Savelovo_2's T_Head_YG is DISTANCE, but T_Head_YG_R and
+    // T_Head_YG_RW are NORMAL main signals. Keep the name-only fallback
+    // deliberately exact; callers with a parsed SignalType can also use
+    // its SignalFnType below.
+    if (key.starts_with("predup") || key == "t_head_yg" || key == "t_head_ps45_yg")
+        return SignalBlockSystem::semi_automatic;
+    return SignalBlockSystem::unknown;
+}
+
+SignalBlockSystem signal_block_system(const SignalType& type) {
+    // A route-authored setting wins. For parsed signal types, DISTANCE is
+    // authoritative for the YG warning-head family; a NORMAL T_Head_YG_R
+    // must not be mistaken for НАБ merely because its name shares a prefix.
+    if (type.block_system != SignalBlockSystem::unknown) return type.block_system;
+    if (type.function == SignalFunction::distance &&
+        (type.name == "t_head_yg" || type.name == "t_head_ps45_yg"))
+        return SignalBlockSystem::semi_automatic;
+    return signal_block_system(type.name);
 }
 
 std::optional<SignalAspect> signal_aspect_from_name(const std::string_view name) {

@@ -316,13 +316,6 @@ void LineDesk::act(const std::string& action) {
             send(sg::Handover{*id, st.stations[ix(*id)].request_user, sg::Role::dsp});
     } else if (const auto i4 = after("lined.decline:")) {
         if (const auto id = station_at(*i4)) send(sg::RequestControl{*id, false});
-    } else if (const auto ids = after("lined.dir:")) {
-        std::size_t s = 0, t = 0;
-        if (pair_of(*ids, s, t) && s < in.stretches.size()) send(sg::ChangeDirection{static_cast<sg::StretchId>(s), static_cast<std::uint8_t>(t)});
-    } else if (const auto ids2 = after("lined.consent:")) {
-        std::size_t s = 0, t = 0;
-        int on = 1;
-        if (pair_of(*ids2, s, t, &on) && s < in.stretches.size()) send(sg::GiveConsent{static_cast<sg::StretchId>(s), static_cast<std::uint8_t>(t), on != 0});
     }
 }
 
@@ -365,45 +358,38 @@ void LineDesk::draw(const Fonts& fonts, const double time, const bool bar) {
             bar_.commands.push_back(std::move(c));
         };
         add(tr("Open the station"), tr("a double click"));
-        add(tr("Change of direction"), "F8");
         add(tr("Hand over control"), "F7");
         add(tr("Train graph"), "F4");
         add(tr("Selector"), "F6");
         const bool noticed = !notice_.empty() && time < notice_until_;
         bar_.mode = client_.link ? tr("Mode: the line") : tr("No link to the server");
         bar_.mode_tone = !client_.link ? Tone::error : noticed ? notice_tone_ : Tone::normal;
-        bar_.mode_hint = noticed ? notice_ : std::string(tr("LMB chooses a station or a stretch's track; a double click on a station opens its diagram"));
+        bar_.mode_hint = noticed ? notice_ : std::string(tr("LMB chooses a station; a double click opens its diagram"));
         command_bar(bar_, fonts);
         int clicked = -1;
         for (std::size_t i = 0; i < bar_.commands.size(); ++i)
             if (bar_.commands[i].chosen) clicked = static_cast<int>(i);
         const auto& io = ImGui::GetIO();
         if (!io.WantTextInput && client_.link) {
-            if (key_pressed(ImGuiKey_F8)) clicked = 1;
-            if (key_pressed(ImGuiKey_F7)) clicked = 2;
-            if (key_pressed(ImGuiKey_F4)) clicked = 3;
-            if (key_pressed(ImGuiKey_F6)) clicked = 4;
+            if (key_pressed(ImGuiKey_F7)) clicked = 1;
+            if (key_pressed(ImGuiKey_F4)) clicked = 2;
+            if (key_pressed(ImGuiKey_F6)) clicked = 3;
         }
         if (clicked == 0) {
             if (const auto id = chosen_station()) open_station = *id;
             else note(tr("Choose a station on the line first"));
         } else if (clicked == 1) {
-            if (const auto t = chosen_track()) send(sg::ChangeDirection{t->first, t->second});
-            else note(tr("Choose a track of a stretch on the line first"));
-        } else if (clicked == 2) {
             if (const auto id = chosen_station(); id && valid && !client_.hello().you.answers_for(*id)) {
                 note(tr("The station is in another dispatch section: its own DNC commands it"));
             } else if (id && valid) {
-                const auto& s = st.stations[ix(*id)];
-                if (s.request_user != 0) send(sg::Handover{*id, s.request_user, sg::Role::dsp});
-                else if (s.control != sg::Control::dc) send(sg::Handover{*id, 0, sg::Role::dnc});
+                const auto& station = st.stations[ix(*id)];
+                if (station.request_user != 0) send(sg::Handover{*id, station.request_user, sg::Role::dsp});
+                else if (station.control != sg::Control::dc) send(sg::Handover{*id, 0, sg::Role::dnc});
                 else note(tr("The station is under central control already; it goes to a DSP when he asks for it"));
-            } else {
-                note(tr("Choose a station on the line first"));
-            }
-        } else if (clicked == 3) {
+            } else note(tr("Choose a station on the line first"));
+        } else if (clicked == 2) {
             graph_asked = true;
-        } else if (clicked == 4) {
+        } else if (clicked == 3) {
             selector_asked = true;
         }
     }
@@ -425,8 +411,6 @@ void LineDesk::draw(const Fonts& fonts, const double time, const bool bar) {
         tools[2].width = 176.0f;
         tools[2].action = "line.zoom";
         draw_items(tools, context);
-        const float legend = line_legend_height(6, ImGui::GetContentRegionAvail().x) + ImGui::GetStyle().ItemSpacing.y;
-        draw_line(view_, context, {0.0f, std::max(120.0f, ImGui::GetContentRegionAvail().y - legend)});
         draw_line_legend(context, 6, +1);
     }
     ImGui::End();
@@ -454,14 +438,6 @@ void LineDesk::draw(const Fonts& fonts, const double time, const bool bar) {
                                  own ? trf("Controlled by: %s", holder(client_, s).c_str())
                                      : trf("Controlled by: %s. Another dispatch section: its own DNC commands it.", holder(client_, s).c_str()),
                                  std::move(buttons)));
-        } else if (const auto t = chosen_track()) {
-            const auto& stretch = in.at(t->first);
-            const auto& state = st.stretches[ix(t->first)][t->second];
-            const auto to = state.dir > 0 ? stretch.b : stretch.a;
-            const std::string ids = std::to_string(ix(t->first)) + ":" + std::to_string(t->second);
-            cards.push_back(card(Tone::info, trf("Chosen: stretch %s, track %s", stretch.name.c_str(), stretch.tracks[t->second].name.c_str()),
-                                 to == sg::StationId::none ? std::string(tr("Direction: to the line's end")) : trf("Direction: towards %s", in.at(to).name.c_str()),
-                                 {button_item(tr("Change its direction"), "lined.dir:" + ids)}));
         }
         for (std::size_t i = 0; i < in.stations.size(); ++i) {
             const auto& s = st.stations[i];
@@ -480,21 +456,6 @@ void LineDesk::draw(const Fonts& fonts, const double time, const bool bar) {
                 ++alarms_;
             }
         }
-        for (std::size_t s = 0; s < in.stretches.size(); ++s)
-            for (std::size_t k = 0; k < in.stretches[s].tracks.size(); ++k) {
-                const auto& t = st.stretches[s][k];
-                if (t.asked == 0 || t.changing_until != 0) continue;
-                const auto sender = t.dir > 0 ? in.stretches[s].a : in.stretches[s].b;
-                const std::string ids = std::to_string(s) + ":" + std::to_string(k);
-                std::vector<Item> buttons;
-                if (sender != sg::StationId::none && client_.commands(sender)) {
-                    buttons.push_back(button_item(tr("Give consent"), "lined.consent:" + ids + ":1"));
-                    buttons.push_back(button_item(tr("Refuse the consent"), "lined.consent:" + ids + ":0"));
-                }
-                cards.push_back(card(Tone::warn, trf("%s, track %s: a change of direction is asked", in.stretches[s].name.c_str(), in.stretches[s].tracks[k].name.c_str()),
-                                     sender == sg::StationId::none ? std::string() : trf("It waits for the consent of %s.", in.at(sender).name.c_str()), std::move(buttons)));
-                ++alarms_;
-            }
         for (std::size_t i = 0; i < in.switches.size(); ++i) {
             const auto& w = st.switches[i];
             if (!w.run_through && w.position != sg::Position::lost) continue;
@@ -512,7 +473,7 @@ void LineDesk::draw(const Fonts& fonts, const double time, const bool bar) {
     }
     if (ImGui::Begin((trf("Requests and alarms (%d)", alarms_) + "###line_alerts").c_str())) {
         if (!valid) ui::wrapped_hint(tr("No data yet."));
-        else if (cards.empty()) ui::wrapped_hint(tr("No requests and no alarms. Choose a station or a stretch's track on the line to see its commands here."));
+        else if (cards.empty()) ui::wrapped_hint(tr("No requests and no alarms. Choose a station on the line to see its commands here."));
         draw_blocks(cards, context);
     }
     ImGui::End();
@@ -546,34 +507,6 @@ void LineDesk::draw(const Fonts& fonts, const double time, const bool bar) {
                 ui::wrapped_text(place_of(in, t).c_str());
                 ImGui::TableNextColumn();
                 ImGui::TextUnformatted(t.standing ? tr("stands") : tr("runs"));
-            }
-            ImGui::EndTable();
-        }
-        if (valid && ImGui::BeginTable("##stretches", 3, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg)) {
-            ImGui::TableSetupColumn(tr("Stretch"), ImGuiTableColumnFlags_WidthStretch);
-            ImGui::TableSetupColumn(tr("Track I"), ImGuiTableColumnFlags_WidthStretch);
-            ImGui::TableSetupColumn(tr("Track II"), ImGuiTableColumnFlags_WidthStretch);
-            ImGui::TableHeadersRow();
-            for (std::size_t s = 0; s < in.stretches.size(); ++s) {
-                const auto& stretch = in.stretches[s];
-                ImGui::TableNextRow();
-                ImGui::TableNextColumn();
-                ImGui::TextUnformatted(stretch.name.c_str());
-                for (std::size_t k = 0; k < 2; ++k) {
-                    ImGui::TableNextColumn();
-                    if (k >= stretch.tracks.size()) continue;
-                    const auto& t = st.stretches[s][k];
-                    int busy = 0;
-                    for (const auto section : stretch.tracks[k].sections) busy += st.sections[ix(section)].occupancy != sg::Occupancy::free ? 1 : 0;
-                    const auto to = t.dir > 0 ? stretch.b : stretch.a;
-                    std::string text = to == sg::StationId::none ? std::string(tr("to the line's end")) : trf("towards %s", in.at(to).name.c_str());
-                    text += busy > 0 ? trf("; occupied %d of %d", busy, static_cast<int>(stretch.tracks[k].sections.size())) : std::string("; ") + tr("free");
-                    const bool pending = t.asked != 0 || t.changing_until != 0;
-                    if (pending) text += std::string("; ") + (t.changing_until != 0 ? tr("the direction is changing") : tr("a change waits for consent"));
-                    ImGui::PushStyleColor(ImGuiCol_Text, tone_colour(pending ? Tone::warn : Tone::normal));
-                    ui::wrapped_text(text.c_str());
-                    ImGui::PopStyleColor();
-                }
             }
             ImGui::EndTable();
         }

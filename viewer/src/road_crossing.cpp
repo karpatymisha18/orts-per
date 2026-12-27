@@ -17,7 +17,14 @@ RoadCrossingHold road_crossing_hold(const RoadCrossingCar& car, RoadCrossingChoi
         return {.hold = true, .gap = gap};
     }
 
-    if (choice.passes == crossing.item) return {};
+    // A decision to pass is valid only during the warning phase. Once the
+    // barriers are fully closed, the closed crossing wins over an earlier
+    // "could not stop" decision (and over a car approaching from either end
+    // of its own spawner's route).
+    if (choice.passes == crossing.item) {
+        if (crossing.state != 2) return {};
+        choice.passes = 0;
+    }
     const float half = (std::max)(crossing.half_width, 5.0f);
     const double entry = crossing.at - half;
     const double exit = crossing.at + half;
@@ -36,9 +43,10 @@ RoadCrossingHold road_crossing_hold(const RoadCrossingCar& car, RoadCrossingChoi
     const float gap = static_cast<float>(hold - car.along);
     if (choice.stops != crossing.item) {
         const float stopping = car.speed * car.speed / (2.0f * (std::max)(car.deceleration, 0.1f));
-        if (stopping > (std::max)(gap, 0.0f)) {
-            // Cannot stop where it should: it passes, as a driver already on
-            // the way would, and does not change its mind.
+        if (stopping > (std::max)(gap, 0.0f) && crossing.state != 2) {
+            // During warning, a car which can no longer stop may clear the
+            // crossing before the barriers close. A fully closed crossing
+            // never grants that permission.
             choice.passes = crossing.item;
             return {};
         }

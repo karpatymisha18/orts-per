@@ -107,8 +107,13 @@ namespace openrts::signalling {
 // the direction stands 5 minutes or until a train has gone over the track,
 // his refusal 5 minutes (rules 11 to 13: a minute); on a track both ways run
 // on, the train that has waited longer goes first once it is free.
+// Rules 15 (2026-12-26): on semi-automatic stretches only, the arrival relay
+// ФП is proved by the ordered occupancy of 1ІД, overlap with 2ІД, then the
+// clearing of 1ІД while 2ІД remains occupied. ФП is latched until НДП/ЧДП;
+// sealed НИФП/ЧИФП may set it with a responsible confirmation. Automatic
+// block stretches never use this detector.
 inline constexpr int format_version = 3;
-inline constexpr int rules_version = 14;
+inline constexpr int rules_version = 15;
 
 [[nodiscard]] core::json5::Value state_value(const State& state, const Infrastructure& infra);
 // Empty on success, else what is wrong.

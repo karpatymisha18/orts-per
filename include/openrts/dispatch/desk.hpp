@@ -55,6 +55,8 @@ public:
     // bar: the command bar and its keys are this desk's (the ДНЦ's line has
     // the bar while its own tab is the one shown).
     void draw(const Fonts& fonts, double time, bool bar = true);
+    // Server-owned crossing lamps are overlaid after the local interlocking state is built.
+    void set_crossing_states(std::map<std::uint32_t, std::uint8_t> states) { crossing_states_ = std::move(states); }
 
     [[nodiscard]] signalling::StationId station() const noexcept { return station_; }
     [[nodiscard]] bool commands() const { return client_.commands(station_); }
@@ -175,6 +177,7 @@ private:
     [[nodiscard]] std::optional<diagram::Pick> pick_of(const signalling::ObjectRef& object) const;
 
     Client& client_;
+    std::map<std::uint32_t, std::uint8_t> crossing_states_;
     signalling::StationId station_;
     diagram::Layout layout_; // its own copy: the stretches' arrows follow their direction
     Directive directive_ = Directive::train_route;

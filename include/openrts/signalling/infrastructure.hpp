@@ -93,6 +93,10 @@ struct Switch {
 
 enum class SignalKind : std::uint8_t { entry, exit, block, shunt, route };
 
+// The block system belongs to a stretch track, not to its direction or a signal name.
+// ALS-only borders do not count as real intermediate block signals.
+enum class StretchBlockSystem : std::uint8_t { unknown, automatic, semi_automatic };
+
 struct Signal {
     std::string key;
     std::string name;
@@ -101,6 +105,7 @@ struct Signal {
     SignalKind kind = SignalKind::exit;
     bool wrong_track = false; // an entry from the wrong track (НД, ЧД)
     bool als_only = false;    // no mast: a block's border for trains running by the cab signal
+    bool preliminary = false; // a pre-entry/warning mast stays lit when the stretch is used in the opposite direction
     std::string lenses;
     StationId station = StationId::none;
     StretchId stretch = StretchId::none;
@@ -196,9 +201,12 @@ struct Station {
 struct StretchTrack {
     std::string name;                // "I", "II"
     std::int8_t normal_dir = +1;     // the way it runs by default
-    // A one-way automatic block (односторонняя АБ): the track's direction is not changed. A line's file says
-    // so of a stretch (`one_way: true`); in the hash only where set, so the lines written before keep theirs.
+    // A line's one-way restriction: the track's direction is not changed. This flag describes
+    // direction control only; it does not identify the signalling system (АБ or НАБ).
     bool one_way = false;
+    StretchBlockSystem block_system = StretchBlockSystem::unknown;
+    std::uint32_t automatic_signal_count = 0; // real intermediate АБ signals on this track
+    std::uint32_t nab_signal_count = 0;       // НАБ warning/preliminary masts on this track
     std::vector<SectionId> sections; // a → b
     std::vector<SignalId> signals;   // all on it
 };

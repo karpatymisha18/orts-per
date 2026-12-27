@@ -22,7 +22,8 @@ SignalKind kind_of(const signalling::SignalFunction f) {
     case signalling::SignalFunction::entry: return SignalKind::entry;
     case signalling::SignalFunction::exit: return SignalKind::exit;
     case signalling::SignalFunction::route: return SignalKind::route;
-    case signalling::SignalFunction::block: return SignalKind::block;
+    case signalling::SignalFunction::block:
+    case signalling::SignalFunction::pre_entry: return SignalKind::block;
     case signalling::SignalFunction::shunt:
     case signalling::SignalFunction::other: return SignalKind::shunt;
     }
@@ -162,14 +163,14 @@ Slice slice(const signalling::RouteTrack& t, const signalling::DerivedStation& s
             if (sn.kind == Slice::Node::Kind::end && sn.edges[0] == no_edge) sn.edges[0] = ei;
         }
     }
-    // The signals on the edges, named ones only (an unnamed one is a logical
-    // head or a marker: nothing a dispatcher sets).
+    // Put every physical route signal object on the station slice. Its
+    // displayed name remains exclusively the RTSDB SignalUnit name; an
+    // unnamed unit is drawn as a mast without inventing a TDB model label.
     std::map<std::uint32_t, std::vector<std::uint32_t>> edges_of_piece;
     for (std::uint32_t ei = 0; ei < out.edges.size(); ++ei) edges_of_piece[out.edges[ei].tdb].push_back(ei);
     std::map<int, int> signal_of; // RouteTrack signal -> slice signal
     for (std::uint32_t si = 0; si < t.signals.size(); ++si) {
         const auto& s = t.signals[si];
-        if (s.name.empty()) continue;
         const auto it = edges_of_piece.find(t.pieces[s.piece].tdb);
         if (it == edges_of_piece.end()) continue;
         for (const auto ei : it->second) {

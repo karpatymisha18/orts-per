@@ -7,7 +7,7 @@ name: Build
 
 on:
   push:
-    branches: [master, migration/openrts-v0.76.1-crossings]
+    branches: [master, migration/openrts-v0.76.1-crossings, port/crossings-v0761-integrated]
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -119,6 +119,30 @@ jobs:
       - name: Build
         run: cmake --build build --config Release --parallel
 
+      - name: Diagnose native module PE architecture
+        if: always()
+        shell: pwsh
+        run: |
+          $dll = "build/sdk-native-hello/Release/hello.win64.dll"
+          $test = "build/tests/Release/openrts_native_module_test.exe"
+          foreach ($path in @($dll, $test)) {
+            if (-not (Test-Path $path)) {
+              Write-Error "Expected native-module test file is missing: $path"
+              exit 1
+            }
+            Write-Host "`n===== PE headers: $path ====="
+            dumpbin /headers $path | Select-String -Pattern "machine|DLL|characteristics|magic"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if ($path -like "*.dll") {
+              Write-Host "===== Imported DLL dependencies: $path ====="
+              dumpbin /dependents $path
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              Write-Host "===== File hash and size: $path ====="
+              Get-FileHash $path -Algorithm SHA256 | Format-List
+              Get-Item $path | Select-Object FullName, Length | Format-List
+            }
+          }
+
       - name: Compiler cache
         if: always()
         run: sccache --show-stats
@@ -203,9 +227,14 @@ jobs:
             '',
             '6. АРМ ДСП / ДНЦ (пульт диспетчера и его тренажёр): openrts-arm.exe.',
             '   The АРМ ДСП / ДНЦ (the dispatcher console and its trainer): openrts-arm.exe.',
+            '   АБ-тренажёр: openrts-arm.exe --sim --line ".\arm-demo\sim-line.json5".',
+            '   НАБ-тренажёр (отдельная смешанная линия АБ/НАБ): openrts-arm.exe --sim --line ".\arm-demo\nab-training-line.json5".',
             '',
             '7. Лента скоростемера без игры (таблица, профиль, автоанализ): tools\openrts-tape.exe.',
             '   The speed recorder tape without the game (table, profile, analysis): tools\openrts-tape.exe.',
+            '',
+            '8. Редактор графа перегонов АБ / НАБ: tools\openrts-nab-editor.exe.',
+            '   Edit each stretch track as АБ or НАБ and configure both НАБ directions, 1ІД/2ІД and the pedal.',
             '',
             'Подробности / details: INSTALL.md (русский), INSTALL_EN.md (English).'
           ) | Out-File -Encoding utf8BOM "$out/README_FIRST.txt"

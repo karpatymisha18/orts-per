@@ -405,12 +405,21 @@ template <class Ar> void fields(Ar& ar, SignalState& s) {
     ar("shown", s.shown);
     ar("blocked", s.blocked);
     ar("fault", s.fault);
+    ar("arrival_pedal_seen", s.arrival_pedal_seen);
+    ar("arrival_proved", s.arrival_proved);
 }
 template <class Ar> void fields(Ar& ar, StretchTrackState& s) {
     ar("rev", s.rev);
     ar("dir", s.dir, std::int8_t{+1});
     ar("asked", s.asked);
     ar("changing_until", s.changing_until);
+    ar("nab_consent_a_to_b", s.nab_consent_a_to_b);
+    ar("nab_consent_b_to_a", s.nab_consent_b_to_a);
+    ar("nab_call_a", s.nab_call_a);
+    ar("nab_call_b", s.nab_call_b);
+    ar("nab_departed_a_to_b", s.nab_departed_a_to_b);
+    ar("nab_departed_b_to_a", s.nab_departed_b_to_a);
+    ar("nab_aux_count", s.nab_aux_count);
 }
 template <class Ar> void fields(Ar& ar, StationState& s) {
     ar("rev", s.rev);
@@ -712,6 +721,10 @@ Value command_value(const Command& command, const Infrastructure& in) {
             canon::put(v, "cmd", canon::text("direction"));
             put_stretch(b.stretch, b.track);
         }
+        void operator()(const ForceChangeDirection& b) const {
+            canon::put(v, "cmd", canon::text("force_direction"));
+            put_stretch(b.stretch, b.track);
+        }
         void operator()(const GiveConsent& b) const {
             canon::put(v, "cmd", canon::text("consent"));
             put_stretch(b.stretch, b.track);
@@ -756,6 +769,17 @@ Value command_value(const Command& command, const Infrastructure& in) {
             canon::put(v, "cmd", canon::text("consent_beyond"));
             canon::put(v, "instance", enc(c, b.instance));
             canon::put(v, "on", canon::boolean(b.on));
+        }
+        void operator()(const NabArrival& b) const {
+            canon::put(v, "cmd", canon::text("nab_arrival"));
+            canon::put(v, "signal", enc(c, b.entry));
+            if (b.artificial) canon::put(v, "artificial", canon::boolean(true));
+        }
+        void operator()(const NabControl& b) const {
+            canon::put(v, "cmd", canon::text("nab_control"));
+            put_stretch(b.stretch, b.track);
+            canon::put(v, "station", enc(c, b.station));
+            canon::put(v, "action", canon::number(b.action));
         }
     };
     canon::put(v, "as", enc(c, command.actor.role));
@@ -829,6 +853,10 @@ std::string command_from(const Value& v, const Infrastructure& in, Command& comm
         ChangeDirection b;
         stretch(b.stretch, b.track);
         command.body = b;
+    } else if (cmd == "force_direction") {
+        ForceChangeDirection b;
+        stretch(b.stretch, b.track);
+        command.body = b;
     } else if (cmd == "consent") {
         GiveConsent b;
         stretch(b.stretch, b.track);
@@ -873,6 +901,17 @@ std::string command_from(const Value& v, const Infrastructure& in, Command& comm
         ConsentBeyond b;
         get("instance", b.instance);
         b.on = canon::flag(v.find("on"), true);
+        command.body = b;
+    } else if (cmd == "nab_arrival") {
+        NabArrival b;
+        get("signal", b.entry);
+        b.artificial = canon::flag(v.find("artificial"));
+        command.body = b;
+    } else if (cmd == "nab_control") {
+        NabControl b;
+        stretch(b.stretch, b.track);
+        get("station", b.station);
+        b.action = static_cast<std::uint8_t>(canon::integer(v.find("action")));
         command.body = b;
     } else {
         return trf("an unknown command «%s» (%s)", cmd.c_str(), v.where().c_str());
@@ -954,6 +993,7 @@ std::string World::load(const Value& v) {
     m.rng = rng;
     m.next_instance = static_cast<std::uint64_t>(canon::integer(v.find("next_instance"), 1));
     m.st = std::move(st);
+    for (auto& detector : m.nab_detectors) detector.reset(); // a partial three-tact sequence is never resumed from stale field data
     m.confirmations = std::move(confirmations);
     m.inbox.clear();
     m.log.clear();

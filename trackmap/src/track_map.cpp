@@ -810,7 +810,7 @@ TrackMap::Frame TrackMap::draw(const simulation::SignalSystem* signals, const bo
                 if (head.placed) track = network_->point(head.node, head.offset);
                 ImVec2 dir(0.0f, 0.0f);
                 if (track) {
-                    const float heading = track->heading + (head.forward ? 0.0f : 3.14159265f);
+                    const float heading = track->heading + (head.forward ? 3.14159265f : 0.0f);
                     dir = ImVec2(std::sin(heading), -std::cos(heading));
                 }
                 const int w = track && ways[0].placed && dir.x * ways[0].dir.x + dir.y * ways[0].dir.y < 0.0f ? 1 : 0;
@@ -852,7 +852,7 @@ TrackMap::Frame TrackMap::draw(const simulation::SignalSystem* signals, const bo
                     if (!track) continue;
                     const auto q = at(*track);
                     draw->AddLine(way.centre, q, IM_COL32(60, 60, 60, 220), 1.5f);
-                    const float heading = track->heading + (heads[h].forward ? 0.0f : 3.14159265f);
+                    const float heading = track->heading + (heads[h].forward ? 3.14159265f : 0.0f);
                     const ImVec2 dir(std::sin(heading), -std::cos(heading));
                     draw->AddLine(q, ImVec2(q.x + dir.x * mark, q.y + dir.y * mark), way.colour, 2.0f);
                     draw->AddCircleFilled(q, 2.0f, IM_COL32(40, 40, 40, 255));
@@ -984,6 +984,14 @@ TrackMap::Frame TrackMap::draw(const simulation::SignalSystem* signals, const bo
             draw->AddCircleFilled(p, mark.radius, mark.colour);
         }
         if (!mark.letter.empty()) draw->AddText(ImVec2(p.x - 4.0f, p.y - 7.0f), mark.letter_colour, mark.letter.c_str());
+        if (!mark.label.empty() && scale_ > 0.08) {
+            const float label_size = std::clamp(static_cast<float>(scale_ * 5.0), 8.0f, 15.0f);
+            const ImVec2 label_at(p.x + mark.radius + 4.0f, p.y - label_size * 0.5f);
+            const ImVec2 text_size = ImGui::CalcTextSize(mark.label.c_str());
+            draw->AddRectFilled(ImVec2(label_at.x - 2.0f, label_at.y - 1.0f),
+                                ImVec2(label_at.x + text_size.x + 2.0f, label_at.y + label_size + 1.0f), IM_COL32(255, 255, 255, 220));
+            draw->AddText(nullptr, label_size, label_at, IM_COL32(20, 20, 20, 255), mark.label.c_str());
+        }
     }
     // Trains: their cars; the selected one outlined.
     for (const auto& train : trains) {

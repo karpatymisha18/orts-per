@@ -35,6 +35,9 @@ namespace openrts::simulation {
 class TrackNetwork;
 }
 namespace openrts::formats {
+struct SignalConfig;
+}
+namespace openrts::formats {
 struct RouteDatabase;
 }
 
@@ -42,7 +45,7 @@ namespace openrts::signalling {
 
 inline constexpr std::uint32_t no_piece = 0xFFFFFFFFu;
 
-enum class SignalFunction : std::uint8_t { entry, exit, route, shunt, block, other };
+enum class SignalFunction : std::uint8_t { entry, pre_entry, exit, route, shunt, block, other };
 
 [[nodiscard]] const char* to_string(SignalFunction function) noexcept;
 
@@ -80,6 +83,7 @@ struct RouteTrack {
         SignalFunction function = SignalFunction::other;
         std::string lenses;  // top to bottom: Ж З К Б С (yellow, green, red, lunar white, blue)
         bool wrong_track = false; // an entry from the wrong track (НД, ЧД)
+        bool repeater = false; // a visible repeater/pre-entry head; never a physical AB section boundary
         std::uint32_t unit_flags = 0;
         std::vector<std::uint32_t> items; // TDB signal items
     };
@@ -188,7 +192,8 @@ struct RouteStations {
 [[nodiscard]] std::string station_key(std::string_view name);
 
 // The route's track, from its network and route database.
-[[nodiscard]] RouteTrack route_track(const simulation::TrackNetwork& network, const formats::RouteDatabase& database);
+[[nodiscard]] RouteTrack route_track(const simulation::TrackNetwork& network, const formats::RouteDatabase& database,
+                                     const formats::SignalConfig* signal_config = nullptr);
 // Its stations, tracks and parks.
 [[nodiscard]] RouteStations derive_stations(const RouteTrack& track, const simulation::TrackNetwork& network,
                                             const formats::RouteDatabase& database);

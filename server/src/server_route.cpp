@@ -32,6 +32,36 @@ namespace {
 
 [[nodiscard]] std::string lower(std::string_view text) { return core::fold_case(text); }
 
+[[nodiscard]] std::string block_setting_key(std::string_view text) {
+    const std::string folded = ui::search_form(text);
+    std::string key;
+    key.reserve(folded.size());
+    bool pending_space = false;
+    for (const unsigned char c : folded) {
+        if (c == ' ' || c == '\\t' || c == '\\r' || c == '\\n') {
+            pending_space = !key.empty();
+            continue;
+        }
+        if (pending_space) key.push_back(' ');
+        pending_space = false;
+        key.push_back(static_cast<char>(c));
+    }
+    return key;
+}
+
+[[nodiscard]] bool same_block_setting(const formats::RouteBlockSystem& a, const formats::RouteBlockSystem& b) {
+    const auto aa = block_setting_key(a.station_a), ab = block_setting_key(a.station_b);
+    const auto ba = block_setting_key(b.station_a), bb = block_setting_key(b.station_b);
+    return block_setting_key(a.track) == block_setting_key(b.track) &&
+           ((aa == ba && ab == bb) || (aa == bb && ab == ba));
+}
+
+[[nodiscard]] bool same_nab_direction(const formats::RouteNabDirection& a, const formats::RouteNabDirection& b) {
+    return block_setting_key(a.station_from) == block_setting_key(b.station_from) &&
+           block_setting_key(a.station_to) == block_setting_key(b.station_to) &&
+           block_setting_key(a.track) == block_setting_key(b.track);
+}
+
 const formats::TrackDatabase& database_of(const simulation::TrackNetwork& network) { return network.database(); }
 
 // Every world Signal of the route (the shapes' heads come with them).
@@ -217,13 +247,35 @@ std::unique_ptr<ServerRoute> ServerRoute::load(const std::filesystem::path& root
     {
         std::error_code exists_error;
         const auto saved = r.saved_database_path();
+        const auto installed_database = formats::load_route_database(r.vfs_, r.route_);
         if (!r.data_.empty() && std::filesystem::is_regular_file(saved, exists_error)) {
             std::ifstream input(saved, std::ios::binary);
             const std::string bytes((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
             r.route_database_ = formats::parse_route_database(bytes);
             r.notes_.push_back(trf("the route database saved by the server: %s", core::path_text(saved).c_str()));
+            // The NAB editor edits the route's installed .rtsdb. The server's
+            // saved copy contains signal defaults and otherwise takes precedence,
+            // but must not hide newer OpenRTS block-system choices from the route.
+            if (r.route_database_.ok() && installed_database.ok()) {
+                for (const auto& setting : installed_database.block_systems) {
+                    std::erase_if(r.route_database_.block_systems, [&](const auto& old) {
+                        return same_block_setting(old, setting);
+                    });
+                    r.route_database_.block_systems.push_back(setting);
+                }
+                // NAB wiring is maintained by the route editor in the installed
+                // .rtsdb. Merge it into the server's saved signal database just
+                // like the АБ/НАБ choices; otherwise the saved copy masks every
+                // later editor change when the server starts.
+                for (const auto& direction : installed_database.nab_directions) {
+                    std::erase_if(r.route_database_.nab_directions, [&](const auto& old) {
+                        return same_nab_direction(old, direction);
+                    });
+                    r.route_database_.nab_directions.push_back(direction);
+                }
+            }
         } else {
-            r.route_database_ = formats::load_route_database(r.vfs_, r.route_);
+            r.route_database_ = installed_database;
         }
         if (!r.route_database_.ok()) r.notes_.push_back(trf("route database: %s", r.route_database_.error.c_str()));
     }
@@ -326,6 +378,10 @@ bool ServerRoute::save_signal_defaults(std::string& result) {
     const auto& name_of = signal_item_names_;
     formats::RouteDatabase out;
     out.shown_as_normal = signals.shown_as_normal_types();
+    // Saving signal defaults must retain the editor's АБ/НАБ choices and
+    // the explicit detector/pedal wiring; the server does not own these fields.
+    out.block_systems = route_database_.block_systems;
+    out.nab_directions = route_database_.nab_directions;
     for (std::uint32_t u = 0; u < signals.unit_count(); ++u) {
         formats::RouteSignalUnit unit;
         const auto& unit_items = signals.unit_items(u);

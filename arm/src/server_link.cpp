@@ -11,6 +11,7 @@
 #include <atomic>
 #include <deque>
 #include <mutex>
+#include <map>
 #include <string_view>
 #include <thread>
 #include <utility>
@@ -28,6 +29,7 @@ struct ServerLink::Shared {
     std::string error;
     // The selector's talks that came (the window's thread alone: the wire fills it, the workplace takes it).
     std::vector<dispatch::VoicePacket> voice_in;
+    std::map<std::uint32_t, net::CrossingStatePacket> crossing_states;
 };
 
 namespace {
@@ -78,6 +80,11 @@ public:
             // What the game sends a console besides (its map's state, the chat, the radio's talks) is not the
             // АРМ's: left. The selector's talks are.
             for (const auto& package : shared_->connection.receive()) {
+                if (package.id == net::id(net::Package::crossing_state)) {
+                    if (auto crossing = net::decode_crossing_state(package.body))
+                        shared_->crossing_states[crossing->uid] = *crossing;
+                    continue;
+                }
                 if (package.id != net::id(net::Package::openrts_voice)) continue;
                 auto frame = net::decode_voice(package.body);
                 if (!frame || !frame->selector) continue;
@@ -159,6 +166,19 @@ void ServerLink::send_voice(const dispatch::VoicePacket& packet) {
 
 std::vector<dispatch::VoicePacket> ServerLink::take_voice() {
     return std::exchange(shared_->voice_in, {});
+}
+
+std::vector<net::CrossingStatePacket> ServerLink::crossings() const {
+    std::vector<net::CrossingStatePacket> out;
+    out.reserve(shared_->crossing_states.size());
+    for (const auto& [_, state] : shared_->crossing_states) out.push_back(state);
+    return out;
+}
+
+bool ServerLink::send_crossing_command(const std::uint32_t uid, const net::CrossingCommandKind command) {
+    if (state() != State::up) return false;
+    const auto body = net::encode_crossing_command(net::CrossingCommand{.uid = uid, .command = command});
+    return shared_->connection.send(net::id(net::Package::crossing_command), body);
 }
 
 double ServerLink::round_trip_ms() const {
