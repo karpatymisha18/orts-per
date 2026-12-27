@@ -372,13 +372,7 @@ struct Simulator::Impl {
     Impl(std::shared_ptr<const Line> l, const Settings& settings, std::uint64_t seed)
         : line(std::move(l)), in(*line->infra), world(line->infra, settings, seed), directive_due(in.stations.size(), 0),
           accept_due(in.stations.size(), 0), watch(in, *line), receiving(in.sections.size(), 0) {
-        // A real route must use only the explicit .rtsdb → TDB bindings.
-        // If those bindings are absent or invalid, do not silently fall back
-        // to guessing adjacent block sections: that can wire ФП to the wrong
-        // 1ІД/2ІД at a junction. Hand-drawn training lines keep the inferred
-        // entry-signal detector unless they provide explicit bindings.
-        if (!line->route.empty() || !line->nab_detectors.empty())
-            world.set_nab_detectors(line->nab_detectors);
+        if (!line->nab_detectors.empty()) world.set_nab_detectors(line->nab_detectors);
         for (const auto& r : in.routes)
             if (r.kind == RouteKind::train && r.cls == RouteClass::reception && r.destination != SectionId::none)
                 receiving[ix(r.destination)] |= r.dir > 0 ? 1 : 2;
