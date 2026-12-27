@@ -451,6 +451,27 @@ bool World::Impl::step_instance(RouteInstance& inst) {
             changed = true;
         }
     }
+    // НАБ departure starts only when the train has actually passed the
+    // outgoing signal and occupied the first route section. Merely opening
+    // the route must leave ПС/ДС lit and ПО/ПП dark.
+    if (!was_used && entered && inst.phase == Phase::closed_by_train &&
+        r.cls == RouteClass::departure && r.stretch != StretchId::none &&
+        ix(r.stretch) < in.stretches.size() &&
+        r.stretch_track < in.at(r.stretch).tracks.size() &&
+        in.at(r.stretch).tracks[r.stretch_track].block_system == StretchBlockSystem::semi_automatic) {
+        auto& track = st.stretches[ix(r.stretch)][r.stretch_track];
+        if (r.dir > 0) {
+            track.nab_departed_a_to_b = true; // НПО at A; НПП at B
+            track.nab_consent_a_to_b = false; // НПС goes out after the train passes the exit
+        } else {
+            track.nab_departed_b_to_a = true; // ЧПО at B; ЧПП at A
+            track.nab_consent_b_to_a = false; // ЧПС goes out after the train passes the exit
+        }
+        touch(r.stretch, r.stretch_track);
+        say(JournalKind::event, r.station,
+            trf("НАБ: train passed outgoing signal %s; departure indication is set and received consent is cleared",
+                in.at(r.start).name.c_str()));
+    }
     // Sectional release, two-stage: a section frees once the train has
     // occupied it and the next one, and then left it; in the route's order.
     for (std::size_t i = 0; i < n; ++i) {
@@ -855,22 +876,6 @@ void World::Impl::signals() {
         const auto* inst = st.instance(id);
         if (!inst) continue;
         const auto& r = in.at(inst->route);
-        if (r.cls == RouteClass::departure && r.stretch != StretchId::none &&
-            ix(r.stretch) < in.stretches.size() && r.stretch_track < in.at(r.stretch).tracks.size() &&
-            in.at(r.stretch).tracks[r.stretch_track].block_system == StretchBlockSystem::semi_automatic) {
-            auto& track = st.stretches[ix(r.stretch)][r.stretch_track];
-            if (r.dir > 0) {
-                track.nab_departed_a_to_b = true; // НПО at A; НПП at B
-                track.nab_consent_a_to_b = false; // НПС/ЧПС goes out when the outgoing signal opens
-            } else {
-                track.nab_departed_b_to_a = true; // ЧПО at B; ЧПП at A
-                track.nab_consent_b_to_a = false;
-            }
-            touch(r.stretch, r.stretch_track);
-            say(JournalKind::event, r.station,
-                trf("НАБ: outgoing signal %s opened; departure indication is set and received consent is cleared",
-                    in.at(r.start).name.c_str()));
-        }
         say(JournalKind::event, r.station,
             trf("Signal %s is open: %s", in.at(r.start).name.c_str(), aspect_words(st.signals[ix(r.start)].shown)));
     }
