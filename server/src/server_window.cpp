@@ -3146,7 +3146,7 @@ private:
         sample_traffic();
         // The traffic's columns make the table wider than the window: it
         // scrolls sideways (no text past the window's edge).
-        if (ImGui::BeginTable("users", 9, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX | ImGuiTableFlags_SizingFixedFit,
+        if (ImGui::BeginTable("users", 10, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX | ImGuiTableFlags_SizingFixedFit,
                               ImVec2(0.0f, 240.0f))) {
             ImGui::TableSetupScrollFreeze(1, 1);
             ImGui::TableSetupColumn(tr("nick"));
@@ -3157,6 +3157,7 @@ private:
             ImGui::TableSetupColumn(tr("packets/s in / out"));
             ImGui::TableSetupColumn(tr("in, MB in all"));
             ImGui::TableSetupColumn(tr("out, MB in all"));
+            ImGui::TableSetupColumn(tr("maneuver column"));
             ImGui::TableSetupColumn(tr("address"));
             ImGui::TableHeadersRow();
             for (const auto& user : game.users()) {
@@ -3185,6 +3186,9 @@ private:
                 if (now != traffic_now_.end()) ImGui::Text("%.2f", now->second.bytes_in / (1024.0 * 1024.0));
                 ImGui::TableNextColumn();
                 if (now != traffic_now_.end()) ImGui::Text("%.2f", now->second.bytes_out / (1024.0 * 1024.0));
+                ImGui::TableNextColumn();
+                if (user.maneuver_column != 0)
+                    ImGui::Text("%u: %s", user.maneuver_column, user.maneuver_column_name.c_str());
                 ImGui::TableNextColumn();
                 ImGui::TextUnformatted(user.address.c_str());
             }
