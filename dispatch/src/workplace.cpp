@@ -2282,32 +2282,51 @@ struct Workplace::Impl {
             }
 
             if (track.block_system == sg::StretchBlockSystem::semi_automatic) {
-                // These indications are read from the authoritative interlocking state.
+                // The panel always shows both fixed НАБ lamp groups.  The labels are
+                // apparatus positions, not a parity selector: station A/B only
+                // determines which local command buttons are available below.
                 const bool from_a = station == stretch.a;
                 const bool given = from_a ? current.nab_consent_b_to_a : current.nab_consent_a_to_b;
                 const bool received = from_a ? current.nab_consent_a_to_b : current.nab_consent_b_to_a;
                 const bool departed_out = from_a ? current.nab_departed_a_to_b : current.nab_departed_b_to_a;
                 const bool departed_in = from_a ? current.nab_departed_b_to_a : current.nab_departed_a_to_b;
                 const bool own_call = from_a ? current.nab_call_a : current.nab_call_b;
+                bool arrival_at_a = false;
+                bool arrival_at_b = false;
+                for (const auto signal_id : track.signals) {
+                    if (ix(signal_id) >= in.signals.size() || ix(signal_id) >= st.signals.size()) continue;
+                    const auto& entry = in.at(signal_id);
+                    if (entry.kind != sg::SignalKind::entry || entry.stretch != sid ||
+                        entry.stretch_track != k || !st.signals[ix(signal_id)].arrival_proved) continue;
+                    if (entry.station == stretch.a) arrival_at_a = true;
+                    else if (entry.station == stretch.b) arrival_at_b = true;
+                }
                 const ImVec4 amber(1.0f, 0.78f, 0.20f, 1.0f);
                 const ImVec4 green(0.25f, 0.90f, 0.42f, 1.0f);
-                const ImVec4 red(1.0f, 0.25f, 0.22f, 1.0f);
+                const ImVec4 red(1.0f, 0.22f, 0.18f, 1.0f);
                 const ImVec4 white(0.96f, 0.96f, 0.98f, 1.0f);
                 const ImVec4 dim(0.48f, 0.52f, 0.55f, 1.0f);
                 const auto nab_lamp = [&](const char* label, bool on, const ImVec4& colour) {
                     ImGui::TextColored(on ? colour : dim, "%s %s", on ? "●" : "○", label);
-                    ImGui::SameLine();
                 };
                 ImGui::SeparatorText(tr("Індикація НАБ"));
-                nab_lamp(from_a ? "НДС" : "ЧДС", given, amber);
-                nab_lamp(from_a ? "НПС" : "ЧПС", received, green);
-                nab_lamp(from_a ? "НПО" : "ЧПО", departed_out, red);
-                nab_lamp(from_a ? "НПП" : "ЧПП", departed_in, red);
+                if (ImGui::BeginTable("##nab_lamps", 4, ImGuiTableFlags_SizingStretchSame)) {
+                    ImGui::TableNextColumn(); nab_lamp("НДС", current.nab_consent_b_to_a, amber);
+                    ImGui::TableNextColumn(); nab_lamp("НПС", current.nab_consent_a_to_b, green);
+                    ImGui::TableNextColumn(); nab_lamp("ЧПО", current.nab_departed_b_to_a, red);
+                    ImGui::TableNextColumn(); nab_lamp("ЧПП", arrival_at_a, white);
+                    ImGui::TableNextRow();
+                    ImGui::TableNextColumn(); nab_lamp("ЧДС", current.nab_consent_a_to_b, amber);
+                    ImGui::TableNextColumn(); nab_lamp("ЧПС", current.nab_consent_b_to_a, green);
+                    ImGui::TableNextColumn(); nab_lamp("НПО", current.nab_departed_a_to_b, red);
+                    ImGui::TableNextColumn(); nab_lamp("НПП", arrival_at_b, white);
+                    ImGui::EndTable();
+                }
                 nab_lamp("КВ", own_call, amber);
                 ImGui::NewLine();
 
                 const bool can_control = client->link && client->commands(station);
-                const bool any_departure = departed_out || departed_in;
+                const bool any_departure = current.nab_departed_a_to_b || current.nab_departed_b_to_a;
                 ImGui::BeginDisabled(!can_control || any_departure || given);
                 if (ImGui::SmallButton(tr("Дати згоду")))
                     client->session.send(sg::NabControl{sid, static_cast<std::uint8_t>(k), station, 0});
