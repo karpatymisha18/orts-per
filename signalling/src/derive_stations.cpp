@@ -109,98 +109,60 @@ bool main_number(const std::string_view n) { return starts(n, "I") || starts(n, 
 // Signal function uses both the matched RTSDB SignalUnit (name and
 // UnitFlags) and the TDB signal type. Some route packs identify repeater and
 // warning heads only by their T_Head_* model, not by the signal liter.
-// Restore the v0.76.1 MSTS signal-head lens parser. TDB model names
-// encode the physical lamps; logical heads intentionally return no lenses.
-std::string head_letters(const std::string_view type) {
-    const std::string low = core::fold_case(type);
-    if (starts(low, "t_always") || starts(low, "t_stop") || starts(low, "t_barrier") ||
-        low.find("route") != std::string::npos || low.find("_back") != std::string::npos ||
-        low == "t_head_also" || low == "t_head_also_pred" || low.find("also_pred") != std::string::npos)
-        return {};
-    std::size_t at = std::string::npos;
-    for (const std::string_view prefix : {"t_signal_head_", "t_signal_small_", "t_head_", "t_small_", "t_tunnel_"})
-        if (starts(low, prefix)) { at = prefix.size(); break; }
-    if (at == std::string::npos) return {};
-    std::string core_name(type.substr(at));
-    if (const auto dash = core_name.find('-'); dash != std::string::npos) core_name.resize(dash);
-    std::vector<std::string> groups;
-    std::size_t start = 0;
-    for (std::size_t i = 0; i <= core_name.size(); ++i)
-        if (i == core_name.size() || core_name[i] == '_') {
-            groups.push_back(core_name.substr(start, i - start));
-            start = i + 1;
-        }
-    std::erase_if(groups, [](const std::string& group) {
-        const std::string key = core::fold_case(group);
-        return key == "new" || key == "speciale" || key == "old" || key == "also" ||
-               key.empty() || (key.size() == 1 && key[0] >= '0' && key[0] <= '9');
-    });
-    if (groups.size() >= 2 && (groups.back() == "G" || groups.back() == "GG")) groups.pop_back();
-    std::string out;
-    for (const auto& group : groups) for (const auto letter : letters(group)) {
-        if (letter == "Y" || letter == "G" || letter == "R" || letter == "W" || letter == "B") out += letter;
-        else if (letter == "x" || letter == "X" || letter == "х" || letter == "Х") out += 'x';
-        else if (letter == "I") out += 'W';
-    }
-    if (out.find_first_not_of('x') == std::string::npos) return {};
-    return out;
-}
-
-std::string lenses_of(const std::vector<std::string>& types) {
-    std::string merged;
-    for (const auto& type : types) {
-        const auto head = head_letters(type);
-        if (head.size() > merged.size()) merged.resize(head.size(), 'x');
-        for (std::size_t i = 0; i < head.size(); ++i)
-            if (merged[i] == 'x' && head[i] != 'x') merged[i] = head[i];
-    }
-    std::string out;
-    for (const char c : merged) switch (c) {
-        case 'Y': out += "Ж"; break;
-        case 'G': out += "З"; break;
-        case 'R': out += "К"; break;
-        case 'W': out += "Б"; break;
-        case 'B': out += "С"; break;
-        default: break;
-    }
-    return out;
-}
-
 bool roman_or_digit(const std::string_view letter) {
     return (letter.size() == 1 && ((letter[0] >= '0' && letter[0] <= '9') || letter[0] == 'I' || letter[0] == 'V' || letter[0] == 'X')) ||
            letter == "І";
 }
 
-SignalFunction classify(const std::string& raw, const std::uint32_t flags, const std::string& lenses, bool& wrong_track) {
+SignalFunction classify(const std::string& raw, const std::string& raw_model, const std::uint32_t flags, bool& wrong_track) {
     wrong_track = false;
     const std::string name = cyrillic_lookalikes(raw);
+    // RTSDB Name is a signal liter; TrackItem::name is the TDB signal model.
+    // Both are folded so route packs using Latin look-alikes work as well.
+    const std::string liter = ui::search_form(name);
+    const std::string model = ui::search_form(cyrillic_lookalikes(raw_model));
+    const auto has = [&](const std::string_view prefix) { return starts(liter, prefix) || starts(model, prefix); };
+    // Ukrainian/Russian preliminary and repeater heads. T_Head_YG and
+    // T_Head_PS45_YG are exact families: do not swallow T_Head_YG_R/RW or
+    // T_Head_YGR (the latter belongs to automatic block signalling).
+    if (has("predupr") || has("predup") || has("predvhod") ||
+        liter == "t_head_yg" || model == "t_head_yg" ||
+        liter == "t_head_ps45_yg" || model == "t_head_ps45_yg")
+        return SignalFunction::pre_entry;
+    // Explicit model/liter families for physical intermediate AB signals.
+    if (has("prod") || has("t_head_yrg") || has("t_head_ygr") || has("proh"))
+        return SignalFunction::block;
+    if (has("vhod"))
+        return SignalFunction::entry;
     const auto l = letters(name);
-    const bool train_lenses = lenses.find("Ж") != std::string::npos || lenses.find("З") != std::string::npos;
+    if (flags == 4) return SignalFunction::block;
+    if (flags == 1 || flags == 5) {
+        std::size_t lead = 0;
+        while (lead < l.size() && (l[lead] == "I" || l[lead] == "V" || l[lead] == "X")) ++lead;
+        const std::string_view first = lead < l.size() ? l[lead] : std::string_view{};
+        const std::string_view second = lead + 1 < l.size() ? l[lead + 1] : std::string_view{};
+        wrong_track = (first == "Н" || first == "Ч") &&
+                      (second == "Д" || (second == "Н" && lead + 2 < l.size() && l[lead + 2] == "Д"));
+        return SignalFunction::entry;
+    }
+    if (l.empty()) return SignalFunction::other;
+    if (l[0] == "М") return SignalFunction::shunt;
     std::size_t lead = 0;
     while (lead < l.size() && (l[lead] == "I" || l[lead] == "V" || l[lead] == "X")) ++lead;
     const std::string_view first = lead < l.size() ? l[lead] : std::string_view{};
     const std::string_view second = lead + 1 < l.size() ? l[lead + 1] : std::string_view{};
-    if (flags == 1 || flags == 5) {
-        wrong_track = (first == "Н" || first == "Ч") &&
-                      (second == "Д" || second == "д" || (second == "Н" && lead + 2 < l.size() && l[lead + 2] == "Д"));
-        return SignalFunction::entry;
-    }
-    if (flags == 4) return SignalFunction::block;
-    if (l.empty()) return train_lenses ? SignalFunction::exit : lenses.empty() ? SignalFunction::other : SignalFunction::shunt;
-    if (l[0] == "М") return SignalFunction::shunt;
     if ((first == "Н" || first == "Ч") && second == "М") return SignalFunction::route;
     if (first == "Н" || first == "Ч") {
-        if (second.empty() || second == "Д" || second == "д") {
+        if (second.empty() || second == "Д") {
             wrong_track = !second.empty();
             return SignalFunction::entry;
         }
         if (roman_or_digit(second)) return SignalFunction::exit;
-        return train_lenses ? SignalFunction::exit : SignalFunction::shunt;
+        return SignalFunction::other;
     }
     if (roman_or_digit(l[0]) && l[0] != "I" && l[0] != "V" && l[0] != "X") return SignalFunction::block;
     if (l[0] == "Г") return SignalFunction::shunt;
-    if (train_lenses) return SignalFunction::exit;
-    return lenses.empty() ? SignalFunction::other : SignalFunction::shunt;
+    return SignalFunction::other;
 }
 
 // ------------------------------------------------------------ paths on the pieces
@@ -281,27 +243,7 @@ struct Parsed {
 std::optional<Parsed> parse_label(const std::string_view text) {
     const std::string_view marker = " п.";
     const auto at = text.find(marker);
-    if (at == std::string_view::npos) {
-        // MSTS routes use both «Station п.4» and «Station 4 путь» /
-        // «Station 4 колія» for the same siding label. Keep the original
-        // spelling for the station and only use case folding to recognize
-        // the suffix; otherwise real tracks are silently lost and platforms
-        // get synthetic ПЛ1/ПЛ2 names.
-        const std::string folded = core::fold_case(trim(text));
-        for (const std::string_view suffix : {" путь", " колія"}) {
-            if (!folded.ends_with(suffix) || text.size() <= suffix.size()) continue;
-            const auto body = trim(text.substr(0, text.size() - suffix.size()));
-            const auto split = body.find_last_of(" \t");
-            if (split == std::string::npos) return std::nullopt;
-            Parsed p;
-            p.station = trim(std::string_view(body).substr(0, split));
-            p.number = trim(std::string_view(body).substr(split + 1));
-            if (p.number.empty() || p.station.empty()) return std::nullopt;
-            return p;
-        }
-        return std::nullopt;
-    }
-    if (at == 0) return std::nullopt;
+    if (at == std::string_view::npos || at == 0) return std::nullopt;
     Parsed p;
     p.station = trim(text.substr(0, at));
     std::string_view rest = text.substr(at + marker.size());
@@ -467,7 +409,8 @@ RouteTrack route_track(const simulation::TrackNetwork& network, const formats::R
             auto& n = t.nodes[node];
             if (n.x == 0.0 && n.z == 0.0) {
                 n.x = xy[0];
-                n.z = xy[1];            }
+                n.z = xy[1];
+            }
         }
     }
     // A junction without its shape's MainRoute: the straighter way is plus.
@@ -522,23 +465,32 @@ RouteTrack route_track(const simulation::TrackNetwork& network, const formats::R
             if (unit >= 0 && static_cast<std::size_t>(unit) < database.signal_units.size())
                 s.unit_flags = database.signal_units[static_cast<std::size_t>(unit)].flags;
         }
-        std::vector<std::string> signal_models;
+        std::string model_name;
         for (const auto item : object.items) {
-            if (item < tdb.items.size() && tdb.items[item].kind == formats::TrackItemKind::signal) {
-                signal_models.push_back(tdb.items[item].name);
-            }
             if (s.name.empty())
                 if (const auto it = names.find(item); it != names.end()) s.name = it->second;
+            if (model_name.empty() && item < tdb.items.size() && tdb.items[item].kind == formats::TrackItemKind::signal)
+                model_name = tdb.items[item].name;
         }
-        // Keep the original v0.76.1 lens extraction from every TDB signal
-        // item. SignalUnits supply the liter/function; the TDB model supplies
-        // the head's lenses and remains a fallback for unnamed route-pack
-        // repeaters and warning heads.
-        s.lenses = lenses_of(signal_models);
-        s.function = classify(s.name, s.unit_flags, s.lenses, s.wrong_track);
+        // A few route packs have no named RTSDB unit for a repeater. Keep
+        // its TDB model as a visible fallback label rather than dropping it.
+        if (s.name.empty()) s.name = model_name;
+        s.function = classify(s.name, model_name, s.unit_flags, s.wrong_track);
         // Retain the identity even when this head must not become an
         // interlocking joint. It is drawn from the route's diagram source.
-        s.repeater = false;
+        const auto folded_name = ui::search_form(s.name);
+        std::string_view parity_name = folded_name;
+        if (parity_name.starts_with("p")) parity_name.remove_prefix(1); // ПН/ПЧ repeaters
+        std::size_t lead = 0;
+        while (lead < parity_name.size() &&
+               (parity_name[lead] == 'i' || parity_name[lead] == 'v' || parity_name[lead] == 'x')) ++lead;
+        parity_name.remove_prefix(lead);
+        const bool parity_liter = parity_name.starts_with("n") || parity_name.starts_with("h") || parity_name.starts_with("ch");
+        // search_form turns both «ПН/ПЧ» and Latin «PN/PC» spellings into
+        // the same p+n/p+ch family; testing the original UTF-8 prefix missed
+        // route packs whose RTSDB names are Latin.
+        s.repeater = s.function == SignalFunction::pre_entry ||
+                     (s.function == SignalFunction::block && folded_name.starts_with("p") && parity_liter);
         t.signals.push_back(std::move(s));
     }
     std::sort(t.signals.begin(), t.signals.end(), [](const auto& a, const auto& b) {
@@ -915,7 +867,8 @@ RouteStations derive_stations(const RouteTrack& t, const simulation::TrackNetwor
                 if (keep.purpose.empty()) keep.purpose = gone.purpose;
                 if (keep.park.empty()) keep.park = gone.park;
                 keep.platform = keep.platform || gone.platform;
-                s.tracks.erase(s.tracks.begin() + static_cast<std::ptrdiff_t>(b));                if (b < a) --a;
+                s.tracks.erase(s.tracks.begin() + static_cast<std::ptrdiff_t>(b));
+                if (b < a) --a;
                 break;
             }
         }
