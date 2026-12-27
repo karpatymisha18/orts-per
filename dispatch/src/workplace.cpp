@@ -2434,8 +2434,7 @@ struct Workplace::Impl {
                 if (current.changing_until > st.tick) ImGui::TextColored(ImVec4(1,0.75f,0.2f,1), "%s", tr("Зміна напрямку триває"));
                 else if (current.asked != 0) ImGui::TextColored(ImVec4(1,0.75f,0.2f,1), "%s", tr("Очікується згода сусідньої станції"));
                 if (track.block_system == sg::StretchBlockSystem::semi_automatic) {
-                    ImGui::TextDisabled("%s: %u    %s: %u", tr("Сигнали АБ"), track.automatic_signal_count,
-                                        tr("Сигнали НАБ"), track.nab_signal_count);
+                    ImGui::TextDisabled("%s: %u", tr("Сигнали НАБ"), track.nab_signal_count);
                     // НАБ does not use the АБ direction-change command. Direction is fixed by
                     // the НАБ consent / departure / arrival sequence shown above.
                     // The station's existing route table remains the source of departure routes.
