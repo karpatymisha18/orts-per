@@ -561,6 +561,34 @@ void test_nab_training_line(const std::shared_ptr<const sim::Line>& line) {
               ", dir=" + std::to_string(straight->dir) + ", next=" +
               (straight->next_signal != SignalId::none ? in.at(straight->next_signal).name : std::string("none")) +
               ", end=" + (straight->end_signal != SignalId::none ? in.at(straight->end_signal).name : std::string("none")) + ")");
+
+    // The opposite station may dispatch in the reverse direction after the
+    // receiving station has given НАБ consent; the old direction must not veto it.
+    const Route* reverse = nullptr;
+    for (const auto& route : in.routes)
+        if (route.kind == RouteKind::train && route.cls == RouteClass::departure &&
+            route.stretch == straight->stretch && route.stretch_track == straight->stretch_track &&
+            route.station == receiver && !route.diverging && !route.wrong_track) {
+            reverse = &route;
+            break;
+        }
+    check(reverse != nullptr, "the НАБ training stretch has a reverse departure route");
+    if (reverse) {
+        const auto reverse_receiver = reverse->station == stretch.a ? stretch.b : stretch.a;
+        Rig reverse_departure(line, {}, in.at(reverse_receiver).name);
+        const auto reverse_consent = reverse_departure.command(
+            NabControl{reverse->stretch, reverse->stretch_track, reverse_receiver, 0}, {}, 0, &server);
+        check(reverse_consent.outcome == Outcome::done,
+              "the receiving station gives consent for the reverse НАБ direction: " + reverse_departure.why(reverse_consent));
+        SetRoute reverse_set;
+        reverse_set.start = reverse->start;
+        reverse_set.end.signal = reverse->end_signal != SignalId::none ? reverse->end_signal : reverse->next_signal;
+        reverse_set.kind = reverse->kind;
+        reverse_set.route = static_cast<RouteId>(reverse - in.routes.data());
+        const auto reverse_opened = reverse_departure.command(reverse_set, {}, 0, &server);
+        check(reverse_opened.outcome == Outcome::done,
+              "the reverse НАБ departure opens on receiving-station consent: " + reverse_departure.why(reverse_opened));
+    }
 }
 
 void test_route(const std::shared_ptr<const sim::Line>& line) {
