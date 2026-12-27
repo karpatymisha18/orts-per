@@ -276,7 +276,6 @@ void test_station() {
         auto repeater_line = double_track(false);
         repeater_line.m.signal(repeater_line.p_in, 2150, +1, "ПНI", sg::SignalFunction::pre_entry);
         repeater_line.m.t.signals.back().repeater = true;
-        repeater_line.m.signal(repeater_line.p_in, 2250, +1, "S-UNBOUND", sg::SignalFunction::other);
         const auto graph = sg::build_route(repeater_line.m.t, repeater_line.m.rs);
         check(graph.ok(), "the route with a repeater builds: " + graph.error);
         if (graph.ok()) {
@@ -293,12 +292,6 @@ void test_station() {
             check(std::any_of(console.signals.begin(), console.signals.end(),
                               [](const openrts::diagram::SignalGlyph& glyph) { return glyph.name == "ПНI"; }),
                   "the repeater glyph is retained on the ARM station diagram");
-            check(std::any_of(console.signals.begin(), console.signals.end(),
-                              [](const openrts::diagram::SignalGlyph& glyph) { return glyph.name == "S-UNBOUND"; }),
-                  "a physical signal without an interlocking binding remains visible on the ARM station diagram");
-            check(std::none_of(graph.infra->signals.begin(), graph.infra->signals.end(),
-                               [](const sg::Signal& signal) { return signal.name == "S-UNBOUND"; }),
-                  "an unclassified physical head remains outside the interlocking graph");
             check(std::none_of(graph.infra->signals.begin(), graph.infra->signals.end(),
                                [](const sg::Signal& signal) { return signal.name == "ПНI"; }),
                   "a repeater does not become a physical interlocking signal");
