@@ -584,7 +584,10 @@ void test_nab_training_line(const std::shared_ptr<const sim::Line>& line) {
         // station working can set the reception route Н → IП and lock the very sections
         // the reverse-departure assertion is meant to exercise.
         sim::Scenario reverse_scenario;
-        reverse_scenario.controls.push_back({"__no_local_dsp__", Control::dsp, sim::player_user});
+        // Explicitly leave the receiving station without a local DSP controller.
+        // A missing/unknown station entry does not disable the simulator's
+        // automatic station working, which can set Н → IП before this test.
+        reverse_scenario.controls.push_back({in.at(reverse_receiver).name, Control::nobody, sim::player_user});
         Rig reverse_departure(line, reverse_scenario, in.at(reverse_receiver).name);
         const auto reverse_call = reverse_departure.command(
             NabControl{reverse->stretch, reverse->stretch_track, reverse->station, 2}, {}, 0, &server);
