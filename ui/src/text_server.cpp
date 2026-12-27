@@ -659,6 +659,31 @@ constexpr TextPair texts[] = {
     {"Column name", "Название маневровой колонки"},
     {"Maneuver column access", "Доступ к маневровой колонке"},
     {"Choose a saved column", "Выберите сохранённую колонку"},
+
+    // Maneuver-column dispatcher and local-control panels.
+    {"Junction node IDs", "Номера узлов стрелок"},
+    {"comma-separated, e.g. 12,18,24", "через запятую, например 12,18,24"},
+    {"Crossing UIDs", "UID переездов"},
+    {"comma-separated, e.g. 101,102", "через запятую, например 101,102"},
+    {"Create / update column", "Создать / обновить колонку"},
+    {"Assign column to selected player", "Назначить колонку выбранному игроку"},
+    {"column %d assigned to %s", "колонка %d назначена игроку %s"},
+    {"Revoke column access", "Отозвать доступ к колонке"},
+    {"column access revoked from %s", "доступ к колонке у игрока %s отозван"},
+    {"Assigned column", "Назначенная колонка"},
+    {"Local control: junctions and level crossings", "Местное управление: стрелки и переезды"},
+    {"Junctions", "Стрелки"},
+    {"No junctions assigned", "Стрелки не назначены"},
+    {"Junction", "Стрелка"},
+    {"not available", "недоступна"},
+    {"Plus", "Плюс"},
+    {"Branch", "Ответвление"},
+    {"Occupied / locked", "Занята / заперта"},
+    {"No crossings assigned", "Переезды не назначены"},
+    {"waiting for server state", "ожидание состояния сервера"},
+    {"Barrier", "Шлагбаум"},
+    {"Emergency mode", "Аварийный режим"},
+
 };
 
 } // namespace
