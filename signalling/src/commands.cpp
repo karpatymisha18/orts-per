@@ -646,14 +646,7 @@ void World::Impl::conditions(const Command& command, std::vector<Reason>& reason
                     ix(r->stretch) < in.stretches.size() && r->stretch_track < in.at(r->stretch).tracks.size() &&
                     in.at(r->stretch).tracks[r->stretch_track].block_system == StretchBlockSystem::semi_automatic) {
                     const auto& nab = st.stretches[ix(r->stretch)][r->stretch_track];
-                    // Route::dir is the graph's local edge orientation, not the stretch's
-                    // A→B / B→A orientation. Determine the NAB direction from the station
-                    // the departure route actually starts at.
-                    const auto& stretch = in.at(r->stretch);
-                    const bool a_to_b = r->station == stretch.a;
-                    const bool b_to_a = r->station == stretch.b;
-                    const bool consent = a_to_b ? nab.nab_consent_a_to_b
-                                                : b_to_a && nab.nab_consent_b_to_a;
+                    const bool consent = r->dir > 0 ? nab.nab_consent_a_to_b : nab.nab_consent_b_to_a;
                     if (!consent) reasons.push_back(reason(ReasonCode::nab_consent_missing, ref(r->stretch, r->stretch_track)));
                 }
             },
@@ -1259,20 +1252,15 @@ void World::Impl::execute(const Command& command, Reply& reply) {
                 if (!c.artificial && entry.behind != SectionId::none) {
                     const auto& section = in.at(entry.behind);
                     if (section.stretch != StretchId::none && section.stretch_track < st.stretches[ix(section.stretch)].size()) {
-                        const auto& stretch = in.at(section.stretch);
                         auto& track = st.stretches[ix(section.stretch)][section.stretch_track];
-                        // An entry signal belongs to the receiving station: arrival at B
-                        // completes A→B; arrival at A completes B→A. Its local dir sign
-                        // must not be used as the stretch direction.
-                        if (entry.station == stretch.b) {
+                        if (entry.dir > 0) {
                             track.nab_departed_a_to_b = false;
                             track.nab_consent_a_to_b = false;
-                        } else if (entry.station == stretch.a) {
+                        } else {
                             track.nab_departed_b_to_a = false;
                             track.nab_consent_b_to_a = false;
                         }
-                        if (entry.station == stretch.a || entry.station == stretch.b)
-                            touch(section.stretch, section.stretch_track);
+                        touch(section.stretch, section.stretch_track);
                     }
                 }
                 if (c.artificial)
