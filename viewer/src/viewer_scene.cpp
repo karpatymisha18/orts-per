@@ -3248,6 +3248,9 @@ public:
                             ImGui::TextColored(colour, "%s", status);
                             ImGui::SameLine();
                             ImGui::TextDisabled("%s %.0f%%", tr("Barrier"), state.barrier_position * 100.0f);
+                            if (ImGui::SmallButton(tr("Automatic")))
+                                net_->send_crossing_command(uid, net::CrossingCommandKind::automatic);
+                            ImGui::SameLine();
                             if (ImGui::SmallButton(tr("Close")))
                                 net_->send_crossing_command(uid, net::CrossingCommandKind::manual_close);
                             ImGui::SameLine();
