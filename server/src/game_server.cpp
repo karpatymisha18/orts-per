@@ -211,6 +211,19 @@ net::Bytes code_only(const std::uint16_t code) {
     return w.take();
 }
 
+net::Bytes maneuver_column_package(const std::uint32_t id, const std::string_view name,
+                                   const std::set<std::uint32_t>& junctions,
+                                   const std::set<std::uint32_t>& crossings) {
+    net::WireWriter w;
+    w.u32(id);
+    w.text_u32(net::from_utf8(name));
+    w.u32(static_cast<std::uint32_t>(junctions.size()));
+    for (const auto node : junctions) w.u32(node);
+    w.u32(static_cast<std::uint32_t>(crossings.size()));
+    for (const auto uid : crossings) w.u32(uid);
+    return w.take();
+}
+
 std::string utf8(const std::u16string_view text) { return net::to_utf8(text); }
 
 std::string base64_encode(const std::vector<std::uint8_t>& data) {
@@ -3108,6 +3121,14 @@ void GameServer::handle_package(const ConnectionId connection, const std::uint16
         user->openrts = true;
         user->features = *features;
         send_to(*user, hello_answer());
+        if (const auto column = impl.maneuver_columns.find(user->maneuver_column);
+            column != impl.maneuver_columns.end() && column->second.assigned_user == user->id) {
+            send_to(*user, framed(P(Package::maneuver_column),
+                                  maneuver_column_package(user->maneuver_column, column->second.name,
+                                                          column->second.junctions, column->second.crossings)));
+        } else {
+            send_to(*user, framed(P(Package::maneuver_column), maneuver_column_package(0, {}, {}, {})));
+        }
         offer_udp(*user);
         if (user->chats() && !user->chat_told) {
             user->chat_told = true;
@@ -4017,6 +4038,18 @@ void GameServer::handle_package(const ConnectionId connection, const std::uint16
         const auto* n = impl.network.node(node);
         auto* state = impl.network.junction(node);
         if (!n || n->kind != formats::TrackNodeKind::junction || !state || branch >= n->branch_count()) return;
+        // A player must not bypass the assigned column through the legacy
+        // junction package. This package is also used by train movement;
+        // allow unchanged states, but reject unauthorized branch changes.
+        if (!user->console && state->selected != branch) {
+            const auto column = impl.maneuver_columns.find(user->maneuver_column);
+            if (!user->openrts || column == impl.maneuver_columns.end() ||
+                column->second.assigned_user != user->id || !column->second.junctions.contains(node)) {
+                send_to(*user, junction_package({.index = index, .branch = state->selected,
+                                                 .lock = static_cast<std::uint8_t>(impl.locked.contains(node) ? 1 : 0)}));
+                return;
+            }
+        }
         // Not one the dispatcher locked, nor one a laid route holds (the
         // dispatcher's routes hold till the train's tail is past them), nor
         // one under another train or just in front of it (a switch set back
@@ -4057,7 +4090,7 @@ void GameServer::handle_package(const ConnectionId connection, const std::uint16
         if (!n || n->kind != formats::TrackNodeKind::junction || !state || branch >= n->branch_count()) return;
         // A locally assigned player may throw only the junctions belonging
         // to his maneuver column. Dispatchers retain their existing authority.
-        if (state->selected != branch && !user->console && !impl.maneuver_columns.empty()) {
+        if (state->selected != branch && !user->console) {
             const auto column = impl.maneuver_columns.find(user->maneuver_column);
             if (column == impl.maneuver_columns.end() || column->second.assigned_user != user->id ||
                 !column->second.junctions.contains(node)) {
@@ -6630,6 +6663,11 @@ bool GameServer::assign_maneuver_column(const std::uint32_t user_id, const std::
     }
     column->second.assigned_user = user_id;
     user->second.maneuver_column = column_id;
+    if (user->second.connection) {
+        send_to(user->second, framed(P(Package::maneuver_column),
+                                     maneuver_column_package(column_id, column->second.name,
+                                                             column->second.junctions, column->second.crossings)));
+    }
     impl.note(trf("maneuver column %u assigned to %s", static_cast<unsigned>(column_id), utf8(user->second.nick).c_str()));
     return true;
 }
@@ -6646,6 +6684,8 @@ bool GameServer::revoke_maneuver_column(const std::uint32_t user_id, std::string
     if (column != impl.maneuver_columns.end() && column->second.assigned_user == user_id)
         column->second.assigned_user = 0;
     user->second.maneuver_column = 0;
+    if (user->second.connection)
+        send_to(user->second, framed(P(Package::maneuver_column), maneuver_column_package(0, {}, {}, {})));
     impl.note(trf("maneuver column %u access revoked from %s", static_cast<unsigned>(column_id), utf8(user->second.nick).c_str()));
     return true;
 }
