@@ -468,9 +468,6 @@ bool World::Impl::step_instance(RouteInstance& inst) {
             track.nab_consent_b_to_a = false; // ЧПС goes out after the train passes the exit
         }
         touch(r.stretch, r.stretch_track);
-        say(JournalKind::event, r.station,
-            trf("НАБ: train passed outgoing signal %s; departure indication is set and received consent is cleared",
-                in.at(r.start).name.c_str()));
     }
     // Sectional release, two-stage: a section frees once the train has
     // occupied it and the next one, and then left it; in the route's order.
