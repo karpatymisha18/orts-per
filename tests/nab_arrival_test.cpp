@@ -37,5 +37,13 @@ int main() {
     d.observe(true, true);
     assert(!d.observe(true, false).arrival_proved);
     assert(d.phase() == NabArrivalDetector::Phase::first);
+
+    // The physical pedal may operate before the three-tact circuit sequence;
+    // its latched state must still allow ФП when the sequence completes.
+    NabArrivalDetector pedal_first;
+    assert(!pedal_first.observe(true, false, true).arrival_proved);
+    assert(!pedal_first.observe(true, true, true).arrival_proved);
+    const auto pedal_first_proof = pedal_first.observe(false, true, true);
+    assert(pedal_first_proof.newly_proved && pedal_first_proof.arrival_proved);
     return 0;
 }
