@@ -6689,7 +6689,7 @@ bool GameServer::assign_maneuver_column(const std::uint32_t user_id, const std::
     column->second.assigned_user = user_id;
     user->second.maneuver_column = column_id;
     if (user->second.connection) {
-        send_to(user->second, framed(P(Package::maneuver_column),
+        transport_.send(user->second.connection, framed(P(Package::maneuver_column),
                                      maneuver_column_package(column_id, column->second.name,
                                                              column->second.junctions, column->second.crossings)));
     }
@@ -6710,7 +6710,7 @@ bool GameServer::revoke_maneuver_column(const std::uint32_t user_id, std::string
         column->second.assigned_user = 0;
     user->second.maneuver_column = 0;
     if (user->second.connection)
-        send_to(user->second, framed(P(Package::maneuver_column), maneuver_column_package(0, {}, {}, {})));
+        transport_.send(user->second.connection, framed(P(Package::maneuver_column), maneuver_column_package(0, {}, {}, {})));
     impl.note(trf("maneuver column %u access revoked from %s", static_cast<unsigned>(column_id), utf8(user->second.nick).c_str()));
     return true;
 }
