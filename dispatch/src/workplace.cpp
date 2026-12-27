@@ -2308,15 +2308,15 @@ struct Workplace::Impl {
                 };
                 ImGui::SeparatorText(tr("Індикація НАБ"));
                 if (ImGui::BeginTable("##nab_lamps", 4, ImGuiTableFlags_SizingStretchSame)) {
-                    // Consent indication follows the original working НАБ mapping:
-                    // A→B: A receives consent (НПС), B gives consent (НДС).
-                    // B→A: B receives consent (ЧПС), A gives consent (ЧДС).
-                    ImGui::TableNextColumn(); nab_lamp("НДС", current.nab_consent_b_to_a, amber);
+                    // Both station-end lamps for a consent share the same direction state:
+                    // A→B: B gives consent (НДС), A receives it (НПС).
+                    // B→A: A gives consent (ЧДС), B receives it (ЧПС).
+                    ImGui::TableNextColumn(); nab_lamp("НДС", current.nab_consent_a_to_b, amber);
                     ImGui::TableNextColumn(); nab_lamp("НПС", current.nab_consent_a_to_b, green);
                     ImGui::TableNextColumn(); nab_lamp("ЧПО", current.nab_departed_b_to_a, red);
                     ImGui::TableNextColumn(); nab_lamp("ЧПП", current.nab_departed_b_to_a, red);
                     ImGui::TableNextRow();
-                    ImGui::TableNextColumn(); nab_lamp("ЧДС", current.nab_consent_a_to_b, amber);
+                    ImGui::TableNextColumn(); nab_lamp("ЧДС", current.nab_consent_b_to_a, amber);
                     ImGui::TableNextColumn(); nab_lamp("ЧПС", current.nab_consent_b_to_a, green);
                     ImGui::TableNextColumn(); nab_lamp("НПО", current.nab_departed_a_to_b, red);
                     ImGui::TableNextColumn(); nab_lamp("НПП", current.nab_departed_a_to_b, red);
