@@ -1409,8 +1409,6 @@ struct Workplace::Impl {
             script_menu.clear();
         }
         if (ImGui::BeginMenu(tr("View"))) {
-            if (role == sg::Role::dsp && client && station != sg::StationId::none) {
-            }
             if (role == sg::Role::dnc && on_line) {
                 if (ImGui::MenuItem(tr("Level crossings on the line"), nullptr, crossings_open)) {
                     crossings_open = !crossings_open;
