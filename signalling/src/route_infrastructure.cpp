@@ -88,8 +88,12 @@ int odd_even(const std::string_view name) {
     std::size_t i = 0;
     while (i < folded.size() && (folded[i] == 'i' || folded[i] == 'v' || folded[i] == 'x')) ++i;
     const auto rest = std::string_view(folded).substr(i);
-    if (rest.starts_with("n") || rest.starts_with("h")) return +1;
-    if (rest.starts_with("ch")) return -1;
+    // search_form folds case but preserves Cyrillic letters. Accept both the
+    // Cyrillic railway prefixes Н/Ч and their Latin spellings; otherwise a
+    // route whose RTSDB SignalUnit names use Cyrillic prefixes loses its
+    // parity votes and the whole stretch is oriented from the fallback.
+    if (rest.starts_with("n") || rest.starts_with("h") || rest.starts_with("\u{d0}\u{bd}")) return +1;
+    if (rest.starts_with("ch") || rest.starts_with("\u{d1}\u{87}")) return -1;
     return 0;
 }
 
