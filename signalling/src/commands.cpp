@@ -279,7 +279,16 @@ void World::Impl::check(const Route& r, bool invitation, RouteInstanceId self, s
     if (r.cls == RouteClass::departure && r.stretch != StretchId::none) {
         const auto& t = st.stretches[ix(r.stretch)][r.stretch_track];
         if (t.changing_until != 0) reasons.push_back(reason(ReasonCode::stretch_changing, ref(r.stretch, r.stretch_track), {}, true));
-        else if (t.dir != r.dir) reasons.push_back(reason(ReasonCode::stretch_direction, ref(r.stretch, r.stretch_track), {}, true));
+        else {
+            const auto& track = in.at(r.stretch).tracks[r.stretch_track];
+            // On НАБ, the receiving station's consent authorizes a departure in that
+            // direction even when the remembered stretch direction still points the
+            // other way. АБ and ordinary double-track direction checks stay unchanged.
+            const bool nab_consent = track.block_system == StretchBlockSystem::semi_automatic &&
+                                     (r.dir > 0 ? t.nab_consent_a_to_b : t.nab_consent_b_to_a);
+            if (t.dir != r.dir && !nab_consent)
+                reasons.push_back(reason(ReasonCode::stretch_direction, ref(r.stretch, r.stretch_track), {}, true));
+        }
         // A shunting move is let out onto that track past an entry signal: no train goes there.
         if (const auto* out = beyond_over(r.stretch, r.stretch_track, self))
             reasons.push_back(reason(ReasonCode::beyond_permitted, ref(in.at(out->route).end_signal), {}, true));
