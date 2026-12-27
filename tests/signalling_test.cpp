@@ -579,7 +579,17 @@ void test_nab_training_line(const std::shared_ptr<const sim::Line>& line) {
     check(reverse != nullptr, "the НАБ training stretch has a reverse departure route");
     if (reverse) {
         const auto reverse_receiver = reverse->station == stretch.a ? stretch.b : stretch.a;
-        Rig reverse_departure(line, {}, in.at(reverse_receiver).name);
+        // This is a server-side interlocking test, not a test of the local DSP bot.
+        // Do not assign a simulated dispatcher to the opposite station: its automatic
+        // station working can set the reception route Н → IП and lock the very sections
+        // the reverse-departure assertion is meant to exercise.
+        sim::Scenario reverse_scenario;
+        reverse_scenario.controls.push_back({"__no_local_dsp__", Control::dsp, sim::player_user});
+        Rig reverse_departure(line, reverse_scenario, in.at(reverse_receiver).name);
+        const auto reverse_call = reverse_departure.command(
+            NabControl{reverse->stretch, reverse->stretch_track, reverse->station, 2}, {}, 0, &server);
+        check(reverse_call.outcome == Outcome::done,
+              "the sending station makes the reverse НАБ КВ call: " + reverse_departure.why(reverse_call));
         const auto reverse_consent = reverse_departure.command(
             NabControl{reverse->stretch, reverse->stretch_track, reverse_receiver, 0}, {}, 0, &server);
         check(reverse_consent.outcome == Outcome::done,
