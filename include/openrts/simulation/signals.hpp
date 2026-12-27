@@ -330,6 +330,17 @@ private:
 [[nodiscard]] std::optional<TrackPoint> rts_moved_place(const TrackNetwork& network, std::uint32_t node_index, const formats::TrackItem& item,
                                                        TrackNetwork* walk_on = nullptr);
 
+// The exact topological place of an RTS-moved signal after walking 20 m.
+// Unlike a world-coordinate nearest-point lookup, this retains the vector node
+// actually reached when the move crosses a TrackNode boundary.
+struct RtsSignalTrackPlace {
+    std::uint32_t node{};
+    double offset{};
+    TrackPoint point{};
+};
+[[nodiscard]] std::optional<RtsSignalTrackPlace> rts_moved_track_place(const TrackNetwork& network, std::uint32_t node_index,
+                                                                       const formats::TrackItem& item, TrackNetwork* walk_on = nullptr);
+
 // rts_server.exe's signal objects (0x402F80; docs/reverse/dispatcher.md,
 // "Signal modes on the server") from the TDB alone, as SignalSystem's units
 // are made (set_dispatched): per vector node in TDB order, per signal item in
