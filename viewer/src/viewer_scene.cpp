@@ -3248,12 +3248,15 @@ public:
                             ImGui::TextColored(colour, "%s", status);
                             ImGui::SameLine();
                             ImGui::TextDisabled("%s %.0f%%", tr("Barrier"), state.barrier_position * 100.0f);
-                            ImGui::BeginDisabled((state.flags & net::crossing_occupied) != 0 ||
-                                                 (state.flags & net::crossing_train_approaching) != 0 ||
-                                                 (state.flags & net::crossing_train_in_signal_zone) != 0);
-                            if (ImGui::SmallButton(tr("Close"))) net_->send_crossing_command(uid, net::CrossingCommandKind::manual_close);
+                            if (ImGui::SmallButton(tr("Close")))
+                                net_->send_crossing_command(uid, net::CrossingCommandKind::manual_close);
                             ImGui::SameLine();
-                            if (ImGui::SmallButton(tr("Open"))) net_->send_crossing_command(uid, net::CrossingCommandKind::manual_open);
+                            const bool protected_approach = (state.flags & net::crossing_occupied) != 0 ||
+                                                             (state.flags & net::crossing_train_approaching) != 0 ||
+                                                             (state.flags & net::crossing_train_in_signal_zone) != 0;
+                            ImGui::BeginDisabled(protected_approach);
+                            if (ImGui::SmallButton(tr("Open")))
+                                net_->send_crossing_command(uid, net::CrossingCommandKind::manual_open);
                             ImGui::EndDisabled();
                             if ((state.flags & net::crossing_emergency) != 0)
                                 ImGui::TextColored(ImVec4(1.0f, 0.2f, 0.2f, 1.0f), "%s", tr("Emergency mode"));
