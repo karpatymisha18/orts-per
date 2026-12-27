@@ -98,6 +98,7 @@ void test_signal_block_system() {
     distance_yg.function = formats::SignalFunction::distance;
     check(formats::signal_block_system(distance_yg) == SignalBlockSystem::semi_automatic, "parsed DISTANCE YG head proves НАБ");
     check(formats::signal_block_system("PredVhod") == SignalBlockSystem::automatic, "АБ: PredVhod");
+    check(formats::signal_block_system("vhod4L") == SignalBlockSystem::automatic, "АБ: входной сигнал vhod4L");
     check(formats::signal_block_system("prodABC") == SignalBlockSystem::automatic, "АБ: prod*");
     check(formats::signal_block_system("t_head_yrg") == SignalBlockSystem::automatic, "АБ: t_head_yrg");
     check(formats::signal_block_system("T_HEAD_YGR") == SignalBlockSystem::automatic, "АБ: t_head_ygr");
