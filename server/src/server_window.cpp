@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <cstdlib>
 #include <deque>
 #include <filesystem>
 #include <fstream>
@@ -3128,6 +3129,60 @@ private:
             }
             ImGui::EndTable();
         }
+        // A column is a server-defined group: its junction IDs and crossing
+        // UIDs are entered by the dispatcher once, then assigned as one right.
+        ImGui::Separator();
+        ImGui::TextUnformatted(tr("Maneuver column access"));
+        ImGui::InputInt(tr("Column number"), &maneuver_column_id_);
+        ImGui::InputText(tr("Column name"), maneuver_column_name_, sizeof maneuver_column_name_);
+        ImGui::InputTextWithHint(tr("Junction node IDs"), tr("comma-separated, e.g. 12,18,24"),
+                                 maneuver_junctions_, sizeof maneuver_junctions_);
+        ImGui::InputTextWithHint(tr("Crossing UIDs"), tr("comma-separated, e.g. 101,102"),
+                                 maneuver_crossings_, sizeof maneuver_crossings_);
+        const auto parse_ids = [](const char* source) {
+            std::vector<std::uint32_t> result;
+            const char* at = source;
+            while (*at) {
+                while (*at && (*at < '0' || *at > '9')) ++at;
+                if (!*at) break;
+                char* end = nullptr;
+                const auto value = std::strtoul(at, &end, 10);
+                if (end == at) break;
+                if (value > 0 && value <= 0xFFFFFFFFul) result.push_back(static_cast<std::uint32_t>(value));
+                at = end;
+            }
+            return result;
+        };
+        const auto configured_junctions = parse_ids(maneuver_junctions_);
+        const auto configured_crossings = parse_ids(maneuver_crossings_);
+        ImGui::BeginDisabled(maneuver_column_id_ <= 0 || maneuver_column_name_[0] == 0 ||
+                             configured_junctions.empty() || configured_crossings.empty());
+        if (ImGui::Button(tr("Create / update column"))) {
+            report(game.define_maneuver_column(static_cast<std::uint32_t>(maneuver_column_id_), maneuver_column_name_,
+                                               configured_junctions, configured_crossings, error),
+                   trf("maneuver column %d configured", maneuver_column_id_), error);
+        }
+        ImGui::EndDisabled();
+        const auto listed_users = game.users();
+        const auto selected_user = std::find_if(listed_users.begin(), listed_users.end(),
+                                                [&](const auto& user) { return user.nick == player_; });
+        ImGui::SameLine();
+        ImGui::BeginDisabled(selected_user == listed_users.end() || maneuver_column_id_ <= 0);
+        if (ImGui::Button(tr("Assign column to selected player"))) {
+            report(game.assign_maneuver_column(selected_user->id, static_cast<std::uint32_t>(maneuver_column_id_), error),
+                   trf("column %d assigned to %s", maneuver_column_id_, player_.c_str()), error);
+        }
+        ImGui::EndDisabled();
+        if (selected_user != listed_users.end() && selected_user->maneuver_column != 0) {
+            ImGui::SameLine();
+            if (ImGui::Button(tr("Revoke column access"))) {
+                report(game.revoke_maneuver_column(selected_user->id, error),
+                       trf("column access revoked from %s", player_.c_str()), error);
+            }
+            ImGui::TextDisabled("%s: %u (%s)", tr("Assigned column"),
+                                selected_user->maneuver_column, selected_user->maneuver_column_name.c_str());
+        }
+        ImGui::Separator();
         ImGui::InputTextWithHint("##message", tr("a message"), message_, sizeof message_);
         const auto send = [&](const std::string& to) {
             const std::string text(message_);
@@ -3460,6 +3515,10 @@ private:
     std::deque<std::string> log_;
     bool log_scroll_ = false;
     char command_[512]{};
+    int maneuver_column_id_ = 1;
+    char maneuver_column_name_[64] = "Маневрова колонка 1";
+    char maneuver_junctions_[256]{};
+    char maneuver_crossings_[256]{};
     char train_filter_[96]{};
     char signal_filter_[96]{};
     char crossing_filter_[96]{};
