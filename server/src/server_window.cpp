@@ -3079,8 +3079,69 @@ private:
         for (const auto& t : s_.traffic()) traffic_now_[t.connection] = t;
     }
 
+    [[nodiscard]] fs::path maneuver_columns_file() const {
+        const auto journal = server_log_path();
+        return !journal.empty() ? journal.parent_path() / "maneuver_columns.ini"
+                                : core::find_user_data_directory() / "maneuver_columns.ini";
+    }
+
+    static std::vector<std::uint32_t> parse_maneuver_ids(const std::string& source) {
+        std::vector<std::uint32_t> result;
+        const char* at = source.c_str();
+        while (*at) {
+            while (*at && (*at < '0' || *at > '9')) ++at;
+            if (!*at) break;
+            char* end = nullptr;
+            const auto value = std::strtoul(at, &end, 10);
+            if (end == at) break;
+            if (value > 0 && value <= 0xFFFFFFFFul) result.push_back(static_cast<std::uint32_t>(value));
+            at = end;
+        }
+        return result;
+    }
+
+    void load_maneuver_columns() {
+        if (maneuver_columns_loaded_) return;
+        maneuver_columns_loaded_ = true;
+        std::ifstream in(maneuver_columns_file());
+        std::string line;
+        while (std::getline(in, line)) {
+            const auto a = line.find('|');
+            const auto b = a == std::string::npos ? a : line.find('|', a + 1);
+            const auto d = b == std::string::npos ? b : line.find('|', b + 1);
+            if (a == std::string::npos || b == std::string::npos || d == std::string::npos) continue;
+            try {
+                const auto id = static_cast<std::uint32_t>(std::stoul(line.substr(0, a)));
+                const auto name = line.substr(a + 1, b - a - 1);
+                const auto junctions = parse_maneuver_ids(line.substr(b + 1, d - b - 1));
+                const auto crossings = parse_maneuver_ids(line.substr(d + 1));
+                std::string error;
+                if (s_.game().define_maneuver_column(id, name, junctions, crossings, error)) {
+                    maneuver_column_settings_[id] = {.name = name, .junctions = junctions, .crossings = crossings};
+                } else {
+                    s_.log(trf("maneuver column %u was not restored: %s", id, error.c_str()));
+                }
+            } catch (...) {
+                s_.log(tr("invalid maneuver_columns.ini entry was skipped"));
+            }
+        }
+    }
+
+    void save_maneuver_columns() const {
+        std::ofstream out(maneuver_columns_file(), std::ios::trunc);
+        if (!out) return;
+        for (const auto& [id, column] : maneuver_column_settings_) {
+            out << id << '|' << column.name << '|';
+            for (std::size_t i = 0; i < column.junctions.size(); ++i) out << (i ? "," : "") << column.junctions[i];
+            out << '|';
+            for (std::size_t i = 0; i < column.crossings.size(); ++i) out << (i ? "," : "") << column.crossings[i];
+            out << '\n';
+        }
+    }
+
     void players_tab() {
         auto& game = s_.game();
+        load_maneuver_columns();
         std::string error;
         sample_traffic();
         // The traffic's columns make the table wider than the window: it
@@ -3139,28 +3200,19 @@ private:
                                  maneuver_junctions_, sizeof maneuver_junctions_);
         ImGui::InputTextWithHint(tr("Crossing UIDs"), tr("comma-separated, e.g. 101,102"),
                                  maneuver_crossings_, sizeof maneuver_crossings_);
-        const auto parse_ids = [](const char* source) {
-            std::vector<std::uint32_t> result;
-            const char* at = source;
-            while (*at) {
-                while (*at && (*at < '0' || *at > '9')) ++at;
-                if (!*at) break;
-                char* end = nullptr;
-                const auto value = std::strtoul(at, &end, 10);
-                if (end == at) break;
-                if (value > 0 && value <= 0xFFFFFFFFul) result.push_back(static_cast<std::uint32_t>(value));
-                at = end;
-            }
-            return result;
-        };
-        const auto configured_junctions = parse_ids(maneuver_junctions_);
-        const auto configured_crossings = parse_ids(maneuver_crossings_);
+        const auto configured_junctions = parse_maneuver_ids(maneuver_junctions_);
+        const auto configured_crossings = parse_maneuver_ids(maneuver_crossings_);
         ImGui::BeginDisabled(maneuver_column_id_ <= 0 || maneuver_column_name_[0] == 0 ||
                              (configured_junctions.empty() && configured_crossings.empty()));
         if (ImGui::Button(tr("Create / update column"))) {
-            report(game.define_maneuver_column(static_cast<std::uint32_t>(maneuver_column_id_), maneuver_column_name_,
-                                               configured_junctions, configured_crossings, error),
-                   trf("maneuver column %d configured", maneuver_column_id_), error);
+            const bool saved = game.define_maneuver_column(static_cast<std::uint32_t>(maneuver_column_id_), maneuver_column_name_,
+                                                           configured_junctions, configured_crossings, error);
+            report(saved, trf("maneuver column %d configured", maneuver_column_id_), error);
+            if (saved) {
+                maneuver_column_settings_[static_cast<std::uint32_t>(maneuver_column_id_)] = {
+                    .name = maneuver_column_name_, .junctions = configured_junctions, .crossings = configured_crossings};
+                save_maneuver_columns();
+            }
         }
         ImGui::EndDisabled();
         const auto listed_users = game.users();
@@ -3515,6 +3567,12 @@ private:
     std::deque<std::string> log_;
     bool log_scroll_ = false;
     char command_[512]{};
+    struct ManeuverColumnSetting {
+        std::string name;
+        std::vector<std::uint32_t> junctions, crossings;
+    };
+    std::map<std::uint32_t, ManeuverColumnSetting> maneuver_column_settings_;
+    bool maneuver_columns_loaded_ = false;
     int maneuver_column_id_ = 1;
     char maneuver_column_name_[64] = "Маневрова колонка 1";
     char maneuver_junctions_[256]{};
