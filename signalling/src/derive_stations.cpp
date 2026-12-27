@@ -438,26 +438,47 @@ RouteTrack route_track(const simulation::TrackNetwork& network, const formats::R
 
     // Signals: one per mast and way (rts_server.exe's objects), named as its console names them.
     const auto objects = simulation::rts_signal_objects(tdb);
-    const auto names = simulation::rts_signal_names(network, database);
+    // RTS may move a signal 20 m beyond the end of its original TDB vector.
+    // Let the same TrackTraveller walk continue through the connected route;
+    // without walk_on, rts_moved_place() returns no position at that boundary,
+    // so the RTSDB SignalUnit cannot be matched and the signal is lost.
+    auto* const walk_on = const_cast<simulation::TrackNetwork*>(&network);
+    const auto names = simulation::rts_signal_names(network, database, walk_on);
     // Match every RTSDB SignalUnit to the server's physical signal object,
     // including unnamed units and objects moved 20 m by RTS (0x402F80).
     // Name lookup intentionally omits unnamed units, and raw TDB positions
     // miss moved objects; neither is suitable for UnitFlags classification.
     std::vector<std::optional<simulation::TrackPoint>> object_places;
     object_places.reserve(objects.size());
-    for (const auto& object : objects) object_places.push_back(simulation::rts_object_place(network, object));
+    for (const auto& object : objects)
+        object_places.push_back(simulation::rts_object_place(network, object, walk_on));
     const auto unit_by_object = simulation::rts_signal_records(objects, object_places, database);
     for (std::size_t object_index = 0; object_index < objects.size(); ++object_index) {
         const auto& object = objects[object_index];
-        const auto pit = piece_of.find(object.node);
-        if (pit == piece_of.end() || object.items.empty()) continue;
+        if (object.items.empty()) continue;
         const auto* n = network.node(object.node);
+        if (!n) continue;
         RouteTrack::Signal s;
-        s.piece = pit->second;
         s.items = object.items;
         const auto first = object.items.front();
-        for (const auto& ni : n->items)
-            if (ni.item == first) s.offset = ni.offset;
+        // Keep ordinary heads on their original TDB vector/offset. For the
+        // opposite-facing head moved by RTS, use its actual post-move place:
+        // it can belong to the next vector, not the vector holding its marker.
+        auto signal_piece = piece_of.find(object.node);
+        if (object.moved && object_index < object_places.size() && object_places[object_index]) {
+            if (const auto location = network.locate(*object_places[object_index], 0.5)) {
+                if (const auto moved_piece = piece_of.find(location->node); moved_piece != piece_of.end()) {
+                    signal_piece = moved_piece;
+                    s.offset = location->offset;
+                }
+            }
+        }
+        if (signal_piece == piece_of.end()) continue;
+        s.piece = signal_piece->second;
+        if (!object.moved || s.offset == 0.0) {
+            for (const auto& ni : n->items)
+                if (ni.item == first) s.offset = ni.offset;
+        }
         // TrSignalType direction 0 faces against the vector (a -> b is direction 1).
         s.dir = first < tdb.items.size() && tdb.items[first].signal_direction == 0 ? +1 : -1;
         std::string model_name;
