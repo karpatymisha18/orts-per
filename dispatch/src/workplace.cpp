@@ -2450,7 +2450,14 @@ struct Workplace::Impl {
                 for (const auto signal_id : track.signals) {
                     if (ix(signal_id) >= in.signals.size() || ix(signal_id) >= st.signals.size()) continue;
                     const auto& signal = in.at(signal_id);
-                    if (signal.station != station || (signal.kind != sg::SignalKind::entry && signal.kind != sg::SignalKind::exit)) continue;
+                    // НАБ's pre-entry warning masts belong to the stretch, not
+                    // to either station diagram (their station is intentionally none).
+                    // Show both directions on the DSP's stretch panel, including
+                    // the mast that remains lit for an opposing/reverse movement.
+                    const bool nab_warning = track.block_system == sg::StretchBlockSystem::semi_automatic &&
+                                             signal.kind == sg::SignalKind::block && signal.preliminary;
+                    if ((!nab_warning && signal.station != station) ||
+                        (!nab_warning && signal.kind != sg::SignalKind::entry && signal.kind != sg::SignalKind::exit)) continue;
                     const auto& lamp = st.signals[ix(signal_id)];
                     const char* aspect = "ВИМКНЕНО";
                     ImVec4 colour(0.65f, 0.65f, 0.65f, 1.0f);
@@ -2462,8 +2469,9 @@ struct Workplace::Impl {
                     case sg::Aspect::off: aspect = "НЕ ГОРИТЬ"; break;
                     default: aspect = "ІНШЕ ПОКАЗАННЯ"; break;
                     }
-                    ImGui::TextColored(colour, "%s — %s: %s", signal.kind == sg::SignalKind::entry ? tr("Вхідний") : tr("Вихідний"),
-                                       signal.name.c_str(), aspect);
+                    const char* signal_kind = nab_warning ? "Попереджувальний"
+                        : signal.kind == sg::SignalKind::entry ? tr("Вхідний") : tr("Вихідний");
+                    ImGui::TextColored(colour, "%s — %s: %s", signal_kind, signal.name.c_str(), aspect);
                     if (lamp.fault != sg::LampFault::none)
                         ImGui::TextColored(ImVec4(1,0.2f,0.2f,1), "%s: %s", tr("ПК — несправність лампи"), signal.name.c_str());
                 }
