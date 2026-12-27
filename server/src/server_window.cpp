@@ -3119,10 +3119,10 @@ private:
                 if (s_.game().define_maneuver_column(id, name, junctions, crossings, error)) {
                     maneuver_column_settings_[id] = {.name = name, .junctions = junctions, .crossings = crossings};
                 } else {
-                    s_.log(trf("maneuver column %u was not restored: %s", id, error.c_str()));
+                    server_log(trf("maneuver column %u was not restored: %s", id, error.c_str()));
                 }
             } catch (...) {
-                s_.log(tr("invalid maneuver_columns.ini entry was skipped"));
+                server_log(tr("invalid maneuver_columns.ini entry was skipped"));
             }
         }
     }
