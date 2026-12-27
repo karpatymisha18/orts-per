@@ -3198,6 +3198,29 @@ private:
         // UIDs are entered by the dispatcher once, then assigned as one right.
         ImGui::Separator();
         ImGui::TextUnformatted(tr("Maneuver column access"));
+        if (!maneuver_column_settings_.empty()) {
+            std::string current = tr("Choose a saved column");
+            if (const auto found = maneuver_column_settings_.find(static_cast<std::uint32_t>((std::max)(maneuver_column_id_, 0)));
+                found != maneuver_column_settings_.end()) current = found->second.name;
+            if (ImGui::BeginCombo(tr("Configured columns"), current.c_str())) {
+                for (const auto& [id, column] : maneuver_column_settings_) {
+                    const bool selected = maneuver_column_id_ == static_cast<int>(id);
+                    const std::string label = trf("%u: %s", id, column.name.c_str());
+                    if (ImGui::Selectable(label.c_str(), selected)) {
+                        maneuver_column_id_ = static_cast<int>(id);
+                        std::snprintf(maneuver_column_name_, sizeof maneuver_column_name_, "%s", column.name.c_str());
+                        std::string junction_text, crossing_text;
+                        for (const auto node : column.junctions)
+                            junction_text += (junction_text.empty() ? "" : ",") + std::to_string(node);
+                        for (const auto uid : column.crossings)
+                            crossing_text += (crossing_text.empty() ? "" : ",") + std::to_string(uid);
+                        std::snprintf(maneuver_junctions_, sizeof maneuver_junctions_, "%s", junction_text.c_str());
+                        std::snprintf(maneuver_crossings_, sizeof maneuver_crossings_, "%s", crossing_text.c_str());
+                    }
+                }
+                ImGui::EndCombo();
+            }
+        }
         ImGui::InputInt(tr("Column number"), &maneuver_column_id_);
         ImGui::InputText(tr("Column name"), maneuver_column_name_, sizeof maneuver_column_name_);
         ImGui::InputTextWithHint(tr("Junction node IDs"), tr("comma-separated, e.g. 12,18,24"),
