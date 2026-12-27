@@ -3126,8 +3126,6 @@ void GameServer::handle_package(const ConnectionId connection, const std::uint16
             send_to(*user, framed(P(Package::maneuver_column),
                                   maneuver_column_package(user->maneuver_column, column->second.name,
                                                           column->second.junctions, column->second.crossings)));
-        } else {
-            send_to(*user, framed(P(Package::maneuver_column), maneuver_column_package(0, {}, {}, {})));
         }
         offer_udp(*user);
         if (user->chats() && !user->chat_told) {
@@ -4048,33 +4046,9 @@ void GameServer::handle_package(const ConnectionId connection, const std::uint16
         const auto* n = impl.network.node(node);
         auto* state = impl.network.junction(node);
         if (!n || n->kind != formats::TrackNodeKind::junction || !state || branch >= n->branch_count()) return;
-        // A player must not bypass the assigned column through the legacy
-        // junction package. This package is also used by train movement;
-        // allow unchanged states, but reject unauthorized branch changes.
-        if (!user->console && state->selected != branch) {
-            const auto column = impl.maneuver_columns.find(user->maneuver_column);
-            const bool assigned_switch = user->openrts && column != impl.maneuver_columns.end() &&
-                                         column->second.assigned_user == user->id && column->second.junctions.contains(node);
-            // This legacy packet also reports a train actually running
-            // through a junction. Preserve that simulation update only when
-            // one of this player's trains physically occupies the junction.
-            bool own_train_on_switch = false;
-            if (!assigned_switch) {
-                for (const auto& [_, train] : impl.trains) {
-                    if (train.owner != user->id || !train.run.train || !train.run.train->placed()) continue;
-                    const auto under = net::junctions_under(impl.network, *train.run.train);
-                    if (std::find(under.begin(), under.end(), node) != under.end()) {
-                        own_train_on_switch = true;
-                        break;
-                    }
-                }
-            }
-            if (!assigned_switch && !own_train_on_switch) {
-                send_to(*user, junction_package({.index = index, .branch = state->selected,
-                                                 .lock = static_cast<std::uint8_t>(impl.locked.contains(node) ? 1 : 0)}));
-                return;
-            }
-        }
+        // This package carries both operator changes and the simulator's
+        // actual train movement over a junction. Keep it as a state update;
+        // manual operator permissions are enforced by junction_request (0x4642).
         // Not one the dispatcher locked, nor one a laid route holds (the
         // dispatcher's routes hold till the train's tail is past them), nor
         // one under another train or just in front of it (a switch set back
@@ -4115,7 +4089,7 @@ void GameServer::handle_package(const ConnectionId connection, const std::uint16
         if (!n || n->kind != formats::TrackNodeKind::junction || !state || branch >= n->branch_count()) return;
         // A locally assigned player may throw only the junctions belonging
         // to his maneuver column. Dispatchers retain their existing authority.
-        if (state->selected != branch && !user->console) {
+        if (state->selected != branch && user->openrts && !user->console) {
             const auto column = impl.maneuver_columns.find(user->maneuver_column);
             if (column == impl.maneuver_columns.end() || column->second.assigned_user != user->id ||
                 !column->second.junctions.contains(node)) {
