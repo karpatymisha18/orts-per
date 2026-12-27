@@ -4046,9 +4046,31 @@ void GameServer::handle_package(const ConnectionId connection, const std::uint16
         const auto* n = impl.network.node(node);
         auto* state = impl.network.junction(node);
         if (!n || n->kind != formats::TrackNodeKind::junction || !state || branch >= n->branch_count()) return;
-        // This package carries both operator changes and the simulator's
-        // actual train movement over a junction. Keep it as a state update;
-        // manual operator permissions are enforced by junction_request (0x4642).
+        // openRTS also reports a train physically running over a junction
+        // through this legacy package. Permit that simulation update, but
+        // do not let an openRTS operator bypass his maneuver-column rights.
+        if (user->openrts && !user->console && state->selected != branch) {
+            const auto column = impl.maneuver_columns.find(user->maneuver_column);
+            const bool assigned_switch = column != impl.maneuver_columns.end() &&
+                                         column->second.assigned_user == user->id &&
+                                         column->second.junctions.contains(node);
+            bool own_train_on_switch = false;
+            if (!assigned_switch) {
+                for (const auto& [_, train] : impl.trains) {
+                    if (train.owner != user->id || !train.run.train || !train.run.train->placed()) continue;
+                    const auto under = net::junctions_under(impl.network, *train.run.train);
+                    if (std::find(under.begin(), under.end(), node) != under.end()) {
+                        own_train_on_switch = true;
+                        break;
+                    }
+                }
+            }
+            if (!assigned_switch && !own_train_on_switch) {
+                send_to(*user, junction_package({.index = index, .branch = state->selected,
+                                                 .lock = static_cast<std::uint8_t>(impl.locked.contains(node) ? 1 : 0)}));
+                return;
+            }
+        }
         // Not one the dispatcher locked, nor one a laid route holds (the
         // dispatcher's routes hold till the train's tail is past them), nor
         // one under another train or just in front of it (a switch set back
