@@ -3211,19 +3211,45 @@ public:
                 ImGui::SameLine();
                 ImGui::TextDisabled("%s", net_ ? tr("network session") : tr("offline session"));
                 ImGui::Separator();
-                ImGui::Text("%s", tr("Control parameters"));
-                ImGui::TextDisabled("%s", tr("Valid passage speed: 5–160 km/h"));
-                ImGui::TextDisabled("%s", tr("Alarm levels: Норма / Тривога-0 / Тривога-1 / Тривога-2"));
-                ImGui::TextDisabled("%s", tr("Each physical unit and axle is reported separately; left and right hot boxes are distinguished."));
+                if (ImGui::BeginTabBar("##ponab_tabs")) {
+                    if (ImGui::BeginTabItem(tr("ДСП"))) {
+                        ImGui::Text("%s", tr("Latest passage"));
+                        ImGui::TextDisabled("%s", tr("No completed passages have been received."));
+                        ImGui::Separator();
+                        ImGui::Text("%s", tr("Alarm levels: Норма / Тривога-0 / Тривога-1 / Тривога-2"));
+                        ImGui::Text("%s", tr("Valid passage speed: 5–160 km/h"));
+                        ImGui::TextDisabled("%s", tr("A report identifies train, detector, speed, physical unit, axle and left/right bearing."));
+                        ImGui::Separator();
+                        ImGui::Text("%s", tr("Equipment"));
+                        ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "%s", tr("No live detector telemetry"));
+                        ImGui::EndTabItem();
+                    }
+                    if (ImGui::BeginTabItem(tr("ПТО"))) {
+                        if (ImGui::BeginTable("##ponab_pto", 6, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+                            ImGui::TableSetupColumn(tr("Train"));
+                            ImGui::TableSetupColumn(tr("Unit"));
+                            ImGui::TableSetupColumn(tr("Axle"));
+                            ImGui::TableSetupColumn(tr("Side"));
+                            ImGui::TableSetupColumn(tr("Temperature"));
+                            ImGui::TableSetupColumn(tr("Alarm"));
+                            ImGui::TableHeadersRow();
+                            ImGui::TableNextRow();
+                            ImGui::TableSetColumnIndex(0);
+                            ImGui::TextDisabled("%s", tr("No wagon results"));
+                            ImGui::EndTable();
+                        }
+                        ImGui::EndTabItem();
+                    }
+                    if (ImGui::BeginTabItem(tr("Журнал"))) {
+                        ImGui::TextDisabled("%s", tr("No recorded passages or acknowledgements."));
+                        ImGui::EndTabItem();
+                    }
+                    ImGui::EndTabBar();
+                }
                 ImGui::Separator();
-                ImGui::Text("%s", tr("Latest passage"));
-                ImGui::TextDisabled("%s", tr("No completed passages have been received."));
-                ImGui::Separator();
-                ImGui::Text("%s", tr("Detector equipment"));
                 ImGui::BulletText("%s", tr("ЕП-1 — passage start"));
                 ImGui::BulletText("%s", tr("Д1–Д4 — axle counting and unit separation"));
                 ImGui::BulletText("%s", tr("IR bolometers — left/right bearing temperature"));
-                ImGui::Separator();
                 if (net_) {
                     ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "%s",
                                        tr("Waiting for the server PONAB telemetry channel."));
@@ -3231,7 +3257,7 @@ public:
                     ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "%s",
                                        tr("Local detector placement and live axle measurements are not connected yet."));
                 }
-                ImGui::TextDisabled("%s", tr("The panel does not invent temperatures or report a train as healthy without complete sensor readings."));
+                ImGui::TextDisabled("%s", tr("No temperature or healthy result is fabricated when sensor readings are absent."));
             }
             ImGui::End();
         }
