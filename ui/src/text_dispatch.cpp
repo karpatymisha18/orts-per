@@ -146,6 +146,17 @@ std::span<const TextPair> dispatch_texts() {
          "chosen.",
          "Сохранённое состояние (воздух, аппараты, память DLL) сбрасывается; номер и место остаются; следующий машинист получит поезд "
          "таким, как выбрано."},
+        // The per-crossing inspector.
+        {"Select a crossing to inspect", "Выберите переезд для просмотра"},
+        {"Crossing scheme", "Схема переезда"},
+        {"Track count", "Количество путей"},
+        {"Rail track items", "Объекты рельсового пути"},
+        {"Road track items", "Объекты автомобильной дороги"},
+        {"Closing distance", "Расстояние закрытия"},
+        {"Closing time", "Время закрытия"},
+        {"Warning time", "Время предупреждения"},
+        {"Barrier travel time", "Время опускания шлагбаума"},
+        {"Road", "Дорога"},
         // The console's radio zone: rectangles beside the circles (2026-12-21;
         // the circles' words are in text.cpp).
         {"Now: %zu circles and %zu rectangles, only players in them hear you and are heard",
