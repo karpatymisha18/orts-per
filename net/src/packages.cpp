@@ -151,9 +151,11 @@ constexpr Named names[] = {
     {0x45FC, "openrts_doors"},
     {0x45FD, "openrts_cab_doors"},
     {0x45FE, "openrts_car_action"},
-    {0x45D6, "crossing_command"},
-    {0x45D7, "crossing_state"},
+    {0x45D7, "openrts_console_standing"},
     {0x45D4, "maneuver_column"},
+    {0x45D5, "crossing_state"},
+    {0x45D6, "crossing_command"},
+    {0x45D3, "maneuver_signal_command"},
 };
 
 } // namespace
