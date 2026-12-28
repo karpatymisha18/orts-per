@@ -430,7 +430,10 @@ void CrossingSystem::update_rts(std::span<const Train* const> trains, const doub
                 look_ahead(network_, rear->node(), rear->offset(), rear->forward(), train->length(), is_crossing_item);
             for (const auto& item : under.items) {
                 mark_occupied(item.item);
-                if (way != 0.0f) mark_direction(item.item, way > 0.0f ? front->forward() : !rear->forward());
+                if (way != 0.0f) {
+                    const bool traversal_forward = way > 0.0f && front ? front->forward() : !rear->forward();
+                    mark_direction(item.item, traversal_forward);
+                }
             }
         }
     }
