@@ -126,7 +126,7 @@ struct Editor {
         world_crossing_rail_refs = world_crossing_road_refs = rdb_found = 0;
         if (!fs::is_directory(folder)) { error = "Виберіть існуючу папку маршруту."; return false; }
 
-        route_id = folder.filename().string();
+        route_id = utf8(folder.filename());
         if (const auto trk_file = find_file(folder, route_id, ".trk")) {
             const auto trk_bytes = read_file(*trk_file);
             if (trk_bytes.empty()) { error = "Не вдалося прочитати .trk."; return false; }
@@ -228,10 +228,13 @@ struct Editor {
         if (bytes.empty()) { error = "Не вдалося сформувати RTSDB: " + write_error; return false; }
         std::error_code ec;
         if (!original.empty()) {
-            fs::copy_file(output, fs::path(output.string() + ".bak"), fs::copy_options::overwrite_existing, ec);
+            auto backup = output;
+            backup += L".bak";
+            fs::copy_file(output, backup, fs::copy_options::overwrite_existing, ec);
             if (ec) { error = "Не вдалося створити .bak: " + ec.message(); return false; }
         }
-        const auto temporary = fs::path(output.string() + ".tmp");
+        auto temporary = output;
+        temporary += L".tmp";
         {
             std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
             if (!out || !out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()))) {
@@ -246,8 +249,10 @@ struct Editor {
         original = bytes;
         changed = false;
         error.clear();
+        auto backup = output;
+        backup += L".bak";
         status = "Збережено " + utf8(output.filename()) +
-                 (fs::exists(fs::path(output.string() + ".bak")) ? " · резервна копія .bak створена" : "");
+                 (fs::exists(backup) ? " · резервна копія .bak створена" : "");
         return true;
     }
 
