@@ -23,6 +23,7 @@
 #include <deque>
 #include <limits>
 #include <set>
+#include <tuple>
 
 #include <openrts/core/core.hpp>
 #include <openrts/core/virtual_path.hpp>
@@ -30,6 +31,7 @@
 #include <openrts/net/play.hpp>
 #include <openrts/net/world.hpp>
 #include <openrts/simulation/track_traveller.hpp>
+#include <openrts/simulation/ponab.hpp>
 #include <openrts/simulation/signals.hpp>
 #include <openrts/simulation/electrification.hpp>
 #include <openrts/simulation/track_network.hpp>
@@ -594,6 +596,20 @@ struct GameServer::Impl {
     std::unique_ptr<simulation::SpeedLimits> limits;
     std::unique_ptr<simulation::Dispatcher> dispatcher;
     std::unique_ptr<simulation::CrossingSystem> crossings;
+    struct PonabDetector {
+        std::uint32_t platform_item{};
+        std::uint32_t node{};
+        double offset{};
+        bool forward = true; // facing the station: detector is 2 km behind it
+        std::string station;
+    };
+    std::vector<PonabDetector> ponab_detectors;
+    std::set<std::string> ponab_large_stations;
+    bool ponab_detectors_made = false;
+    std::map<std::uint32_t, std::set<std::string>> ponab_fired;
+    std::map<std::tuple<std::uint32_t, std::uint32_t, std::uint32_t, simulation::PonabSide>, double> ponab_faults;
+    std::deque<PonabPassSummary> ponab_reports;
+    std::size_t ponab_broadcast_index = 0;
     std::set<std::uint32_t> station_crossings;
     double crossing_step = 0.0;
     double crossing_broadcast = -1.0;
@@ -648,6 +664,115 @@ struct GameServer::Impl {
         }
         if (!dispatcher) dispatcher = std::make_unique<simulation::Dispatcher>(network);
     }
+    void make_ponab_detectors() {
+        if (ponab_detectors_made) return;
+        ponab_detectors_made = true;
+        std::map<std::string, std::vector<std::pair<std::uint32_t, double>>> platforms;
+        const auto& database = network.database();
+        for (std::uint32_t node_id = 1; node_id < network.node_count(); ++node_id) {
+            const auto* node = network.node(node_id);
+            if (!node) continue;
+            for (const auto& entry : node->items) {
+                if (entry.item >= database.items.size()) continue;
+                const auto& item = database.items[entry.item];
+                if (item.kind != formats::TrackItemKind::platform || item.station.empty()) continue;
+                platforms[item.station].push_back({node_id, entry.offset});
+            }
+        }
+        for (const auto& [station, entries] : platforms) {
+            // A large station has at least two platform track items. A
+            // terminal with one approach still gets its one reachable sensor.
+            if (entries.size() < 2) continue;
+            ponab_large_stations.insert(station);
+            for (const auto& [node, offset] : entries) {
+                for (const bool forward : {false, true}) {
+                    simulation::TrackTraveller detector(network, node, offset, forward);
+                    const auto moved = detector.move(-2000.0);
+                    if (!moved.ok() || moved.moved < 1990.0) continue;
+                    const bool duplicate = std::any_of(ponab_detectors.begin(), ponab_detectors.end(), [&](const auto& old) {
+                        return old.station == station && old.forward == forward && old.node == detector.node() &&
+                               std::abs(old.offset - detector.offset()) < 60.0;
+                    });
+                    if (duplicate) continue;
+                    const auto item = std::find_if(node->items.begin(), node->items.end(), [&](const auto& entry) {
+                        if (entry.offset != offset || entry.item >= database.items.size()) return false;
+                        const auto& candidate = database.items[entry.item];
+                        return candidate.kind == formats::TrackItemKind::platform && candidate.station == station;
+                    });
+                    if (item == node->items.end()) continue;
+                    ponab_detectors.push_back({item->item, detector.node(), detector.offset(), forward, station});
+                }
+            }
+        }
+    }
+
+    void update_ponab() {
+        make_ponab_detectors();
+        if (ponab_detectors.empty()) return;
+        const auto& database = network.database();
+        for (auto& [train_id, train] : trains) {
+            if (!train.run.train || !train.run.train->placed() || train.number == 0) continue;
+            const auto lead = train.run.train->leading_end();
+            if (!lead) continue;
+            const auto ahead = simulation::look_ahead(
+                network, lead->node(), lead->offset(), lead->forward(), 2100.0,
+                [&](const formats::TrackItem& item) {
+                    return item.kind == formats::TrackItemKind::platform && ponab_large_stations.contains(item.station);
+                }, 256);
+            std::map<std::string, simulation::ItemAhead> nearest;
+            for (const auto& item : ahead.items) {
+                if (item.item >= database.items.size()) continue;
+                const auto& platform = database.items[item.item];
+                if (platform.station.empty()) continue;
+                const auto found = nearest.find(platform.station);
+                if (found == nearest.end() || item.distance < found->second.distance) nearest[platform.station] = item;
+            }
+            std::set<std::string> active_stations;
+            for (const auto& [station, item_ahead] : nearest) {
+                active_stations.insert(station);
+                if (item_ahead.distance > 2000.0) continue;
+                if (ponab_fired[train_id].contains(station)) continue;
+                const auto detector = std::find_if(ponab_detectors.begin(), ponab_detectors.end(), [&](const auto& value) {
+                    return value.platform_item == item_ahead.item && value.station == station && value.forward == lead->forward();
+                });
+                if (detector == ponab_detectors.end()) continue;
+
+                const double speed_kmh = std::abs(train.run.train->speed()) * 3.6;
+                auto units = simulation::ponab_units_for_train(*train.run.train);
+                simulation::PonabSystem ponab;
+                if (units.empty() || !ponab.begin_pass(train.number, speed_kmh, units)) continue;
+                for (std::size_t unit = 0; unit < units.size(); ++unit) {
+                    for (std::size_t axle = 0; axle < units[unit].axles; ++axle) {
+                        const auto car = units[unit].train_car_index;
+                        const auto temperature = [&](const simulation::PonabSide side) {
+                            const auto fault = ponab_faults.find({train_id, car, static_cast<std::uint32_t>(axle + 1), side});
+                            return fault == ponab_faults.end() ? 35.0 : fault->second;
+                        };
+                        const auto left = temperature(simulation::PonabSide::left);
+                        const auto right = temperature(simulation::PonabSide::right);
+                        (void)ponab.record_axle(unit, axle, {.left_temperature_c = left, .right_temperature_c = right,
+                                                            .left_signal = left, .right_signal = right});
+                    }
+                }
+                auto report = ponab.finish_pass();
+                if (!report) continue;
+                PonabPassSummary summary{.train_id = train_id, .station = station, .detector_node = detector->node,
+                                         .detector_offset = detector->offset, .time = now, .report = std::move(*report)};
+                ponab_reports.push_back(summary);
+                while (ponab_reports.size() > 500) {
+                    ponab_reports.pop_front();
+                    if (ponab_broadcast_index > 0) --ponab_broadcast_index;
+                }
+                ponab_fired[train_id].insert(station);
+                note(trf("ПОНАБ-3: поїзд %u, станція %s, %.1f км/год, %s, %zu осей, %zu тривог",
+                         train.number, station.c_str(), speed_kmh, summary.report.status.c_str(),
+                         summary.report.axles_checked, summary.report.hot_boxes.size()));
+            }
+            std::erase_if(ponab_fired[train_id], [&](const auto& station) { return !active_stations.contains(station); });
+        }
+        std::erase_if(ponab_fired, [&](const auto& entry) { return !trains.contains(entry.first); });
+    }
+
     // How far the end of the route laid for train `id` (its own, or one
     // without a train it took) is ahead of its leading end, when it goes the
     // route's way (`rear_first`); nothing without one.
@@ -4459,6 +4584,38 @@ void GameServer::tick(const double now) {
     }
     // The trains the server runs itself, at the game's pace.
     if (!paused_) step_own_trains(dt * speed_);
+    if (!paused_) impl.update_ponab();
+    while (impl.ponab_broadcast_index < impl.ponab_reports.size()) {
+        const auto& passage = impl.ponab_reports[impl.ponab_broadcast_index++];
+        net::WireWriter body;
+        body.u32(passage.train_id);
+        body.u32(passage.report.train_number);
+        body.f32(static_cast<float>(passage.report.speed_kmh));
+        body.u8(passage.report.valid ? 1 : 0);
+        body.u8(passage.report.equipment_ok ? 1 : 0);
+        body.u8(static_cast<std::uint8_t>(passage.report.highest_alarm));
+        body.u8(0);
+        body.u32(static_cast<std::uint32_t>(passage.report.physical_units));
+        body.u32(static_cast<std::uint32_t>(passage.report.axles_checked));
+        body.u32(passage.detector_node);
+        body.f64(passage.detector_offset);
+        body.text_u32(net::from_utf8(passage.station));
+        body.text_u32(net::from_utf8(passage.report.status));
+        body.u32(static_cast<std::uint32_t>(passage.report.hot_boxes.size()));
+        for (const auto& hot : passage.report.hot_boxes) {
+            body.u32(hot.unit_from_head);
+            body.u32(hot.axle);
+            body.u8(static_cast<std::uint8_t>(hot.side));
+            body.u8(static_cast<std::uint8_t>(hot.alarm));
+            body.u16(0);
+            body.f32(static_cast<float>(hot.temperature_c));
+            body.f32(static_cast<float>(hot.signal_delta));
+            body.u32(hot.train_car_index);
+        }
+        const auto bytes = framed(P(Package::ponab_report), body.data());
+        for (const auto& [_, user] : impl.users)
+            if (user.connection && (user.playing || user.console)) transport_.send(user.connection, bytes);
+    }
     // The industry's statistics: the loaded cars' runs.
     if (!paused_ && dt > 0.0) impl.count_runs(dt, speed_);
     // The dynamic weather's clock runs with the game's (not while paused),
