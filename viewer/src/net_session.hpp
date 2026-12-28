@@ -21,6 +21,7 @@
 #include <openrts/net/snapshot.hpp>
 #include <openrts/net/voice.hpp>
 #include <openrts/net/world.hpp>
+#include <openrts/simulation/ponab.hpp>
 
 namespace openrts::simulation {
 class SignalSystem;
@@ -48,6 +49,14 @@ struct HandoverMerge {
     std::size_t cars{}, lines{}, dlls{};
 };
 [[nodiscard]] HandoverMerge merge_handover(const std::string& ours, const std::string& theirs, const std::vector<std::uint32_t>& uids);
+
+struct PonabReceivedReport {
+    std::uint32_t train_id{};
+    std::string station;
+    std::uint32_t detector_node{};
+    double detector_offset{};
+    simulation::PonabReport report;
+};
 
 class NetSession {
 public:
@@ -111,6 +120,7 @@ public:
     bool send_crossing_command(std::uint32_t uid, net::CrossingCommandKind command);
     bool send_maneuver_signal_command(std::uint32_t signal_item, std::uint8_t action);
     [[nodiscard]] const std::map<std::uint32_t, net::CrossingStatePacket>& crossing_states() const noexcept { return crossing_states_; }
+    [[nodiscard]] const std::deque<PonabReceivedReport>& ponab_reports() const noexcept { return ponab_reports_; }
     [[nodiscard]] std::uint32_t maneuver_column_id() const noexcept { return maneuver_column_id_; }
     [[nodiscard]] const std::string& maneuver_column_name() const noexcept { return maneuver_column_name_; }
     [[nodiscard]] const std::vector<std::uint32_t>& maneuver_junctions() const noexcept { return maneuver_junctions_; }
@@ -498,6 +508,7 @@ private:
     bool paused_ = false;
     std::map<std::uint32_t, Remote> remotes_;
     std::map<std::uint32_t, net::CrossingStatePacket> crossing_states_;
+    std::deque<PonabReceivedReport> ponab_reports_;
     std::optional<net::SignalHeads> heads_;
     std::vector<net::SignalHeadState> waiting_heads_; // until the signals have loaded
     std::optional<double> time_of_day_;
