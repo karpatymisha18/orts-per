@@ -9506,6 +9506,40 @@ std::vector<TrainSummary> GameServer::trains() const {
     return out;
 }
 
+std::vector<PonabPassSummary> GameServer::ponab_reports() const {
+    return {impl_->ponab_reports.begin(), impl_->ponab_reports.end()};
+}
+
+std::size_t GameServer::ponab_detector_count() const noexcept { return impl_->ponab_detectors.size(); }
+
+bool GameServer::set_ponab_bearing_temperature(const std::uint32_t train_id, const std::uint32_t car,
+                                               const std::uint32_t axle, const simulation::PonabSide side,
+                                               const double temperature_c, std::string& error) {
+    const auto* train = impl_->train(train_id);
+    if (!train || !train->run.train || !train->run.train->placed()) {
+        error = tr("ПОНАБ: train is not on the server track");
+        return false;
+    }
+    if (!std::isfinite(temperature_c) || temperature_c < 0.0 || temperature_c > 250.0) {
+        error = tr("ПОНАБ: temperature must be between 0 and 250 C");
+        return false;
+    }
+    const auto units = simulation::ponab_units_for_train(*train->run.train);
+    if (car >= units.size() || axle == 0 || axle > units[car].axles) {
+        error = tr("ПОНАБ: car or axle index is outside the actual consist");
+        return false;
+    }
+    impl_->ponab_faults[{train_id, car, axle, side}] = temperature_c;
+    impl_->note(trf("ПОНАБ-3: test bearing temperature set: train %u, car %u, axle %u, %s, %.1f C",
+                    train_id, car + 1, axle, side == simulation::PonabSide::left ? "left" : "right", temperature_c));
+    return true;
+}
+
+void GameServer::clear_ponab_bearing_faults(const std::uint32_t train_id) {
+    std::erase_if(impl_->ponab_faults, [&](const auto& entry) { return std::get<0>(entry.first) == train_id; });
+    impl_->note(trf("ПОНАБ-3: test bearing faults cleared for train %u", train_id));
+}
+
 std::vector<UserSummary> GameServer::users() const {
     std::vector<UserSummary> out;
     for (const auto& [id, user] : impl_->users) {
