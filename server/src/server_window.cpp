@@ -486,8 +486,11 @@ public:
                         const auto found = std::find_if(node->items.begin(), node->items.end(),
                                                         [item](const simulation::NetworkItem& entry) { return entry.item == item; });
                         if (found == node->items.end()) continue;
-                        if (const auto point = route.network().point(node_id, found->offset))
+                        if (const auto point = route.network().point(node_id, found->offset)) {
                             crossing_positions_[object.uid] = *point;
+                            const auto name = object.shape_file.stem().string();
+                            crossing_names_[object.uid] = name.empty() ? "Переїзд" : name;
+                        }
                         break;
                     }
                 }
@@ -863,7 +866,10 @@ private:
                 const ImU32 colour = info->closed ? IM_COL32(235, 45, 40, 255)
                                       : info->warned ? IM_COL32(255, 190, 35, 255)
                                                      : IM_COL32(45, 190, 90, 255);
-                map_.marks.push_back({.at = position->second, .colour = colour, .letter = "X",
+                const auto name = crossing_names_.find(uid);
+                const std::string label = (name == crossing_names_.end() ? std::string("Переїзд") : name->second) +
+                                          " #" + std::to_string(uid);
+                map_.marks.push_back({.at = position->second, .colour = colour, .letter = "X", .label = label,
                                       .letter_colour = IM_COL32(255, 255, 255, 255), .radius = 8.0f});
             }
         }
@@ -2808,61 +2814,102 @@ private:
             ImGui::TextDisabled("%s", tr("No level crossings on this route"));
             return;
         }
+        const auto ids = crossings->ids();
         ImGui::Text("%s: %zu    %s: %zu", tr("Level crossings"), crossings->size(), tr("Closed"), crossings->closed_count());
-        ImGui::InputTextWithHint("##crossing_filter", tr("Search by UID or state"), crossing_filter_, sizeof crossing_filter_);
-        const auto crossing_filter = ui::search_form(crossing_filter_);
-        ImGui::Separator();
-        for (const auto uid : crossings->ids()) {
-            const auto* info = crossings->info(uid);
-            if (!info) continue;
-            const std::string searchable = std::to_string(uid) + " " + (info->closed ? "CLOSED" : info->warned ? "WARNING" : "OPEN");
-            if (!crossing_filter.empty() && ui::search_form(searchable).find(crossing_filter) == std::string::npos) continue;
-            ImGui::PushID(static_cast<int>(uid));
-            ImGui::Text("%s #%u", tr("Crossing"), uid);
-            const char* state = info->closed ? tr("CLOSED") : info->warned ? tr("WARNING") : tr("OPEN");
-            ImGui::SameLine();
-            ImGui::TextColored(info->closed ? ImVec4(1.0f, 0.25f, 0.20f, 1.0f)
-                                            : info->warned ? ImVec4(1.0f, 0.72f, 0.20f, 1.0f)
-                                                           : ImVec4(0.35f, 0.85f, 0.45f, 1.0f), "%s", state);
-            ImGui::Text("%s: %.0f%%", tr("Barrier position"), info->barrier_position * 100.0);
-            ImGui::TextDisabled("%s: %s    %s: %s    %s: %s",
-                                tr("Train approaching"), info->train_approaching ? tr("Yes") : tr("No"),
-                                tr("Train on crossing"), info->occupied ? tr("Yes") : tr("No"),
-                                tr("Route reserved"), info->route_reserved ? tr("Yes") : tr("No"));
-            ImGui::TextDisabled("%s: %s    %s", tr("ZG"),
-                                info->zg_enabled ? tr("ON") : tr("OFF"),
-                                info->signal_blocked ? tr("Protecting signals: STOP") : tr("Protecting signals: normal"));
-            if (info->approach_even) ImGui::TextDisabled("%s", tr("Even direction approaching"));
-            if (info->approach_odd) ImGui::TextDisabled("%s", tr("Odd direction approaching"));
-            if (info->emergency_open)
-                ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.15f, 1.0f), "%s", tr("EMERGENCY MODE"));
-            if (!info->protecting_signal_items.empty()) {
-                const auto& signal_names = s_.route().signal_item_names();
-                ImGui::TextDisabled("%s:", tr("Protect train signals"));
-                for (const auto item : info->protecting_signal_items) {
-                    const auto name = signal_names.find(item);
-                    if (name == signal_names.end()) ImGui::BulletText("#%u", item);
-                    else ImGui::BulletText("%s (#%u)", name->second.c_str(), item);
+        if (selected_crossing_uid_ == 0 || !crossings->info(selected_crossing_uid_)) selected_crossing_uid_ = ids.front();
+        const auto label_for = [&](const std::uint32_t uid) {
+            const auto name = crossing_names_.find(uid);
+            return (name == crossing_names_.end() ? std::string(tr("Crossing")) : name->second) + "  #" + std::to_string(uid);
+        };
+        const auto current_label = label_for(selected_crossing_uid_);
+        ImGui::SetNextItemWidth(-1.0f);
+        if (ImGui::BeginCombo(tr("Crossing###server_crossing_select"), current_label.c_str())) {
+            for (const auto uid : ids) {
+                const auto label = label_for(uid);
+                const auto* info = crossings->info(uid);
+                const bool selected = uid == selected_crossing_uid_;
+                ImGui::PushID(static_cast<int>(uid));
+                if (ImGui::Selectable(label.c_str(), selected)) selected_crossing_uid_ = uid;
+                if (selected) ImGui::SetItemDefaultFocus();
+                if (info) {
+                    ImGui::SameLine();
+                    ImGui::TextDisabled("%s", info->closed ? tr("CLOSED") : info->warned ? tr("WARNING") : tr("OPEN"));
                 }
+                ImGui::PopID();
             }
-            bool automatic = !info->manual;
-            if (ImGui::Checkbox(tr("Automatic control"), &automatic))
-                crossings->set_manual_mode(uid, !automatic);
-            ImGui::SameLine();
-            if (ImGui::SmallButton(tr("Close crossing"))) crossings->manual_close(uid);
-            ImGui::SameLine();
-            if (ImGui::SmallButton(tr("Open crossing"))) crossings->manual_open(uid);
-            if (ImGui::SmallButton(tr("Emergency road release"))) crossings->emergency_open(uid);
-            ImGui::SameLine();
-            if (ImGui::SmallButton(tr("Reset emergency mode"))) crossings->reset_emergency_mode(uid);
-            if (ImGui::SmallButton(tr("Enable ZG"))) crossings->set_zg_enabled(uid, true);
-            ImGui::SameLine();
-            if (ImGui::SmallButton(tr("Disable ZG"))) crossings->set_zg_enabled(uid, false);
-            ImGui::SameLine();
-            if (ImGui::SmallButton(tr("Protect train signals"))) crossings->block_protecting_signals(uid);
-            ImGui::Separator();
-            ImGui::PopID();
+            ImGui::EndCombo();
         }
+
+        const auto* info = crossings->info(selected_crossing_uid_);
+        if (!info) return;
+        ImGui::Separator();
+        ImGui::Text("%s", label_for(selected_crossing_uid_).c_str());
+        const char* state = info->closed ? tr("CLOSED") : info->warned ? tr("WARNING") : tr("OPEN");
+        ImGui::SameLine();
+        ImGui::TextColored(info->closed ? ImVec4(1.0f, 0.25f, 0.20f, 1.0f)
+                                        : info->warned ? ImVec4(1.0f, 0.72f, 0.20f, 1.0f)
+                                                       : ImVec4(0.35f, 0.85f, 0.45f, 1.0f), "%s", state);
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", info->manual ? tr("MANUAL") : tr("AUTO"));
+
+        const ImVec2 origin = ImGui::GetCursorScreenPos();
+        constexpr float width = 340.0f, height = 104.0f;
+        auto* draw = ImGui::GetWindowDrawList();
+        const float road_x = origin.x + width * 0.52f;
+        for (int i = 0; i < 2; ++i) {
+            const float y = origin.y + 28.0f + static_cast<float>(i) * 25.0f;
+            draw->AddLine(ImVec2(origin.x + 8.0f, y), ImVec2(origin.x + width - 8.0f, y), IM_COL32(185, 195, 205, 255), 3.0f);
+            draw->AddLine(ImVec2(origin.x + 8.0f, y + 4.0f), ImVec2(origin.x + width - 8.0f, y + 4.0f), IM_COL32(105, 115, 125, 255), 1.0f);
+        }
+        draw->AddLine(ImVec2(road_x, origin.y + 4.0f), ImVec2(road_x, origin.y + height - 4.0f), IM_COL32(205, 165, 95, 255), 12.0f);
+        const bool warning = info->warned || info->closed;
+        const ImU32 lamp = warning ? IM_COL32(255, 35, 30, 255) : IM_COL32(65, 20, 20, 255);
+        draw->AddCircleFilled(ImVec2(road_x - 20.0f, origin.y + 13.0f), 6.0f, lamp);
+        draw->AddCircleFilled(ImVec2(road_x + 20.0f, origin.y + 13.0f), 6.0f, lamp);
+        const float gate_y = origin.y + height - 18.0f;
+        const float gate_dx = 65.0f * (1.0f - static_cast<float>(info->barrier_position));
+        draw->AddLine(ImVec2(road_x - 30.0f, gate_y), ImVec2(road_x - 30.0f - gate_dx, gate_y - 22.0f * static_cast<float>(info->barrier_position)), IM_COL32(245, 220, 180, 255), 4.0f);
+        draw->AddLine(ImVec2(road_x + 30.0f, gate_y), ImVec2(road_x + 30.0f + gate_dx, gate_y - 22.0f * static_cast<float>(info->barrier_position)), IM_COL32(245, 220, 180, 255), 4.0f);
+        ImGui::Dummy(ImVec2(width, height));
+
+        ImGui::TextDisabled("%s: %s    %s: %s    %s: %s", tr("Approach sensors"),
+                            info->train_approaching ? tr("ACTIVE") : tr("clear"),
+                            tr("Train on crossing"), info->occupied ? tr("YES") : tr("NO"),
+                            tr("Route reserved"), info->route_reserved ? tr("YES") : tr("NO"));
+        ImGui::TextDisabled("%s: %s    %s: %s", tr("Even direction"), info->approach_even ? tr("ACTIVE") : tr("clear"),
+                            tr("Odd direction"), info->approach_odd ? tr("ACTIVE") : tr("clear"));
+        ImGui::TextDisabled("%s: %.0f%%    %s: %.1f s", tr("Barrier position"), info->barrier_position * 100.0,
+                            tr("Close timer"), info->close_remaining);
+        ImGui::TextDisabled("%s: %s    %s", tr("ZG"), info->zg_enabled ? tr("ON") : tr("OFF"),
+                            info->signal_blocked ? tr("Protecting signals: STOP") : tr("Protecting signals: normal"));
+        if (info->emergency_open) ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.15f, 1.0f), "%s", tr("EMERGENCY MODE"));
+        if (!info->protecting_signal_items.empty()) {
+            const auto& signal_names = s_.route().signal_item_names();
+            ImGui::TextDisabled("%s:", tr("Protect train signals"));
+            for (const auto item : info->protecting_signal_items) {
+                const auto name = signal_names.find(item);
+                if (name == signal_names.end()) ImGui::BulletText("#%u", item);
+                else ImGui::BulletText("%s (#%u)", name->second.c_str(), item);
+            }
+        }
+
+        bool automatic = !info->manual;
+        if (ImGui::Checkbox(tr("Automatic control"), &automatic)) crossings->set_manual_mode(selected_crossing_uid_, !automatic);
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", info->zg_enabled ? tr("ZG: ON") : tr("ZG: OFF"));
+        if (ImGui::Button(tr("Close crossing"))) crossings->manual_close(selected_crossing_uid_);
+        ImGui::SameLine();
+        ImGui::BeginDisabled(info->protected_by_train || info->closing_pending);
+        if (ImGui::Button(tr("Open crossing"))) crossings->manual_open(selected_crossing_uid_);
+        ImGui::EndDisabled();
+        if (ImGui::Button(tr("Emergency road release"))) crossings->emergency_open(selected_crossing_uid_);
+        ImGui::SameLine();
+        if (info->emergency_open && ImGui::Button(tr("Reset emergency mode"))) crossings->reset_emergency_mode(selected_crossing_uid_);
+        if (ImGui::Button(tr("Enable ZG"))) crossings->set_zg_enabled(selected_crossing_uid_, true);
+        ImGui::SameLine();
+        if (ImGui::Button(tr("Disable ZG"))) crossings->set_zg_enabled(selected_crossing_uid_, false);
+        ImGui::SameLine();
+        if (ImGui::Button(tr("Protect train signals"))) crossings->block_protecting_signals(selected_crossing_uid_);
     }
 
     void block_directions_tab() {
@@ -3739,6 +3786,8 @@ private:
     ServerSession& s_;
     trackmap::TrackMap map_;
     std::map<std::uint32_t, simulation::TrackPoint> crossing_positions_;
+    std::map<std::uint32_t, std::string> crossing_names_;
+    std::uint32_t selected_crossing_uid_ = 0;
     double retarder_sent_at_ = -1.0;
     std::map<std::uint32_t, std::string> names_; // signal object -> its name
     std::deque<std::string> log_;
