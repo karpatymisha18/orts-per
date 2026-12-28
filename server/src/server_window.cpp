@@ -2928,6 +2928,26 @@ private:
             ImGui::SameLine(0.0f, 4.0f);
             ImGui::TextUnformatted(name);
         };
+        const auto arrival_state = [&](const signalling::StationId station, const std::size_t stretch_id, const std::size_t track_id) {
+            bool approach = false, proved = false;
+            for (std::size_t n = 0; n < in.signals.size() && n < state.signals.size(); ++n) {
+                const auto& signal = in.signals[n];
+                if (signal.kind != signalling::SignalKind::entry || signal.station != station ||
+                    signalling::ix(signal.stretch) != stretch_id || signal.stretch_track != track_id) continue;
+                proved = proved || state.signals[n].arrival_proved;
+                if (!signal.approach.empty()) {
+                    const auto section = signal.approach.back();
+                    if (section != signalling::SectionId::none && signalling::ix(section) < state.sections.size() &&
+                        state.sections[signalling::ix(section)].occupancy != signalling::Occupancy::free) approach = true;
+                }
+            }
+            return std::pair{approach, proved};
+        };
+        const auto send_nab = [&](const std::size_t stretch_id, const std::size_t track_id,
+                                  const signalling::StationId station, const std::uint8_t action) {
+            return host->command({"signalling", "nab", std::to_string(stretch_id), std::to_string(track_id),
+                                  std::to_string(signalling::ix(station)), std::to_string(action)});
+        };
         bool found = false;
         for (std::size_t i = 0; i < in.stretches.size() && i < state.stretches.size(); ++i) {
             const auto& stretch = in.stretches[i];
@@ -2958,6 +2978,17 @@ private:
                     lamp("ЧПС", false);
                     lamp("НПО", live.nab_departed_a_to_b);
                     lamp("НПП", false);
+                    const auto [a_approach, a_proved] = arrival_state(stretch.a, i, k);
+                    lamp("ПН", a_approach);
+                    ImGui::TextColored(a_proved ? ImVec4(1.0f, 1.0f, 1.0f, 1.0f) : ImVec4(0.30f, 0.32f, 0.35f, 1.0f),
+                                       "%s ФП / П", a_proved ? "●" : "○");
+                    ImGui::PushID(0);
+                    if (ImGui::SmallButton("ДС")) ImGui::TextWrapped("%s", send_nab(i, k, stretch.a, 0).c_str());
+                    ImGui::SameLine();
+                    ImGui::BeginDisabled(!a_proved);
+                    if (ImGui::SmallButton("ДП")) ImGui::TextWrapped("%s", send_nab(i, k, stretch.a, 5).c_str());
+                    ImGui::EndDisabled();
+                    ImGui::PopID();
                     ImGui::TableSetColumnIndex(1);
                     ImGui::Text("%s", b_name);
                     ImGui::TextDisabled("%s", tr("towards the even end"));
@@ -2970,6 +3001,17 @@ private:
                     lamp("ЧПС", live.nab_consent_b_to_a, true);
                     lamp("НПО", false);
                     lamp("НПП", live.nab_departed_a_to_b);
+                    const auto [b_approach, b_proved] = arrival_state(stretch.b, i, k);
+                    lamp("ПН", b_approach);
+                    ImGui::TextColored(b_proved ? ImVec4(1.0f, 1.0f, 1.0f, 1.0f) : ImVec4(0.30f, 0.32f, 0.35f, 1.0f),
+                                       "%s ФП / П", b_proved ? "●" : "○");
+                    ImGui::PushID(1);
+                    if (ImGui::SmallButton("ДС")) ImGui::TextWrapped("%s", send_nab(i, k, stretch.b, 0).c_str());
+                    ImGui::SameLine();
+                    ImGui::BeginDisabled(!b_proved);
+                    if (ImGui::SmallButton("ДП")) ImGui::TextWrapped("%s", send_nab(i, k, stretch.b, 5).c_str());
+                    ImGui::EndDisabled();
+                    ImGui::PopID();
                     ImGui::EndTable();
                 }
                 ImGui::TextDisabled("%s: %s    %s: %s    %s: %u",
