@@ -79,8 +79,7 @@ CrossingView::CrossingView(std::shared_ptr<const core::Vfs> vfs, core::VirtualPa
                 const auto tile = world->read_world_tile(file);
                 if (!tile.ok()) continue;
                 for (const auto& object : tile.objects) {
-                    if (object.kind != formats::WorldObjectKind::level_crossing ||
-                        !starts_with_ignoring_case(object.shape_file.filename().string(), "R-rrcros_")) continue;
+                    if (object.kind != formats::WorldObjectKind::level_crossing) continue;
                     const Key key{object.position.tile_x, object.position.tile_z, object.uid};
                     if (crossings_.contains(key)) continue;
                     crossings_.emplace(key, Crossing{.object = object});
@@ -113,8 +112,7 @@ const formats::WorldObjectPlacement* CrossingView::world_object(const Key& key) 
         loading_.erase(job);
     }
     for (const auto& object : found->second.objects) {
-        if (object.kind == formats::WorldObjectKind::level_crossing && object.uid == std::get<2>(key) &&
-            starts_with_ignoring_case(object.shape_file.filename().string(), "R-rrcros_")) return &object;
+        if (object.kind == formats::WorldObjectKind::level_crossing && object.uid == std::get<2>(key)) return &object;
     }
     return nullptr;
 }
