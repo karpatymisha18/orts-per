@@ -746,6 +746,7 @@ void ChatWindow::draw(NetSession& net, audio::AudioEngine* sound, const double n
         buttons.push_back(button_width(call_text.c_str()));
         buttons.push_back(button_width(tr("Voice settings")));
         if (!net.console()) buttons.push_back(button_width(tr("Maneuver column")));
+        if (!net.console()) buttons.push_back(button_width(tr("Maneuver column")));
         int button_rows = 1;
         float row_width = 0.0f;
         for (const float w : buttons) {
@@ -843,6 +844,10 @@ void ChatWindow::draw(NetSession& net, audio::AudioEngine* sound, const double n
         ImGui::EndDisabled();
         ui::same_line_for(tr("Voice settings"));
         if (ImGui::Button(tr("Voice settings"))) settings_open_ = !settings_open_;
+        if (!net.console()) {
+            ui::same_line_for(tr("Maneuver column"));
+            if (ImGui::Button(tr("Maneuver column"))) maneuver_requested_ = true;
+        }
         if (!net.console()) {
             ui::same_line_for(tr("Maneuver column"));
             if (ImGui::Button(tr("Maneuver column"))) maneuver_panel_requested_ = true;
