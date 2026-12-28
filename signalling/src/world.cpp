@@ -233,27 +233,6 @@ void World::Impl::field(const Field& f) {
         s.occupancy = occupancy[i];
         touch(static_cast<SectionId>(i));
     }
-    // The red ПО/ПП departure relays operate when the train actually enters
-    // the НАБ stretch circuit, not merely when its outgoing signal opens.
-    for (const auto section_id : entered) {
-        const auto& section = in.at(section_id);
-        if (section.stretch == StretchId::none || ix(section.stretch) >= in.stretches.size() ||
-            section.stretch_track >= in.at(section.stretch).tracks.size() ||
-            in.at(section.stretch).tracks[section.stretch_track].block_system != StretchBlockSystem::semi_automatic)
-            continue;
-        const auto train = std::find_if(marks.begin(), marks.end(), [&](const TrainMark& mark) {
-            return contains(mark.sections, section_id);
-        });
-        if (train == marks.end() || train->dir == 0) continue;
-        auto& live = st.stretches[ix(section.stretch)][section.stretch_track];
-        bool& departed = train->dir > 0 ? live.nab_departed_a_to_b : live.nab_departed_b_to_a;
-        if (departed) continue;
-        departed = true;
-        touch(section.stretch, section.stretch_track);
-        say(JournalKind::bell, section.station,
-            trf("НАБ: train %s entered track %s; ПО/ПП departure relays operated",
-                train->number.c_str(), in.at(section.stretch).tracks[section.stretch_track].name.c_str()));
-    }
     // The arrival pedal is a separate physical event. It is latched until НДП/ЧДП;
     // train disappearance or circuit release never substitutes for it.
     for (const auto entry : f.pedal_passages) {
@@ -891,10 +870,12 @@ void World::Impl::signals() {
             auto& track = st.stretches[ix(r.stretch)][r.stretch_track];
             const bool a_to_b = r.dir > 0;
             if (a_to_b) {
-                // The received-consent relay drops when the outgoing signal opens.
-                // ПО/ПП wait for the train to physically enter the stretch circuit.
+                // Opening the outgoing signal starts the НАБ departure indication:
+                // red ПО at the sending station and red ПП at the receiving station.
+                track.nab_departed_a_to_b = true;
                 track.nab_consent_a_to_b = false;
             } else {
+                track.nab_departed_b_to_a = true;
                 track.nab_consent_b_to_a = false;
             }
             touch(r.stretch, r.stretch_track);
