@@ -695,7 +695,7 @@ struct GameServer::Impl {
                     if (!moved.ok() || moved.moved < 1990.0) continue;
                     ++reachable_directions;
                     const bool duplicate = std::any_of(candidates.begin(), candidates.end(), [&](const auto& old) {
-                        return old.platform_item == platform.item && old.forward == forward &&
+                        return old.platform_item == platform.item && old.forward == detector.forward() &&
                                old.node == detector.node() && std::abs(old.offset - detector.offset()) < 60.0;
                     });
                     if (!duplicate)
