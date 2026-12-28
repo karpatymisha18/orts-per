@@ -443,6 +443,27 @@ void test_nab_training_line(const std::shared_ptr<const sim::Line>& line) {
     check(nab_physical_block_masts == 0, "НАБ warning masts are not counted as physical passing signals");
     check(ab_physical_block_masts > 0, "АБ training stretches retain physical passing signals");
 
+    // A pre-entry warning mast is not a directional passing signal. It must
+    // remain lit even when its own track currently carries the opposite route.
+    Rig reverse_warning(line, {}, "Берёзово");
+    reverse_warning.run(1);
+    std::size_t reverse_warning_masts = 0;
+    std::size_t lit_reverse_warning_masts = 0;
+    for (std::size_t i = 0; i < in.signals.size(); ++i) {
+        const auto& warning = in.signals[i];
+        if (warning.kind != SignalKind::block || !warning.preliminary || warning.stretch == StretchId::none ||
+            ix(warning.stretch) >= in.stretches.size() || warning.stretch_track >= in.at(warning.stretch).tracks.size() ||
+            in.at(warning.stretch).tracks[warning.stretch_track].block_system != StretchBlockSystem::semi_automatic)
+            continue;
+        const auto& track_state = reverse_warning.st().stretches[ix(warning.stretch)][warning.stretch_track];
+        if (warning.dir == track_state.dir) continue;
+        ++reverse_warning_masts;
+        if (reverse_warning.st().signals[i].shown != Aspect::off) ++lit_reverse_warning_masts;
+    }
+    check(reverse_warning_masts > 0, "the НАБ training line has a warning mast facing against the current direction");
+    check(lit_reverse_warning_masts == reverse_warning_masts,
+          "НАБ warning masts remain lit for the reverse direction");
+
     const auto entry = in.signal("Берёзово:Н");
     check(entry != SignalId::none, "the НАБ training line has the Берёзово entry signal Н");
     if (entry == SignalId::none) return;
@@ -540,6 +561,58 @@ void test_nab_training_line(const std::shared_ptr<const sim::Line>& line) {
               ", dir=" + std::to_string(straight->dir) + ", next=" +
               (straight->next_signal != SignalId::none ? in.at(straight->next_signal).name : std::string("none")) +
               ", end=" + (straight->end_signal != SignalId::none ? in.at(straight->end_signal).name : std::string("none")) + ")");
+
+    // The opposite station may dispatch in the reverse direction after the
+    // receiving station has given НАБ consent; the old direction must not veto it.
+    const Route* reverse = nullptr;
+    for (const auto& route : in.routes)
+        if (route.kind == RouteKind::train && route.cls == RouteClass::departure &&
+            route.stretch == straight->stretch && route.stretch_track == straight->stretch_track &&
+            route.station == receiver && route.dir != straight->dir && !route.diverging) {
+            // On a single-track НАБ stretch the opposite-direction departure is
+            // expected to be marked wrong_track by the physical running-direction
+            // metadata. Consent authorizes that reverse movement; excluding it
+            // here made the regression test fail before exercising the command.
+            reverse = &route;
+            break;
+        }
+    check(reverse != nullptr, "the НАБ training stretch has a reverse departure route");
+    if (reverse) {
+        const auto reverse_receiver = reverse->station == stretch.a ? stretch.b : stretch.a;
+        // This is a server-side interlocking test, not a test of station automation.
+        // In the simulator, Control::nobody means that the automation may work the
+        // station; it does not disable automation. Hold every station with a human
+        // DSP so no automatic reception route can pre-lock sections used below.
+        sim::Scenario reverse_scenario;
+        for (const auto& station : in.stations)
+            reverse_scenario.controls.push_back({station.name, Control::dsp, sim::player_user});
+        Rig reverse_departure(line, reverse_scenario, in.at(reverse_receiver).name);
+        const auto reverse_call = reverse_departure.command(
+            NabControl{reverse->stretch, reverse->stretch_track, reverse->station, 2}, {}, 0, &server);
+        check(reverse_call.outcome == Outcome::done,
+              "the sending station makes the reverse НАБ КВ call: " + reverse_departure.why(reverse_call));
+        const auto reverse_consent = reverse_departure.command(
+            NabControl{reverse->stretch, reverse->stretch_track, reverse_receiver, 0}, {}, 0, &server);
+        check(reverse_consent.outcome == Outcome::done,
+              "the receiving station gives consent for the reverse НАБ direction: " + reverse_departure.why(reverse_consent));
+        SetRoute reverse_set;
+        reverse_set.start = reverse->start;
+        reverse_set.end.signal = reverse->end_signal != SignalId::none ? reverse->end_signal : reverse->next_signal;
+        reverse_set.kind = reverse->kind;
+        reverse_set.route = static_cast<RouteId>(reverse - in.routes.data());
+        const auto reverse_opened = reverse_departure.command(reverse_set, {}, 0, &server);
+        check(reverse_opened.outcome == Outcome::done,
+              "the reverse НАБ departure opens on receiving-station consent: " + reverse_departure.why(reverse_opened));
+        reverse_departure.run(30);
+        const auto* reverse_instance = reverse_departure.st().instance(reverse_opened.instance);
+        check(reverse_instance && reverse_instance->phase == Phase::open && reverse_instance->signal_open,
+              "the reverse НАБ departure signal actually opens after route locking");
+        const auto reverse_aspect = reverse_departure.st().signals[ix(reverse->start)].shown;
+        check(reverse_aspect != Aspect::red && reverse_aspect != Aspect::off,
+              "the reverse НАБ departure signal displays a permissive aspect (actual=" +
+                  std::to_string(static_cast<int>(reverse_aspect)) + ", route=" + reverse->name +
+                  ", dir=" + std::to_string(reverse->dir) + ")");
+    }
 }
 
 void test_route(const std::shared_ptr<const sim::Line>& line) {

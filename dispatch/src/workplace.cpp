@@ -1297,6 +1297,16 @@ struct Workplace::Impl {
             if (const auto file = layout_file(key); fs::exists(file, ec)) {
                 ImGui::LoadIniSettingsFromDisk(utf8(file).c_str());
                 layout_restored = true;
+                // Migrate the old DSP layout: its saved "Перегін" dock could
+                // leave the stretch panel in the lower dock. Give the side
+                // panel a fresh identity and rebuild the default side layout
+                // once, rather than reviving the obsolete lower-dock window.
+                if (role == sg::Role::dsp) {
+                    if (const auto saved = read_file(file); saved && saved->find("###rnb_panel") != std::string::npos) {
+                        layout_restored = false;
+                        layout_midway = false;
+                    }
+                }
                 if (layout_midway) {
                     // ImGui docks the windows shown a frame ago at once and the others as they come, which
                     // loses the file's order of the tabs: it is put back once all of them stand.
@@ -1347,11 +1357,11 @@ struct Workplace::Impl {
         dock("###commands", bar);
         if (role == sg::Role::dnc) dock("###line", centre);
         dock("###station", centre);
-        if (role == sg::Role::dsp) dock("###rnb_panel", right_top);
         if (role == sg::Role::dnc) dock("###line_crossings", centre);
         dock("###graph", centre);
         if (role == sg::Role::dnc) dock("###line_alerts", right_top);
         dock("###object", right_top);
+        if (role == sg::Role::dsp) dock("###rnb_side_panel", right_top);
         dock("###sim", right_bottom);
         if (role == sg::Role::dnc) dock("###line_trains", queue);
         dock("###queue", queue);
@@ -1414,7 +1424,7 @@ struct Workplace::Impl {
             if (role == sg::Role::dsp && client && station != sg::StationId::none) {
                 if (ImGui::MenuItem(tr("Перегін"), nullptr, rnb_open)) {
                     rnb_open = !rnb_open;
-                    if (rnb_open) front.push_back("###rnb_panel");
+                    if (rnb_open) front.push_back("###rnb_side_panel");
                 }
             }
             if (role == sg::Role::dnc && on_line) {
@@ -2179,7 +2189,7 @@ struct Workplace::Impl {
     // entry approaches, signal aspects and direction state; departure buttons set real routes.
     void rnb_window() {
         if (!rnb_open || role != sg::Role::dsp || !client || station == sg::StationId::none) return;
-        if (!ImGui::Begin((std::string(tr("Перегін")) + "###rnb_panel").c_str(), &rnb_open)) {
+        if (!ImGui::Begin((std::string(tr("Перегін")) + "###rnb_side_panel").c_str(), &rnb_open)) {
             ImGui::End();
             return;
         }
@@ -2299,10 +2309,31 @@ struct Workplace::Impl {
                     ImGui::SameLine();
                 };
                 ImGui::SeparatorText(tr("Індикація НАБ"));
-                nab_lamp(from_a ? "НДС" : "ЧДС", given, amber);
-                nab_lamp(from_a ? "НПС" : "ЧПС", received, green);
-                nab_lamp(from_a ? "НПО" : "ЧПО", departed_out, red);
-                nab_lamp(from_a ? "НПП" : "ЧПП", departed_in, red);
+                // Both directional groups are shown together on the same stretch,
+                // regardless of which station's DSP is currently logged in.
+                // Odd: НДС / НПС / ЧПО / ЧПП. Even: ЧДС / ЧПС / НПО / НПП.
+                const auto directional_lamp = [&](const char* label, bool on, const ImVec4& colour) {
+                    ImGui::TextColored(on ? colour : dim, "%s %s", on ? "●" : "○", label);
+                };
+                if (ImGui::BeginTable("##nab_direction_groups", 2, ImGuiTableFlags_SizingStretchSame)) {
+                    ImGui::TableSetupColumn(tr("Непарний напрямок"));
+                    ImGui::TableSetupColumn(tr("Парний напрямок"));
+                    ImGui::TableHeadersRow();
+                    ImGui::TableNextColumn();
+                    // Odd direction A→B: ДС is shown at station A, ПС at station B.
+                    // Departure indication is likewise split between the two station ends.
+                    directional_lamp("НДС", !from_a && current.nab_consent_a_to_b, amber);
+                    directional_lamp("НПС", from_a && current.nab_consent_a_to_b, green);
+                    directional_lamp("НПО", from_a && current.nab_departed_a_to_b, red);
+                    directional_lamp("НПП", !from_a && current.nab_departed_a_to_b, red);
+                    ImGui::TableNextColumn();
+                    // Even direction B→A: swap only consent lamp locations; departure stays station-specific.
+                    directional_lamp("ЧДС", from_a && current.nab_consent_b_to_a, amber);
+                    directional_lamp("ЧПС", !from_a && current.nab_consent_b_to_a, green);
+                    directional_lamp("ЧПО", !from_a && current.nab_departed_b_to_a, red);
+                    directional_lamp("ЧПП", from_a && current.nab_departed_b_to_a, red);
+                    ImGui::EndTable();
+                }
                 nab_lamp("КВ", own_call, amber);
                 ImGui::NewLine();
 
@@ -2440,7 +2471,14 @@ struct Workplace::Impl {
                 for (const auto signal_id : track.signals) {
                     if (ix(signal_id) >= in.signals.size() || ix(signal_id) >= st.signals.size()) continue;
                     const auto& signal = in.at(signal_id);
-                    if (signal.station != station || (signal.kind != sg::SignalKind::entry && signal.kind != sg::SignalKind::exit)) continue;
+                    // НАБ's pre-entry warning masts belong to the stretch, not
+                    // to either station diagram (their station is intentionally none).
+                    // Show both directions on the DSP's stretch panel, including
+                    // the mast that remains lit for an opposing/reverse movement.
+                    const bool nab_warning = track.block_system == sg::StretchBlockSystem::semi_automatic &&
+                                             signal.kind == sg::SignalKind::block && signal.preliminary;
+                    if ((!nab_warning && signal.station != station) ||
+                        (!nab_warning && signal.kind != sg::SignalKind::entry && signal.kind != sg::SignalKind::exit)) continue;
                     const auto& lamp = st.signals[ix(signal_id)];
                     const char* aspect = "ВИМКНЕНО";
                     ImVec4 colour(0.65f, 0.65f, 0.65f, 1.0f);
@@ -2452,8 +2490,9 @@ struct Workplace::Impl {
                     case sg::Aspect::off: aspect = "НЕ ГОРИТЬ"; break;
                     default: aspect = "ІНШЕ ПОКАЗАННЯ"; break;
                     }
-                    ImGui::TextColored(colour, "%s — %s: %s", signal.kind == sg::SignalKind::entry ? tr("Вхідний") : tr("Вихідний"),
-                                       signal.name.c_str(), aspect);
+                    const char* signal_kind = nab_warning ? "Попереджувальний"
+                        : signal.kind == sg::SignalKind::entry ? tr("Вхідний") : tr("Вихідний");
+                    ImGui::TextColored(colour, "%s — %s: %s", signal_kind, signal.name.c_str(), aspect);
                     if (lamp.fault != sg::LampFault::none)
                         ImGui::TextColored(ImVec4(1,0.2f,0.2f,1), "%s: %s", tr("ПК — несправність лампи"), signal.name.c_str());
                 }
@@ -3083,9 +3122,9 @@ struct Workplace::Impl {
             if (desk) desk->show_note(graph->note_title.empty() ? tr("A mark on the graph") : graph->note_title, graph->note);
         }
         sim_window(time);
+        if (role == sg::Role::dsp) rnb_window();
         if (role == sg::Role::dnc) crossings_window();
         if (role == sg::Role::dnc) block_systems_window();
-        if (role == sg::Role::dsp) rnb_window();
         if (!embedded) timetable.draw(&timetable_open, &route_data_open);
         if (selector_open) selector->draw(fonts, time, &selector_open);
         help_window();

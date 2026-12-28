@@ -3186,10 +3186,127 @@ public:
         if (crossings_) {
             ImGui::SameLine();
             ImGui::Checkbox(tr("Crossing control"), &crossing_panel_open_);
-            if (crossing_panel_open_) const_cast<CrossingView*>(crossings_.get())->draw_panel(
-                &crossing_panel_open_, [this](const std::uint32_t uid, const net::CrossingCommandKind command) {
-                    return net_ && net_->send_crossing_command(uid, command);
-                });
+            if (crossing_panel_open_) {
+                // In a single-player trainer the CrossingSystem is the
+                // authority: operate it directly, without requiring a server.
+                // In a network session commands still go through the server.
+                std::function<bool(std::uint32_t, net::CrossingCommandKind)> send_crossing;
+                if (net_) send_crossing = [this](const std::uint32_t uid, const net::CrossingCommandKind command) {
+                    return net_->send_crossing_command(uid, command);
+                };
+                const_cast<CrossingView*>(crossings_.get())->draw_panel(&crossing_panel_open_, std::move(send_crossing));
+            }
+        }
+        // Keep the entry visible for every connected player, including while
+        // the server assignment packet is still pending. Hiding it until the
+        // id arrives made a successful dispatcher assignment look like a
+        // missing Viewer feature.
+        if (net_ && !net_->console()) {
+            const auto assigned_column = net_->maneuver_column_id();
+            if (assigned_column != last_maneuver_column_id_) {
+                last_maneuver_column_id_ = assigned_column;
+                if (assigned_column != 0) maneuver_panel_open_ = true;
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("МК")) maneuver_panel_open_ = !maneuver_panel_open_;
+            if (maneuver_panel_open_) {
+                ImGui::SetNextWindowSize(ImVec2(430.0f, 520.0f), ImGuiCond_FirstUseEver);
+                const auto column_id = net_->maneuver_column_id();
+                const std::string title = column_id != 0
+                    ? trf("Maneuver column: %s###maneuver_column", net_->maneuver_column_name().c_str())
+                    : std::string(tr("Maneuver column")) + "###maneuver_column";
+                if (ImGui::Begin(title.c_str(), &maneuver_panel_open_)) {
+                    if (column_id == 0) {
+                        ImGui::TextDisabled("%s", tr("waiting for server state"));
+                    } else {
+                    ImGui::Text("%s #%u", net_->maneuver_column_name().c_str(), column_id);
+                    ImGui::TextDisabled("%s", tr("Local control: junctions and level crossings"));
+                    ImGui::Separator();
+                    ImGui::TextUnformatted(tr("Junctions"));
+                    if (net_->maneuver_junctions().empty()) {
+                        ImGui::TextDisabled("%s", tr("No junctions assigned"));
+                    }
+                    for (const auto node : net_->maneuver_junctions()) {
+                        ImGui::PushID(static_cast<int>(node));
+                        const auto* definition = track_ ? track_->network().node(node) : nullptr;
+                        const auto* state = track_ ? track_->network().junction(node) : nullptr;
+                        if (!definition || !state || definition->branch_count() == 0) {
+                            ImGui::TextDisabled("%s %u: %s", tr("Junction"), node, tr("not available"));
+                        } else {
+                            ImGui::Text("%s %u  |  %s %u", tr("Junction"), node, tr("Position"), state->selected + 1);
+                            for (std::uint32_t branch = 0; branch < definition->branch_count(); ++branch) {
+                                if (branch) ImGui::SameLine();
+                                ImGui::BeginDisabled(state->selected == branch);
+                                const auto label = trf("%s %u", branch == state->main_route ? tr("Plus") : tr("Branch"),
+                                                        branch + 1);
+                                if (ImGui::SmallButton(label.c_str())) net_->ask_junction(node, branch);
+                                ImGui::EndDisabled();
+                            }
+                            if (state->occupied || !state->reservations.empty())
+                                ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.15f, 1.0f), "%s", tr("Occupied / locked"));
+                        }
+                        ImGui::PopID();
+                        ImGui::Separator();
+                    }
+                    ImGui::TextUnformatted(tr("Signals"));
+                    if (net_->maneuver_signal_items().empty()) {
+                        ImGui::TextDisabled("%s", tr("No signals assigned"));
+                    }
+                    for (const auto item : net_->maneuver_signal_items()) {
+                        ImGui::PushID(static_cast<int>(item));
+                        ImGui::Text("%s %u", tr("Signal item"), item);
+                        ImGui::SameLine();
+                        if (ImGui::SmallButton(tr("Open"))) net_->send_maneuver_signal_command(item, 1);
+                        ImGui::SameLine();
+                        if (ImGui::SmallButton(tr("Automatic"))) net_->send_maneuver_signal_command(item, 2);
+                        ImGui::SameLine();
+                        if (ImGui::SmallButton(tr("Close"))) net_->send_maneuver_signal_command(item, 3);
+                        ImGui::PopID();
+                        ImGui::Separator();
+                    }
+                    ImGui::TextUnformatted(tr("Level crossings"));
+                    if (net_->maneuver_crossings().empty()) {
+                        ImGui::TextDisabled("%s", tr("No crossings assigned"));
+                    }
+                    for (const auto uid : net_->maneuver_crossings()) {
+                        ImGui::PushID(static_cast<int>(uid));
+                        const auto found = net_->crossing_states().find(uid);
+                        if (found == net_->crossing_states().end()) {
+                            ImGui::TextDisabled("%s %u: %s", tr("Crossing"), uid, tr("waiting for server state"));
+                        } else {
+                            const auto& state = found->second;
+                            const char* status = state.state == 2 ? tr("CLOSED") : state.state == 1 ? tr("WARNING") : tr("OPEN");
+                            const ImVec4 colour = state.state == 2 ? ImVec4(0.2f, 0.9f, 0.3f, 1.0f)
+                                                       : state.state == 1 ? ImVec4(1.0f, 0.75f, 0.1f, 1.0f)
+                                                                          : ImVec4(0.7f, 0.7f, 0.7f, 1.0f);
+                            ImGui::Text("%s %u", tr("Crossing"), uid);
+                            ImGui::SameLine();
+                            ImGui::TextColored(colour, "%s", status);
+                            ImGui::SameLine();
+                            ImGui::TextDisabled("%s %.0f%%", tr("Barrier"), state.barrier_position * 100.0f);
+                            if (ImGui::SmallButton(tr("Automatic")))
+                                net_->send_crossing_command(uid, net::CrossingCommandKind::automatic);
+                            ImGui::SameLine();
+                            if (ImGui::SmallButton(tr("Close")))
+                                net_->send_crossing_command(uid, net::CrossingCommandKind::manual_close);
+                            ImGui::SameLine();
+                            const bool protected_approach = (state.flags & net::crossing_occupied) != 0 ||
+                                                             (state.flags & net::crossing_train_approaching) != 0 ||
+                                                             (state.flags & net::crossing_train_in_signal_zone) != 0;
+                            ImGui::BeginDisabled(protected_approach);
+                            if (ImGui::SmallButton(tr("Open")))
+                                net_->send_crossing_command(uid, net::CrossingCommandKind::manual_open);
+                            ImGui::EndDisabled();
+                            if ((state.flags & net::crossing_emergency) != 0)
+                                ImGui::TextColored(ImVec4(1.0f, 0.2f, 0.2f, 1.0f), "%s", tr("Emergency mode"));
+                        }
+                        ImGui::PopID();
+                        ImGui::Separator();
+                    }
+                    }
+                }
+                ImGui::End();
+            }
         }
         ImGui::Checkbox(tr("Names (F7)"), &place_names_);
         ImGui::SameLine();
@@ -3249,6 +3366,9 @@ public:
                           << std::endl;
             }
             chat_.frame(*net_, audio_, origin_);
+            if (chat_.take_maneuver_request()) maneuver_panel_open_ = true;
+            // The chat is the player's always-visible entry point to the maneuver panel.
+            if (chat_.take_maneuver_panel_request()) maneuver_panel_open_ = true;
         }
         if (net_ && net_->console() && train_) console_panel_.draw(*net_, *train_, track_control_.get(), *content_.vfs());
         // The interlocking's АРМ of a console: its button and its window (after the game's own, which stay as they are).
@@ -4855,6 +4975,8 @@ private:
     bool snapshot_signals_ = false; // the snapshot's aspects wait for the signals to load
     std::unique_ptr<CrossingView> crossings_;
     mutable bool crossing_panel_open_ = false; // Crossing control panel
+    mutable bool maneuver_panel_open_ = false; // Assigned local maneuver column
+    mutable std::uint32_t last_maneuver_column_id_ = 0; // opens the panel when the server assigns it
     std::unique_ptr<RetarderSounds> retarder_sounds_;
     std::unique_ptr<CouplerSounds> coupler_sounds_; // openRTS's couplers' jerks
     std::unique_ptr<CargoView> cargo_; // pickups and the cars' cargo (docs/cargo.md)

@@ -242,6 +242,9 @@ struct UserSummary {
     bool connected = false;
     bool playing = false;
     bool console = false; // the dispatcher's console
+    // The player's locally assigned maneuver column (0: none).
+    std::uint32_t maneuver_column{};
+    std::string maneuver_column_name;
     std::vector<std::uint32_t> trains;
     // The last 0x462D place: the camera's (tile and the place in it), and
     // how far it is from the user's trains; empty none.
@@ -295,6 +298,11 @@ public:
     [[nodiscard]] std::optional<std::uint32_t> add_train(NewTrain train, std::string& error);
     bool assign(std::uint32_t train, std::string_view nick, std::string& error);
     bool unassign(std::uint32_t train, std::string& error);
+    // A local maneuver column is a server-owned group of junctions, crossings and signal items.
+    bool define_maneuver_column(std::uint32_t column, std::string name, std::vector<std::uint32_t> junctions,
+                                std::vector<std::uint32_t> crossings, std::vector<std::uint32_t> signal_items, std::string& error);
+    bool assign_maneuver_column(std::uint32_t user, std::uint32_t column, std::string& error);
+    bool revoke_maneuver_column(std::uint32_t user, std::string& error);
     // A TDB signal item's name for the journal (the route database's).
     void set_signal_namer(std::function<std::string(std::uint32_t)> namer);
     // Its kind changed where it stands (the organisers, 2026-11-28, as RTS's

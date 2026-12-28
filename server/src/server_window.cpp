@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <cstdlib>
 #include <deque>
 #include <filesystem>
 #include <fstream>
@@ -578,6 +579,7 @@ public:
         panel(tr("Station routes"), "routes", [&] { routes_tab(); });
         panel(tr("Signals"), "signals", [&] { signals_tab(); });
         panel(tr("Block direction"), "block_direction", [&] { block_directions_tab(); });
+        panel(tr("НАБ"), "nab", [&] { nab_tab(); });
         panel(tr("Level crossings"), "crossings", [&] { crossings_tab(); });
         panel(tr("Players"), "players", [&] { players_tab(); });
         panel(tr("Industry"), "industry", [&] { industry_tab(); });
@@ -624,7 +626,7 @@ public:
         ImGuiID bottom = 0;
         ImGuiID map = 0;
         ImGui::DockBuilderSplitNode(right, ImGuiDir_Down, 0.32f, &bottom, &map);
-        for (const char* id : {"trains", "routes", "signals", "block_direction", "crossings", "players"}) ImGui::DockBuilderDockWindow(window_name(id).c_str(), left);
+        for (const char* id : {"trains", "routes", "signals", "block_direction", "nab", "crossings", "players"}) ImGui::DockBuilderDockWindow(window_name(id).c_str(), left);
         for (const char* id : {"log", "clock", "industry", "power", "retarders", "mods"}) ImGui::DockBuilderDockWindow(window_name(id).c_str(), bottom);
         ImGui::DockBuilderDockWindow(window_name("map").c_str(), map);
         if (auto* node = ImGui::DockBuilderGetNode(map))
@@ -2911,6 +2913,123 @@ private:
         }
     }
 
+    void nab_tab() {
+        auto* host = s_.signalling_route();
+        if (!host) {
+            ImGui::TextDisabled("%s", tr("The route interlocking is not enabled. Start the server with --signalling-route."));
+            return;
+        }
+        const auto& in = *host->line().infra;
+        const auto& state = host->world().state();
+        const auto lamp = [](const char* name, const bool on, const bool received = false) {
+            const ImVec4 colour = on ? (received ? ImVec4(0.25f, 0.88f, 0.42f, 1.0f) : ImVec4(1.0f, 0.78f, 0.12f, 1.0f))
+                                     : ImVec4(0.30f, 0.32f, 0.35f, 1.0f);
+            ImGui::TextColored(colour, "%s", on ? "●" : "○");
+            ImGui::SameLine(0.0f, 4.0f);
+            ImGui::TextUnformatted(name);
+        };
+        const auto arrival_state = [&](const signalling::StationId station, const std::size_t stretch_id, const std::size_t track_id) {
+            bool approach = false, proved = false;
+            for (std::size_t n = 0; n < in.signals.size() && n < state.signals.size(); ++n) {
+                const auto& signal = in.signals[n];
+                if (signal.kind != signalling::SignalKind::entry || signal.station != station ||
+                    signalling::ix(signal.stretch) != stretch_id || signal.stretch_track != track_id) continue;
+                proved = proved || state.signals[n].arrival_proved;
+                if (!signal.approach.empty()) {
+                    const auto section = signal.approach.back();
+                    if (section != signalling::SectionId::none && signalling::ix(section) < state.sections.size() &&
+                        state.sections[signalling::ix(section)].occupancy != signalling::Occupancy::free) approach = true;
+                }
+            }
+            return std::pair{approach, proved};
+        };
+        const auto send_nab = [&](const std::size_t stretch_id, const std::size_t track_id,
+                                  const signalling::StationId station, const std::uint8_t action) {
+            return host->command({"signalling", "nab", std::to_string(stretch_id), std::to_string(track_id),
+                                  std::to_string(signalling::ix(station)), std::to_string(action)});
+        };
+        bool found = false;
+        for (std::size_t i = 0; i < in.stretches.size() && i < state.stretches.size(); ++i) {
+            const auto& stretch = in.stretches[i];
+            for (std::size_t k = 0; k < stretch.tracks.size() && k < state.stretches[i].size(); ++k) {
+                const auto& track = stretch.tracks[k];
+                if (track.block_system != signalling::StretchBlockSystem::semi_automatic) continue;
+                found = true;
+                const auto& live = state.stretches[i][k];
+                ImGui::PushID(static_cast<int>(i * 256 + k));
+                ImGui::SeparatorText((stretch.name + " · " + track.name).c_str());
+                const char* a_name = stretch.a != signalling::StationId::none && signalling::ix(stretch.a) < in.stations.size()
+                                         ? in.at(stretch.a).name.c_str() : tr("even end");
+                const char* b_name = stretch.b != signalling::StationId::none && signalling::ix(stretch.b) < in.stations.size()
+                                         ? in.at(stretch.b).name.c_str() : tr("odd end");
+                if (ImGui::BeginTable("##nab_directions", 2, ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp)) {
+                    ImGui::TableSetupColumn(a_name);
+                    ImGui::TableSetupColumn(b_name);
+                    ImGui::TableNextRow();
+                    ImGui::TableSetColumnIndex(0);
+                    ImGui::Text("%s", a_name);
+                    ImGui::TextDisabled("%s", tr("towards the odd end"));
+                    lamp("НДС", false);
+                    lamp("НПС", live.nab_consent_a_to_b, true);
+                    lamp("ЧПО", false);
+                    lamp("ЧПП", live.nab_departed_b_to_a);
+                    ImGui::Separator();
+                    lamp("ЧДС", live.nab_consent_b_to_a);
+                    lamp("ЧПС", false);
+                    lamp("НПО", live.nab_departed_a_to_b);
+                    lamp("НПП", false);
+                    const auto [a_approach, a_proved] = arrival_state(stretch.a, i, k);
+                    lamp("ПН", a_approach);
+                    ImGui::TextColored(a_proved ? ImVec4(1.0f, 1.0f, 1.0f, 1.0f) : ImVec4(0.30f, 0.32f, 0.35f, 1.0f),
+                                       "%s ФП / П", a_proved ? "●" : "○");
+                    ImGui::PushID(0);
+                    if (ImGui::SmallButton("ДС")) ImGui::TextWrapped("%s", send_nab(i, k, stretch.a, 0).c_str());
+                    ImGui::SameLine();
+                    ImGui::BeginDisabled(!a_proved);
+                    if (ImGui::SmallButton("ДП")) ImGui::TextWrapped("%s", send_nab(i, k, stretch.a, 5).c_str());
+                    ImGui::EndDisabled();
+                    ImGui::PopID();
+                    ImGui::TableSetColumnIndex(1);
+                    ImGui::Text("%s", b_name);
+                    ImGui::TextDisabled("%s", tr("towards the even end"));
+                    lamp("НДС", live.nab_consent_a_to_b);
+                    lamp("НПС", false);
+                    lamp("ЧПО", live.nab_departed_b_to_a);
+                    lamp("ЧПП", false);
+                    ImGui::Separator();
+                    lamp("ЧДС", false);
+                    lamp("ЧПС", live.nab_consent_b_to_a, true);
+                    lamp("НПО", false);
+                    lamp("НПП", live.nab_departed_a_to_b);
+                    const auto [b_approach, b_proved] = arrival_state(stretch.b, i, k);
+                    lamp("ПН", b_approach);
+                    ImGui::TextColored(b_proved ? ImVec4(1.0f, 1.0f, 1.0f, 1.0f) : ImVec4(0.30f, 0.32f, 0.35f, 1.0f),
+                                       "%s ФП / П", b_proved ? "●" : "○");
+                    ImGui::PushID(1);
+                    if (ImGui::SmallButton("ДС")) ImGui::TextWrapped("%s", send_nab(i, k, stretch.b, 0).c_str());
+                    ImGui::SameLine();
+                    ImGui::BeginDisabled(!b_proved);
+                    if (ImGui::SmallButton("ДП")) ImGui::TextWrapped("%s", send_nab(i, k, stretch.b, 5).c_str());
+                    ImGui::EndDisabled();
+                    ImGui::PopID();
+                    ImGui::EndTable();
+                }
+                ImGui::TextDisabled("%s: %s    %s: %s    %s: %u",
+                                    tr("Direction"), live.dir > 0 ? tr("odd") : tr("even"),
+                                    tr("Call neighbour"), live.nab_call_a || live.nab_call_b ? tr("active") : tr("off"),
+                                    tr("Auxiliary VK"), live.nab_aux_count);
+                bool occupied = false;
+                for (const auto section : track.sections)
+                    if (section != signalling::SectionId::none && signalling::ix(section) < state.sections.size() &&
+                        state.sections[signalling::ix(section)].occupancy != signalling::Occupancy::free) occupied = true;
+                ImGui::TextColored(occupied ? ImVec4(1.0f, 0.35f, 0.25f, 1.0f) : ImVec4(0.35f, 0.85f, 0.45f, 1.0f),
+                                  "%s", occupied ? tr("STRETCH OCCUPIED") : tr("STRETCH FREE"));
+                ImGui::PopID();
+            }
+        }
+        if (!found) ImGui::TextDisabled("%s", tr("No НАБ stretches were detected on this route."));
+    }
+
     void signals_tab() {
         auto& game = s_.game();
         std::string error;
@@ -3078,13 +3197,78 @@ private:
         for (const auto& t : s_.traffic()) traffic_now_[t.connection] = t;
     }
 
+    [[nodiscard]] fs::path maneuver_columns_file() const {
+        const auto journal = server_log_path();
+        return !journal.empty() ? journal.parent_path() / "maneuver_columns.ini"
+                                : core::find_user_data_directory() / "maneuver_columns.ini";
+    }
+
+    static std::vector<std::uint32_t> parse_maneuver_ids(const std::string& source) {
+        std::vector<std::uint32_t> result;
+        const char* at = source.c_str();
+        while (*at) {
+            while (*at && (*at < '0' || *at > '9')) ++at;
+            if (!*at) break;
+            char* end = nullptr;
+            const auto value = std::strtoul(at, &end, 10);
+            if (end == at) break;
+            if (value > 0 && value <= 0xFFFFFFFFul) result.push_back(static_cast<std::uint32_t>(value));
+            at = end;
+        }
+        return result;
+    }
+
+    void load_maneuver_columns() {
+        if (maneuver_columns_loaded_) return;
+        maneuver_columns_loaded_ = true;
+        std::ifstream in(maneuver_columns_file());
+        std::string line;
+        while (std::getline(in, line)) {
+            const auto a = line.find('|');
+            const auto b = a == std::string::npos ? a : line.find('|', a + 1);
+            const auto d = b == std::string::npos ? b : line.find('|', b + 1);
+            const auto e = d == std::string::npos ? d : line.find('|', d + 1);
+            if (a == std::string::npos || b == std::string::npos || d == std::string::npos) continue;
+            try {
+                const auto id = static_cast<std::uint32_t>(std::stoul(line.substr(0, a)));
+                const auto name = line.substr(a + 1, b - a - 1);
+                const auto junctions = parse_maneuver_ids(line.substr(b + 1, d - b - 1));
+                const auto crossings = parse_maneuver_ids(line.substr(d + 1, e == std::string::npos ? std::string::npos : e - d - 1));
+                const auto signal_items = e == std::string::npos ? std::vector<std::uint32_t>{} : parse_maneuver_ids(line.substr(e + 1));
+                std::string error;
+                if (s_.game().define_maneuver_column(id, name, junctions, crossings, signal_items, error)) {
+                    maneuver_column_settings_[id] = {.name = name, .junctions = junctions, .crossings = crossings, .signal_items = signal_items};
+                } else {
+                    server_log(trf("maneuver column %u was not restored: %s", id, error.c_str()));
+                }
+            } catch (...) {
+                server_log(tr("invalid maneuver_columns.ini entry was skipped"));
+            }
+        }
+    }
+
+    void save_maneuver_columns() const {
+        std::ofstream out(maneuver_columns_file(), std::ios::trunc);
+        if (!out) return;
+        for (const auto& [id, column] : maneuver_column_settings_) {
+            out << id << '|' << column.name << '|';
+            for (std::size_t i = 0; i < column.junctions.size(); ++i) out << (i ? "," : "") << column.junctions[i];
+            out << '|';
+            for (std::size_t i = 0; i < column.crossings.size(); ++i) out << (i ? "," : "") << column.crossings[i];
+            out << '|';
+            for (std::size_t i = 0; i < column.signal_items.size(); ++i) out << (i ? "," : "") << column.signal_items[i];
+            out << '\n';
+        }
+    }
+
     void players_tab() {
         auto& game = s_.game();
+        load_maneuver_columns();
         std::string error;
         sample_traffic();
         // The traffic's columns make the table wider than the window: it
         // scrolls sideways (no text past the window's edge).
-        if (ImGui::BeginTable("users", 9, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX | ImGuiTableFlags_SizingFixedFit,
+        if (ImGui::BeginTable("users", 10, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX | ImGuiTableFlags_SizingFixedFit,
                               ImVec2(0.0f, 240.0f))) {
             ImGui::TableSetupScrollFreeze(1, 1);
             ImGui::TableSetupColumn(tr("nick"));
@@ -3095,6 +3279,7 @@ private:
             ImGui::TableSetupColumn(tr("packets/s in / out"));
             ImGui::TableSetupColumn(tr("in, MB in all"));
             ImGui::TableSetupColumn(tr("out, MB in all"));
+            ImGui::TableSetupColumn(tr("maneuver column"));
             ImGui::TableSetupColumn(tr("address"));
             ImGui::TableHeadersRow();
             for (const auto& user : game.users()) {
@@ -3124,10 +3309,109 @@ private:
                 ImGui::TableNextColumn();
                 if (now != traffic_now_.end()) ImGui::Text("%.2f", now->second.bytes_out / (1024.0 * 1024.0));
                 ImGui::TableNextColumn();
+                if (user.maneuver_column != 0)
+                    ImGui::Text("%u: %s", user.maneuver_column, user.maneuver_column_name.c_str());
+                ImGui::TableNextColumn();
                 ImGui::TextUnformatted(user.address.c_str());
             }
             ImGui::EndTable();
         }
+        // A column is a server-defined group: its junction IDs and crossing
+        // UIDs are entered by the dispatcher once, then assigned as one right.
+        ImGui::Separator();
+        ImGui::TextUnformatted(tr("Maneuver column access"));
+        if (!maneuver_column_settings_.empty()) {
+            std::string current = tr("Choose a saved column");
+            if (const auto found = maneuver_column_settings_.find(static_cast<std::uint32_t>((std::max)(maneuver_column_id_, 0)));
+                found != maneuver_column_settings_.end()) current = found->second.name;
+            if (ImGui::BeginCombo(tr("Configured columns"), current.c_str())) {
+                for (const auto& [id, column] : maneuver_column_settings_) {
+                    const bool selected = maneuver_column_id_ == static_cast<int>(id);
+                    const std::string label = trf("%u: %s", id, column.name.c_str());
+                    if (ImGui::Selectable(label.c_str(), selected)) {
+                        maneuver_column_id_ = static_cast<int>(id);
+                        std::snprintf(maneuver_column_name_, sizeof maneuver_column_name_, "%s", column.name.c_str());
+                        std::string junction_text, crossing_text, signal_text;
+                        for (const auto node : column.junctions)
+                            junction_text += (junction_text.empty() ? "" : ",") + std::to_string(node);
+                        for (const auto uid : column.crossings)
+                            crossing_text += (crossing_text.empty() ? "" : ",") + std::to_string(uid);
+                        for (const auto item : column.signal_items)
+                            signal_text += (signal_text.empty() ? "" : ",") + std::to_string(item);
+                        std::snprintf(maneuver_junctions_, sizeof maneuver_junctions_, "%s", junction_text.c_str());
+                        std::snprintf(maneuver_crossings_, sizeof maneuver_crossings_, "%s", crossing_text.c_str());
+                        std::snprintf(maneuver_signals_, sizeof maneuver_signals_, "%s", signal_text.c_str());
+                    }
+                }
+                ImGui::EndCombo();
+            }
+        }
+        ImGui::InputInt(tr("Column number"), &maneuver_column_id_);
+        ImGui::InputText(tr("Column name"), maneuver_column_name_, sizeof maneuver_column_name_);
+        ImGui::InputTextWithHint(tr("Junction node IDs"), tr("comma-separated, e.g. 12,18,24"),
+                                 maneuver_junctions_, sizeof maneuver_junctions_);
+        ImGui::InputTextWithHint(tr("Crossing UIDs"), tr("comma-separated, e.g. 101,102"),
+                                 maneuver_crossings_, sizeof maneuver_crossings_);
+        ImGui::TextUnformatted(tr("Signals from the scheme (select by name)"));
+        if (ImGui::BeginListBox("##maneuver_signals", ImVec2(-1.0f, 110.0f))) {
+            auto selected_signals = parse_maneuver_ids(maneuver_signals_);
+            for (const auto& [object, signal_name] : names_) {
+                const bool selected = std::find(selected_signals.begin(), selected_signals.end(), object) != selected_signals.end();
+                const std::string label = signal_name + "  [" + std::to_string(object) + "]";
+                if (ImGui::Selectable(label.c_str(), selected)) {
+                    if (selected) {
+                        selected_signals.erase(std::remove(selected_signals.begin(), selected_signals.end(), object), selected_signals.end());
+                    } else {
+                        selected_signals.push_back(object);
+                    }
+                    std::sort(selected_signals.begin(), selected_signals.end());
+                    std::string encoded;
+                    for (const auto id : selected_signals)
+                        encoded += (encoded.empty() ? "" : ",") + std::to_string(id);
+                    std::snprintf(maneuver_signals_, sizeof maneuver_signals_, "%s", encoded.c_str());
+                }
+            }
+            ImGui::EndListBox();
+        }
+        ImGui::InputTextWithHint(tr("Signal object IDs"), tr("or enter comma-separated signal object IDs, e.g. 45,62"),
+                                 maneuver_signals_, sizeof maneuver_signals_);
+        const auto configured_junctions = parse_maneuver_ids(maneuver_junctions_);
+        const auto configured_crossings = parse_maneuver_ids(maneuver_crossings_);
+        const auto configured_signals = parse_maneuver_ids(maneuver_signals_);
+        ImGui::BeginDisabled(maneuver_column_id_ <= 0 || maneuver_column_name_[0] == 0 ||
+                             (configured_junctions.empty() && configured_crossings.empty() && configured_signals.empty()));
+        if (ImGui::Button(tr("Create / update column"))) {
+            const bool saved = game.define_maneuver_column(static_cast<std::uint32_t>(maneuver_column_id_), maneuver_column_name_,
+                                                           configured_junctions, configured_crossings, configured_signals, error);
+            report(saved, trf("maneuver column %d configured", maneuver_column_id_), error);
+            if (saved) {
+                maneuver_column_settings_[static_cast<std::uint32_t>(maneuver_column_id_)] = {
+                    .name = maneuver_column_name_, .junctions = configured_junctions, .crossings = configured_crossings,
+                    .signal_items = configured_signals};
+                save_maneuver_columns();
+            }
+        }
+        ImGui::EndDisabled();
+        const auto listed_users = game.users();
+        const auto selected_user = std::find_if(listed_users.begin(), listed_users.end(),
+                                                [&](const auto& user) { return user.nick == player_; });
+        ImGui::SameLine();
+        ImGui::BeginDisabled(selected_user == listed_users.end() || maneuver_column_id_ <= 0);
+        if (ImGui::Button(tr("Assign column to selected player"))) {
+            report(game.assign_maneuver_column(selected_user->id, static_cast<std::uint32_t>(maneuver_column_id_), error),
+                   trf("column %d assigned to %s", maneuver_column_id_, player_.c_str()), error);
+        }
+        ImGui::EndDisabled();
+        if (selected_user != listed_users.end() && selected_user->maneuver_column != 0) {
+            ImGui::SameLine();
+            if (ImGui::Button(tr("Revoke column access"))) {
+                report(game.revoke_maneuver_column(selected_user->id, error),
+                       trf("column access revoked from %s", player_.c_str()), error);
+            }
+            ImGui::TextDisabled("%s: %u (%s)", tr("Assigned column"),
+                                selected_user->maneuver_column, selected_user->maneuver_column_name.c_str());
+        }
+        ImGui::Separator();
         ImGui::InputTextWithHint("##message", tr("a message"), message_, sizeof message_);
         const auto send = [&](const std::string& to) {
             const std::string text(message_);
@@ -3460,6 +3744,17 @@ private:
     std::deque<std::string> log_;
     bool log_scroll_ = false;
     char command_[512]{};
+    struct ManeuverColumnSetting {
+        std::string name;
+        std::vector<std::uint32_t> junctions, crossings, signal_items;
+    };
+    std::map<std::uint32_t, ManeuverColumnSetting> maneuver_column_settings_;
+    bool maneuver_columns_loaded_ = false;
+    int maneuver_column_id_ = 1;
+    char maneuver_column_name_[64] = "Маневрова колонка 1";
+    char maneuver_junctions_[256]{};
+    char maneuver_crossings_[256]{};
+    char maneuver_signals_[256]{};
     char train_filter_[96]{};
     char signal_filter_[96]{};
     char crossing_filter_[96]{};

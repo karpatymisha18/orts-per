@@ -338,6 +338,16 @@ bool NetSession::send_crossing_command(const std::uint32_t uid, const net::Cross
     const auto body = net::encode_crossing_command({.uid = uid, .command = command});
     return connection_->send(net::id(net::Package::crossing_command), body);
 }
+ 
+bool NetSession::send_maneuver_signal_command(const std::uint32_t signal_item, const std::uint8_t action) {
+    if (!connection_ || maneuver_column_id_ == 0 || signal_item == 0 || action < 1 || action > 3 ||
+        std::find(maneuver_signal_items_.begin(), maneuver_signal_items_.end(), signal_item) == maneuver_signal_items_.end())
+        return false;
+    net::WireWriter w;
+    w.u32(signal_item);
+    w.u8(action);
+    return connection_->send(net::id(net::Package::maneuver_signal_command), w.data());
+}
 
 void NetSession::send_retarder(const std::uint32_t retarder, const std::uint32_t point, const float setting) {
     if (!connection_) return;
@@ -1133,6 +1143,37 @@ void NetSession::apply(const net::ReceivedPackage& package, simulation::TrackNet
                        simulation::SignalSystem* signals, TrainView& trains, const double now) {
     const net::ByteView body = package.body;
     switch (package.id) {
+    case P(net::Package::maneuver_column): {
+        net::WireReader r(body);
+        const auto id = r.u32();
+        const auto name = net::to_utf8(r.text_u32());
+        const auto junction_count = r.u32();
+        if (!r.ok() || junction_count > 4096) return;
+        std::vector<std::uint32_t> junctions;
+        junctions.reserve(junction_count);
+        for (std::uint32_t i = 0; i < junction_count; ++i) junctions.push_back(r.u32());
+        const auto crossing_count = r.u32();
+        if (!r.ok() || crossing_count > 4096) return;
+        std::vector<std::uint32_t> crossings;
+        crossings.reserve(crossing_count);
+        for (std::uint32_t i = 0; i < crossing_count; ++i) crossings.push_back(r.u32());
+        const auto signal_count = r.u32();
+        if (!r.ok() || signal_count > 4096) return;
+        std::vector<std::uint32_t> signal_items;
+        signal_items.reserve(signal_count);
+        for (std::uint32_t i = 0; i < signal_count; ++i) signal_items.push_back(r.u32());
+        if (!r.ok() || !r.at_end() ||
+            (id == 0 && (junction_count != 0 || crossing_count != 0 || signal_count != 0))) return;
+        maneuver_column_id_ = id;
+        maneuver_column_name_ = id == 0 ? std::string{} : name;
+        maneuver_junctions_ = std::move(junctions);
+        maneuver_crossings_ = std::move(crossings);
+        maneuver_signal_items_ = std::move(signal_items);
+        std::cout << (id == 0 ? tr("net: maneuver column access revoked") :
+                      trf("net: assigned maneuver column %u (%s), %zu junctions, %zu crossings, %zu signals",
+                          id, name.c_str(), maneuver_junctions_.size(), maneuver_crossings_.size(), maneuver_signal_items_.size())) << std::endl;
+        return;
+    }
     case P(net::Package::crossing_state):
         if (const auto state = net::decode_crossing_state(body)) crossing_states_[state->uid] = *state;
         return;

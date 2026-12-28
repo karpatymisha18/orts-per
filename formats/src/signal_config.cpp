@@ -175,7 +175,7 @@ SignalBlockSystem signal_block_system(const std::string_view name) {
     const auto key = signal_name_key(name);
     // Check the explicit АБ families first: T_Head_YGR must never be
     // mistaken for the similarly named НАБ family T_Head_YG*.
-    if (key.starts_with("predvhod") || key.starts_with("prod") || key == "t_head_yrg" || key.starts_with("t_head_ygr") ||
+    if (key.starts_with("predvhod") || key.starts_with("vhod") || key.starts_with("prod") || key == "t_head_yrg" || key.starts_with("t_head_ygr") ||
         key.starts_with("proh3l"))
         return SignalBlockSystem::automatic;
     // НАБ warning heads are not the whole T_Head_YG* prefix family:

@@ -610,7 +610,16 @@ bool World::Impl::may_open(const RouteInstance& inst, Reason& why) const {
             why = Reason{ReasonCode::stretch_changing, ref(r.stretch, r.stretch_track), {}, -1, true};
             return false;
         }
-        if (t.dir != r.dir) {
+        const auto& track = in.at(r.stretch).tracks[r.stretch_track];
+        // НАБ receiving-station consent authorizes the reverse departure at the
+        // signal-opening stage too. Route setting and signal opening must apply
+        // the same rule; the remembered АБ/СВ direction is not НАБ authority.
+        const bool nab_consent = track.block_system == StretchBlockSystem::semi_automatic &&
+                                 (r.dir > 0 ? t.nab_consent_a_to_b : t.nab_consent_b_to_a);
+        // The received-consent lamp is extinguished as soon as this departure
+        // signal opens. Keep an already-open signal permissive; requiring the
+        // now-consumed consent again on the next tick would close it immediately.
+        if (t.dir != r.dir && !nab_consent && !inst.signal_open) {
             why = Reason{ReasonCode::stretch_direction, ref(r.stretch, r.stretch_track), {}, -1, true};
             return false;
         }
@@ -861,10 +870,12 @@ void World::Impl::signals() {
             auto& track = st.stretches[ix(r.stretch)][r.stretch_track];
             const bool a_to_b = r.dir > 0;
             if (a_to_b) {
-                track.nab_departed_a_to_b = true; // НПО at A; НПП at B
-                track.nab_consent_a_to_b = false; // НПС/ЧПС goes out when the outgoing signal opens
+                // Opening the outgoing signal starts the НАБ departure indication:
+                // red ПО at the sending station and red ПП at the receiving station.
+                track.nab_departed_a_to_b = true;
+                track.nab_consent_a_to_b = false;
             } else {
-                track.nab_departed_b_to_a = true; // ЧПО at B; ЧПП at A
+                track.nab_departed_b_to_a = true;
                 track.nab_consent_b_to_a = false;
             }
             touch(r.stretch, r.stretch_track);
