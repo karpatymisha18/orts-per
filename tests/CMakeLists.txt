@@ -1287,3 +1287,8 @@ add_executable(openrts_nab_arrival_test nab_arrival_test.cpp ../signalling/src/n
 openrts_configure_target(openrts_nab_arrival_test)
 target_include_directories(openrts_nab_arrival_test PRIVATE ${PROJECT_SOURCE_DIR}/include)
 add_test(NAME openrts.nab_arrival COMMAND openrts_nab_arrival_test)
+
+add_executable(openrts_ponab_test ponab_test.cpp)
+openrts_configure_target(openrts_ponab_test)
+target_link_libraries(openrts_ponab_test PRIVATE openrts_simulation)
+add_test(NAME openrts.ponab COMMAND openrts_ponab_test)
