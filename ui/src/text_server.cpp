@@ -719,6 +719,10 @@ constexpr TextPair texts[] = {
     {"ПОНАБ-3: test bearing faults cleared for train %u", "ПОНАБ-3: тестовые неисправности букс поезда %u сброшены"},
     {"Automatic hot-box detector", "Автоматический пункт обнаружения нагретых букс"},
     {"Detectors placed", "Установлено датчиков"},
+    {"Recorded passages", "Записанные проходы"},
+    {"No train has passed a configured PONAB detector yet.", "Поезд ещё не проходил через настроенный пункт ПОНАБ."},
+    {"Physical units", "Физические единицы"},
+    {"Axles checked", "Проверено осей"},
 
 };
 
