@@ -6,7 +6,6 @@
 #include <vector>
 
 using namespace openrts::simulation;
-using namespace openrts::formats;
 
 int main() {
     int failures = 0;
@@ -14,13 +13,13 @@ int main() {
         if (!ok) { std::cerr << "FAIL: " << message << '\n'; ++failures; }
     };
 
-    formats::WagonDefinition locomotive;
+    openrts::formats::WagonDefinition locomotive;
     locomotive.name = "test-loco";
     locomotive.display_name = "Локомотив";
     locomotive.wheels = 4;
-    locomotive.engine = formats::EngineDefinition{};
+    locomotive.engine = openrts::formats::EngineDefinition{};
     locomotive.engine->num_axles = 4;
-    formats::WagonDefinition wagon;
+    openrts::formats::WagonDefinition wagon;
     wagon.name = "test-wagon";
     wagon.display_name = "Вагон";
     wagon.wheels = 4;
