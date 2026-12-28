@@ -45,6 +45,9 @@ std::span<const TextPair> dispatch_texts() {
         {"This view is not drawn in ImGui yet: see the plan's picture %s (docs/images/signalling).",
          "Этот вид в ImGui ещё не нарисован: он на картинке плана %s (docs/images/signalling)."},
         {"ImGui mock-up · openRTS", "макет на ImGui · openRTS"},
+        // Separate station and line crossing windows.
+        {"No station crossings are assigned to this station track.", "К этой станционной колее не привязаны переезды."},
+        {"No line crossings are assigned to this route stretch.", "На этом перегоне не назначены переезды."},
         // The station window.
         {"off (a toggle)", "выкл"},
         {"Train numbers", "Номера поездов"},
