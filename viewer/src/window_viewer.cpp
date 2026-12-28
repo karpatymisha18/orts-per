@@ -1615,21 +1615,11 @@ private:
         if (capture_panel() >= 0) set_panels_shown(true);
         // The map editor's windows are always there (docked).
         if (!panels_shown() && !editor) {
-            // The scene's own windows and HUD as ever; its lines for the
-            // panel go nowhere.
-            // Wholly off the screen (ImGui makes it at least WindowMinSize).
-            ImGui::SetNextWindowPos({-200.0f, -200.0f});
-            ImGui::SetNextWindowSize({1.0f, 1.0f});
-            ImGui::Begin("##viewer_hidden", nullptr,
-                         ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoBackground
-                             | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing
-                             | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoMove);
-            // Hidden panels must not execute their ImGui windows. In particular,
-            // draw_overlay() opens ordinary windows (crossings, PONAB, controls);
-            // running it inside the hidden child caused End()/EndChild() stack
-            // mismatches when the panel was closed. The hidden host window is
-            // deliberately empty; visible overlays are drawn by the normal path.
-            ImGui::End();
+            // No hidden ImGui host window is needed here. A previous version
+            // opened an off-screen window solely to suppress scene controls;
+            // that window could collide with a child-window stack left by an
+            // overlay and trigger End()/EndChild() assertions. Hidden panels
+            // draw no scene overlay at all; the visible path below owns it.
             if (panel.panels_hint_until < 0.0) panel.panels_hint_until = ImGui::GetTime() + 10.0;
             draw_fps_counter(panel);
             draw_world_clock(panel, clock);
