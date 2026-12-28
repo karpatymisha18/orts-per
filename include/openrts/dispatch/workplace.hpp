@@ -25,6 +25,7 @@
 #include <openrts/net/crossings.hpp>
 #include <openrts/signalling/sim/line.hpp>
 #include <openrts/signalling/sim/remote.hpp>
+#include <openrts/simulation/ponab.hpp>
 
 #include <cstdint>
 #include <filesystem>
@@ -39,6 +40,15 @@ struct ServerAsk {
     std::string address;  // "host" or "host:port" (800 when none)
     std::string nick;
     std::string password; // the dispatcher's password; none is needed on the server's own computer
+};
+
+// A server's ПОНАБ-3 passage, shared with the standalone АРМ.
+struct PonabPassage {
+    std::uint32_t train_id{};
+    std::uint32_t detector_node{};
+    double detector_offset{};
+    std::string station;
+    simulation::PonabReport report;
 };
 
 // A console's connection to an openRTS server, as the program makes it: its
@@ -58,6 +68,7 @@ public:
     [[nodiscard]] virtual double round_trip_ms() const = 0;
     // Live level-crossing state and commands from the connected game server.
     [[nodiscard]] virtual std::vector<net::CrossingStatePacket> crossings() const { return {}; }
+    [[nodiscard]] virtual std::vector<PonabPassage> ponab_reports() const { return {}; }
     virtual bool send_crossing_command(std::uint32_t, net::CrossingCommandKind) { return false; }
     // The selector's voice (dispatch/sounds.hpp): a frame of this console's
     // talk to the server, and the frames of the others' talks it relayed
