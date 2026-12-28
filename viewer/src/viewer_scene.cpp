@@ -3243,6 +3243,22 @@ public:
                         ImGui::PopID();
                         ImGui::Separator();
                     }
+                    ImGui::TextUnformatted(tr("Signals"));
+                    if (net_->maneuver_signal_items().empty()) {
+                        ImGui::TextDisabled("%s", tr("No signals assigned"));
+                    }
+                    for (const auto item : net_->maneuver_signal_items()) {
+                        ImGui::PushID(static_cast<int>(item));
+                        ImGui::Text("%s %u", tr("Signal item"), item);
+                        ImGui::SameLine();
+                        if (ImGui::SmallButton(tr("Open"))) net_->send_maneuver_signal_command(item, 1);
+                        ImGui::SameLine();
+                        if (ImGui::SmallButton(tr("Automatic"))) net_->send_maneuver_signal_command(item, 2);
+                        ImGui::SameLine();
+                        if (ImGui::SmallButton(tr("Close"))) net_->send_maneuver_signal_command(item, 3);
+                        ImGui::PopID();
+                        ImGui::Separator();
+                    }
                     ImGui::TextUnformatted(tr("Level crossings"));
                     if (net_->maneuver_crossings().empty()) {
                         ImGui::TextDisabled("%s", tr("No crossings assigned"));
