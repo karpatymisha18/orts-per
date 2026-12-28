@@ -39,6 +39,11 @@ struct Options {
 struct Report {
     std::size_t tiles = 0, objects = 0, copied = 0;
     std::size_t terrain_tiles = 0; // made openRTS's own (native_terrain)
+    // The route database is carried unchanged when MSTS has one. Otherwise
+    // a valid empty database is created; signal names are never guessed from TDB/model names.
+    bool rtsdb_preserved = false;
+    bool rtsdb_created = false;
+    std::string rtsdb_file;
     std::vector<std::string> terrain_failed;
     // The .trk made the route's scene (Scenes/route.scene.json5); false:
     // carried as it is (none, or it did not parse).
