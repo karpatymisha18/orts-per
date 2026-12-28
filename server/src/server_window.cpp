@@ -2893,30 +2893,30 @@ private:
                     ImGui::EndTabItem();
                 }
                 if (ImGui::BeginTabItem(tr("ПТО"))) {
-                    if (ImGui::BeginTable("##server_ponab_pto", 7, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+                    if (ImGui::BeginTable("##server_ponab_pto", 8, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
                         ImGui::TableSetupColumn(tr("Train"));
                         ImGui::TableSetupColumn(tr("Station"));
-                        ImGui::TableSetupColumn(tr("Unit"));
+                        ImGui::TableSetupColumn(tr("Physical unit"));
                         ImGui::TableSetupColumn(tr("Axle"));
-                        ImGui::TableSetupColumn(tr("Side"));
-                        ImGui::TableSetupColumn(tr("Temperature"));
-                        ImGui::TableSetupColumn(tr("Alarm"));
+                        ImGui::TableSetupColumn(tr("Left C"));
+                        ImGui::TableSetupColumn(tr("Left alarm"));
+                        ImGui::TableSetupColumn(tr("Right C"));
+                        ImGui::TableSetupColumn(tr("Right alarm"));
                         ImGui::TableHeadersRow();
-                        for (const auto& entry : reports) {
-                            for (const auto& hot : entry.report.hot_boxes) {
-                                ImGui::TableNextRow();
-                                ImGui::TableSetColumnIndex(0); ImGui::Text("%u", entry.report.train_number);
-                                ImGui::TableSetColumnIndex(1); ImGui::TextUnformatted(entry.station.c_str());
-                                ImGui::TableSetColumnIndex(2); ImGui::Text("%u", hot.unit_from_head);
-                                ImGui::TableSetColumnIndex(3); ImGui::Text("%u", hot.axle);
-                                ImGui::TableSetColumnIndex(4); ImGui::TextUnformatted(side_name(hot.side));
-                                ImGui::TableSetColumnIndex(5); ImGui::Text("%.1f C", hot.temperature_c);
-                                ImGui::TableSetColumnIndex(6); ImGui::Text("%s", alarm_name(hot.alarm));
-                            }
+                        for (const auto& entry : reports) for (const auto& axle : entry.report.axle_results) {
+                            ImGui::TableNextRow();
+                            ImGui::TableSetColumnIndex(0); ImGui::Text("%u", entry.report.train_number);
+                            ImGui::TableSetColumnIndex(1); ImGui::TextUnformatted(entry.station.c_str());
+                            ImGui::TableSetColumnIndex(2); ImGui::Text("%s", axle.unit_name.c_str());
+                            ImGui::TableSetColumnIndex(3); ImGui::Text("%u", axle.axle);
+                            ImGui::TableSetColumnIndex(4); ImGui::Text("%.1f", axle.left_temperature_c);
+                            ImGui::TableSetColumnIndex(5); ImGui::TextUnformatted(alarm_name(axle.left_alarm));
+                            ImGui::TableSetColumnIndex(6); ImGui::Text("%.1f", axle.right_temperature_c);
+                            ImGui::TableSetColumnIndex(7); ImGui::TextUnformatted(alarm_name(axle.right_alarm));
                         }
                         ImGui::EndTable();
                     }
-                    if (reports.empty()) ImGui::TextDisabled("%s", tr("No axlebox alerts have been recorded."));
+                    if (reports.empty()) ImGui::TextDisabled("%s", tr("No axle readings have been recorded."));
                     ImGui::EndTabItem();
                 }
                 if (ImGui::BeginTabItem(tr("Журнал"))) {
