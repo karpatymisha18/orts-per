@@ -103,6 +103,9 @@ int main(int argc, char* argv[]) {
     }
     std::cout << report.tiles << " tiles (" << report.objects << " objects) made scenes, " << report.copied << " files carried"
               << (report.route_made ? ", the .trk made the route's scene" : "") << "\n";
+    if (report.rtsdb_preserved) std::cout << "route database carried unchanged: " << report.rtsdb_file << "\n";
+    else if (report.rtsdb_created) std::cout << "empty route database created: " << report.rtsdb_file
+        << " (signal names and station routes were not guessed)\n";
     if (options.native_terrain) {
         for (const auto& t : report.terrain_failed) std::cerr << "terrain tile left MSTS's: " << t << "\n";
         std::cout << report.terrain_tiles << " terrain tiles made openRTS's own\n";
