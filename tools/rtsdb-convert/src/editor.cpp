@@ -23,6 +23,7 @@
 #include <optional>
 #include <string>
 #include <vector>
+#include <utility>
 
 namespace fs = std::filesystem;
 using namespace openrts::formats;
