@@ -148,6 +148,31 @@ void test_rts(const formats::WagonDefinition& engine, simulation::TrackNetwork& 
 }
 
 
+void test_recoil_does_not_reverse_heading(const formats::WagonDefinition& engine, simulation::TrackNetwork& network) {
+    simulation::CrossingSystem system(network);
+    system.add(crossing_object());
+    simulation::Train train({{.definition = &engine}});
+    const simulation::Train* trains[] = {&train};
+    std::string error;
+    check(train.place(network, 1, 1500.0, true, &error), "recoil test train placed beyond crossing: " + error);
+
+    // Establish a confirmed direction away from the crossing, then allow a
+    // short coupler recoil. It must not turn the train's heading around.
+    train.add_velocity(10.0f);
+    system.update(trains, 0.2);
+    train.add_velocity(-1.0f);
+    system.update(trains, 0.5);
+    check(!system.warned(7) && !system.closed(7),
+          "sub-metre recoil does not retrigger the crossing behind the train");
+
+    // A sustained reverse movement beyond the configured confirmation
+    // distance is a real direction change and must activate the approach.
+    train.add_velocity(-10.0f);
+    system.update(trains, 0.1);
+    for (int i = 0; i < 10; ++i) system.update(trains, 0.1);
+    check(system.warned(7), "confirmed reverse movement activates the crossing approach");
+}
+
 void test_custom_controls(const formats::WagonDefinition& engine, simulation::TrackNetwork& network) {
     simulation::CrossingSystem system(network);
     system.add(crossing_object());
@@ -193,6 +218,7 @@ int main() {
 
     test_approach(engine, *network);
     test_rts(engine, *network);
+    test_recoil_does_not_reverse_heading(engine, *network);
     test_custom_controls(engine, *network);
 
     if (failures == 0) std::cout << "crossings: all checks passed\n";
