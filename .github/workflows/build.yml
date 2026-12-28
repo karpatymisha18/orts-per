@@ -245,6 +245,25 @@ jobs:
           path: openRTS-windows-x64
           retention-days: 14
 
+      # Keep the level-crossing regression test available separately from the game package.
+      - name: Package crossings test
+        shell: pwsh
+        run: |
+          $out = "openRTS-crossings-test-windows-x64"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          Copy-Item build/tests/Release/openrts_crossings_test.exe $out
+          @(
+            'openrts_crossings_test.exe - level-crossing regression test',
+            'Run from PowerShell: .\\openrts_crossings_test.exe',
+            'Requires the Microsoft Visual C++ Redistributable (x64).'
+          ) | Out-File -Encoding utf8 "$out/README.txt"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openRTS-crossings-test-windows-x64
+          path: openRTS-crossings-test-windows-x64
+          retention-days: 14
+
       # The programs' .pdb apart from the archive: a player's crash log names
       # "openrts_viewer.exe+0x..." where it has no symbols (core/src/crash_report.cpp),
       # looked up in these.
