@@ -11,6 +11,7 @@
 #include <openrts/formats/track_database.hpp>
 #include <openrts/formats/track_sections.hpp>
 #include <openrts/simulation/crossings.hpp>
+#include <openrts/net/crossings.hpp>
 #include <openrts/simulation/track_network.hpp>
 #include <openrts/simulation/train.hpp>
 
@@ -63,6 +64,25 @@ formats::WorldObjectPlacement crossing_object() {
     object.crossing_timing = {60.0f, 60.0f, 5.0f};
     object.crossing_tracks = 1;
     return object;
+}
+
+void test_crossing_station_flag_roundtrip() {
+    const net::CrossingStatePacket source{
+        .uid = 42,
+        .state = 1,
+        .flags = net::crossing_train_approaching,
+        .directions = static_cast<std::uint8_t>(net::crossing_even_direction | net::crossing_station),
+        .barrier_position = 0.5f,
+        .close_remaining = 2.0f,
+    };
+    const auto decoded = net::decode_crossing_state(net::encode_crossing_state(source));
+    check(decoded.has_value(), "station crossing state packet decodes");
+    if (decoded) {
+        check((decoded->directions & net::crossing_station) != 0,
+              "station/line classification survives network serialization");
+        check((decoded->directions & net::crossing_even_direction) != 0,
+              "direction indication survives with station classification");
+    }
 }
 
 void test_approach(const formats::WagonDefinition& engine, simulation::TrackNetwork& network) {
@@ -216,6 +236,7 @@ int main() {
     check(engine.ok(), "the test engine parses");
     if (!engine.ok()) return 1;
 
+    test_crossing_station_flag_roundtrip();
     test_approach(engine, *network);
     test_rts(engine, *network);
     test_recoil_does_not_reverse_heading(engine, *network);
