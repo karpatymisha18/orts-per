@@ -61,6 +61,9 @@ struct CrossingSettings {
     // Without a route speed: 30 m/s (108 km/h).
     double fallback_speed = 30.0;
     double close_delay = 10.0;
+    // Ignore coupler recoil and speed noise until a train has travelled 1 m
+    // in the opposite direction; only then is it considered to be backing.
+    double turn_distance = 1.0;
 };
 
 enum class CrossingState : std::uint8_t { open = 0, warned = 1, closed = 2 };
@@ -178,6 +181,14 @@ private:
         double release = 0.0;
     };
 
+    struct Heading {
+        float direction = 0.0f;
+        double back = 0.0;
+        bool moving = false;
+        bool seen = false;
+    };
+    const Heading& follow(const Train& train, double elapsed);
+    void forget_gone();
     void restore_manual_signal_block(Crossing& crossing);
     void update_panel_signal_interlocks(SignalSystem* signals);
     void recompute(Crossing& crossing);
@@ -194,7 +205,7 @@ private:
     std::unordered_map<std::uint32_t, Crossing> crossings_; // by world object uid
     std::unordered_map<std::uint32_t, std::uint32_t> by_road_item_;
     std::unordered_map<std::uint32_t, std::vector<std::uint32_t>> by_rail_item_;
-    std::unordered_map<std::uint64_t, float> last_direction_; // train id -> +1 / -1
+    std::unordered_map<std::uint64_t, Heading> headings_; // train id -> confirmed direction
     std::function<std::string(std::uint32_t)> signal_namer_;
     std::unordered_set<std::uint32_t> flashing_signal_objects_;
     std::unordered_set<std::uint32_t> interlocked_signal_heads_;
