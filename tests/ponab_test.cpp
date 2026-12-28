@@ -56,6 +56,13 @@ int main() {
         check(report->valid, "complete in-range pass is valid");
         check(report->physical_units == 3, "both locomotive sections count as units");
         check(report->axles_checked == 12, "all axles counted");
+        check(report->axle_results.size() == 12, "all axlebox measurements are retained for PTO");
+        check(report->axle_results.front().unit_name == "Локомотив, секція 1",
+              "PTO readings retain the actual physical unit name");
+        check(report->axle_results[9].left_temperature_c == 92.0,
+              "PTO readings retain the hot left axlebox temperature");
+        check(report->axle_results[9].left_alarm == PonabAlarm::alarm1,
+              "PTO readings retain the per-side alarm level");
         check(report->highest_alarm == PonabAlarm::alarm1, "hot bearing creates alarm 1");
         check(report->hot_boxes.size() == 1, "only the hot bearing is reported");
         check(report->hot_boxes.front().unit_from_head == 3, "unit number is counted from train head");
