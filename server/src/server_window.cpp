@@ -2950,7 +2950,7 @@ private:
                     ImGui::TextDisabled("%s", tr("towards the odd end"));
                     lamp("НДС", live.nab_consent_b_to_a);
                     lamp("НПС", live.nab_consent_a_to_b);
-                    lamp("ЧПО", live.nab_departed_b_to_a);
+                    lamp("ЧПО", false);
                     lamp("ЧПП", live.nab_departed_b_to_a);
                     ImGui::Separator();
                     lamp("ЧДС", live.nab_consent_a_to_b);
@@ -2962,8 +2962,8 @@ private:
                     ImGui::TextDisabled("%s", tr("towards the even end"));
                     lamp("НДС", live.nab_consent_a_to_b);
                     lamp("НПС", live.nab_consent_b_to_a);
-                    lamp("ЧПО", live.nab_departed_a_to_b);
-                    lamp("ЧПП", live.nab_departed_a_to_b);
+                    lamp("ЧПО", live.nab_departed_b_to_a);
+                    lamp("ЧПП", false);
                     ImGui::Separator();
                     lamp("ЧДС", live.nab_consent_b_to_a);
                     lamp("ЧПС", live.nab_consent_a_to_b);
