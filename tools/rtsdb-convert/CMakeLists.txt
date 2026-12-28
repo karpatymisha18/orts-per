@@ -1,0 +1,4 @@
+add_executable(openrts_rtsdb_convert src/main.cpp)
+set_target_properties(openrts_rtsdb_convert PROPERTIES OUTPUT_NAME openrts-rtsdb-convert)
+openrts_configure_target(openrts_rtsdb_convert)
+target_link_libraries(openrts_rtsdb_convert PRIVATE openrts_formats openrts_core)
