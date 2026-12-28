@@ -1074,11 +1074,11 @@ public:
                         const auto moved = detector.move(-2000.0);
                         if (!moved.ok() || moved.moved < 1990.0) continue;
                         const bool duplicate = std::any_of(candidates.begin(), candidates.end(), [&](const auto& old) {
-                            return old.platform_item == platform.item && old.forward == forward &&
+                            return old.platform_item == platform.item && old.forward == detector.forward() &&
                                    old.node == detector.node() && std::abs(old.offset - detector.offset()) < 60.0;
                         });
                         if (!duplicate)
-                            candidates.push_back({platform.item, detector.node(), detector.offset(), forward, station});
+                            candidates.push_back({platform.item, detector.node(), detector.offset(), detector.forward(), station});
                     }
                 }
                 if (candidates.empty()) continue;
