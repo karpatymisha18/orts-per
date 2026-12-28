@@ -200,7 +200,7 @@ enum class Package : std::uint16_t {
     maneuver_column = 0x45D4, // server -> assigned player: id, name, junction IDs, crossing UIDs, signal item IDs
     crossing_state = 0x45D5, // server -> clients: net::CrossingStatePacket
     crossing_command = 0x45D6, // client -> server: UID + CrossingCommandKind
-    maneuver_signal_command = 0x45D3 // assigned player -> server: signal item ID + action (1 open, 2 automatic, 3 close)
+    maneuver_signal_command = 0x45D3, // assigned player -> server: signal item ID + action (1 open, 2 automatic, 3 close)
     // Between openRTS's server and openRTS players (docs/net.md, "Players
     // and helpers"); a player sends them only after the server's hello.
     openrts_hello = 0x45F4,   // player -> server after the snapshot, the server's answer back: both are openRTS
