@@ -2321,17 +2321,17 @@ struct Workplace::Impl {
                     ImGui::TableHeadersRow();
                     ImGui::TableNextColumn();
                     // Odd direction A→B: both consent relays light together,
-                // then both departure relays light together for this direction only.
-                directional_lamp("НДС", current.nab_consent_a_to_b, amber);
-                directional_lamp("НПС", current.nab_consent_a_to_b, green);
-                directional_lamp("НПО", current.nab_departed_a_to_b, red);
-                directional_lamp("НПП", current.nab_departed_a_to_b, red);
-                ImGui::TableNextColumn();
-                // Even direction B→A has its own independent relay pair.
-                directional_lamp("ЧДС", current.nab_consent_b_to_a, amber);
-                directional_lamp("ЧПС", current.nab_consent_b_to_a, green);
-                directional_lamp("ЧПО", current.nab_departed_b_to_a, red);
-                directional_lamp("ЧПП", current.nab_departed_b_to_a, red);
+                    // then both departure relays light together for this direction only.
+                    directional_lamp("НДС", current.nab_consent_a_to_b, amber);
+                    directional_lamp("НПС", current.nab_consent_a_to_b, green);
+                    directional_lamp("НПО", current.nab_departed_a_to_b, red);
+                    directional_lamp("НПП", current.nab_departed_a_to_b, red);
+                    ImGui::TableNextColumn();
+                    // Even direction B→A has its own independent relay pair.
+                    directional_lamp("ЧДС", current.nab_consent_b_to_a, amber);
+                    directional_lamp("ЧПС", current.nab_consent_b_to_a, green);
+                    directional_lamp("ЧПО", current.nab_departed_b_to_a, red);
+                    directional_lamp("ЧПП", current.nab_departed_b_to_a, red);
                     ImGui::EndTable();
                 }
                 nab_lamp("КВ", own_call, amber);
