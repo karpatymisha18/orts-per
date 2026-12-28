@@ -194,11 +194,13 @@ enum class Package : std::uint16_t {
     // 2026-12-12). An older openRTS leaves it; the server then takes the
     // last it has.
     openrts_state_ask = 0x45D9,
-    // Crossing control requests and authoritative state.
+    // openRTS 0.80.1: already-set station routes, immediately before console_next_reply.
+    openrts_console_standing = 0x45D7,
+    // Project-specific dispatcher controls. Keep these IDs clear of upstream packages.
+    maneuver_column = 0x45D4, // server -> assigned player: id, name, junction IDs, crossing UIDs, signal item IDs
+    crossing_state = 0x45D5, // server -> clients: net::CrossingStatePacket
     crossing_command = 0x45D6, // client -> server: UID + CrossingCommandKind
-    crossing_state = 0x45D7,   // server -> clients: net::CrossingStatePacket
-    maneuver_column = 0x45D4,  // server -> assigned player: id, name, junction IDs, crossing UIDs, signal item IDs
-    maneuver_signal_command = 0x45D8, // assigned player -> server: signal item ID + action (1 open, 2 automatic, 3 close)
+    maneuver_signal_command = 0x45D3 // assigned player -> server: signal item ID + action (1 open, 2 automatic, 3 close)
     // Between openRTS's server and openRTS players (docs/net.md, "Players
     // and helpers"); a player sends them only after the server's hello.
     openrts_hello = 0x45F4,   // player -> server after the snapshot, the server's answer back: both are openRTS
