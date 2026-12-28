@@ -746,6 +746,7 @@ struct GameServer::Impl {
                 if (detector == ponab_detectors.end()) continue;
 
                 const double speed_kmh = std::abs(train.run.train->speed()) * 3.6;
+                if (speed_kmh < 1.0) continue; // a standing train has not crossed the detector
                 auto units = simulation::ponab_units_for_train(*train.run.train);
                 simulation::PonabSystem ponab;
                 if (units.empty() || !ponab.begin_pass(train.number, speed_kmh, units)) continue;
