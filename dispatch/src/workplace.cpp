@@ -2312,7 +2312,7 @@ struct Workplace::Impl {
                 ImGui::EndTabItem();
             }
             if (ImGui::BeginTabItem(tr("Journal"))) {
-                if (ImGui::BeginTable("##arm_ponab_journal", 5, ImGuiTableFlags_Borders | ImGuiTableRowFlags_None | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+                if (ImGui::BeginTable("##arm_ponab_journal", 5, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
                     ImGui::TableSetupColumn(tr("Train"));
                     ImGui::TableSetupColumn(tr("Station"));
                     ImGui::TableSetupColumn(tr("Speed"));
