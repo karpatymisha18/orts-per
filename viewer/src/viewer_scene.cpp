@@ -3202,8 +3202,13 @@ public:
         // id arrives made a successful dispatcher assignment look like a
         // missing Viewer feature.
         if (net_ && !net_->console()) {
+            const auto assigned_column = net_->maneuver_column_id();
+            if (assigned_column != last_maneuver_column_id_) {
+                last_maneuver_column_id_ = assigned_column;
+                if (assigned_column != 0) maneuver_panel_open_ = true;
+            }
             ImGui::SameLine();
-            ImGui::Checkbox(tr("Maneuver column"), &maneuver_panel_open_);
+            if (ImGui::Button("МК")) maneuver_panel_open_ = !maneuver_panel_open_;
             if (maneuver_panel_open_) {
                 ImGui::SetNextWindowSize(ImVec2(430.0f, 520.0f), ImGuiCond_FirstUseEver);
                 const auto column_id = net_->maneuver_column_id();
@@ -4971,6 +4976,7 @@ private:
     std::unique_ptr<CrossingView> crossings_;
     mutable bool crossing_panel_open_ = false; // Crossing control panel
     mutable bool maneuver_panel_open_ = false; // Assigned local maneuver column
+    mutable std::uint32_t last_maneuver_column_id_ = 0; // opens the panel when the server assigns it
     std::unique_ptr<RetarderSounds> retarder_sounds_;
     std::unique_ptr<CouplerSounds> coupler_sounds_; // openRTS's couplers' jerks
     std::unique_ptr<CargoView> cargo_; // pickups and the cars' cargo (docs/cargo.md)
