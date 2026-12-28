@@ -213,7 +213,8 @@ net::Bytes code_only(const std::uint16_t code) {
 
 net::Bytes maneuver_column_package(const std::uint32_t id, const std::string_view name,
                                    const std::set<std::uint32_t>& junctions,
-                                   const std::set<std::uint32_t>& crossings) {
+                                   const std::set<std::uint32_t>& crossings,
+                                   const std::set<std::uint32_t>& signal_items) {
     net::WireWriter w;
     w.u32(id);
     w.text_u32(net::from_utf8(name));
@@ -221,6 +222,8 @@ net::Bytes maneuver_column_package(const std::uint32_t id, const std::string_vie
     for (const auto node : junctions) w.u32(node);
     w.u32(static_cast<std::uint32_t>(crossings.size()));
     for (const auto uid : crossings) w.u32(uid);
+    w.u32(static_cast<std::uint32_t>(signal_items.size()));
+    for (const auto item : signal_items) w.u32(item);
     return w.take();
 }
 
@@ -685,6 +688,7 @@ struct GameServer::Impl {
         std::string name;
         std::set<std::uint32_t> junctions;
         std::set<std::uint32_t> crossings;
+        std::set<std::uint32_t> signal_items;
         std::uint32_t assigned_user{};
     };
     std::map<std::uint32_t, ManeuverColumn> maneuver_columns;
@@ -3125,7 +3129,8 @@ void GameServer::handle_package(const ConnectionId connection, const std::uint16
             column != impl.maneuver_columns.end() && column->second.assigned_user == user->id) {
             send_to(*user, framed(P(Package::maneuver_column),
                                   maneuver_column_package(user->maneuver_column, column->second.name,
-                                                          column->second.junctions, column->second.crossings)));
+                                                          column->second.junctions, column->second.crossings,
+                                                          column->second.signal_items)));
         }
         offer_udp(*user);
         if (user->chats() && !user->chat_told) {
@@ -3349,6 +3354,31 @@ void GameServer::handle_package(const ConnectionId connection, const std::uint16
             return;
         }
         send_world(*user);
+        return;
+    }
+    // Assigned maneuver-column signals: the normal signal system retains its
+    // route, occupancy and block protections; this packet grants no bypass.
+    if (id == P(Package::maneuver_signal_command)) {
+        net::WireReader r(body);
+        const auto item = r.u32();
+        const auto action = r.u8();
+        if (!r.ok() || !r.at_end() || action < 1 || action > 3 || !user->openrts || user->console) return;
+        const auto column = impl.maneuver_columns.find(user->maneuver_column);
+        if (column == impl.maneuver_columns.end() || column->second.assigned_user != user->id ||
+            !column->second.signal_items.contains(item)) {
+            impl.note(trf("signal command from %s rejected: no maneuver-column permission for signal item %u",
+                          utf8(user->nick).c_str(), item));
+            return;
+        }
+        std::string error;
+        const auto operation = action == 1 ? SignalAction::open :
+                               action == 2 ? SignalAction::automatic : SignalAction::close;
+        if (!control_signal(item, operation, error))
+            impl.note(trf("maneuver signal command from %s rejected for item %u: %s",
+                          utf8(user->nick).c_str(), item, error.c_str()));
+        else
+            impl.note(trf("%s: maneuver signal item %u command %u accepted",
+                          utf8(user->nick).c_str(), item, action));
         return;
     }
     // Crossing commands are dispatcher controls, never signal_control telemetry.
@@ -6602,6 +6632,7 @@ void GameServer::tell_consoles(const std::string& text) {
 bool GameServer::define_maneuver_column(const std::uint32_t column, std::string name,
                                                std::vector<std::uint32_t> junctions,
                                                std::vector<std::uint32_t> crossings,
+                                               std::vector<std::uint32_t> signal_items,
                                                std::string& error) {
     auto& impl = *impl_;
     if (column == 0 || name.empty()) {
@@ -6610,13 +6641,25 @@ bool GameServer::define_maneuver_column(const std::uint32_t column, std::string 
     }
     std::set<std::uint32_t> switch_set(junctions.begin(), junctions.end());
     std::set<std::uint32_t> crossing_set(crossings.begin(), crossings.end());
-    if (switch_set.empty() && crossing_set.empty()) {
-        error = tr("a maneuver column must contain at least one junction or crossing");
+    std::set<std::uint32_t> signal_set(signal_items.begin(), signal_items.end());
+    if (switch_set.empty() && crossing_set.empty() && signal_set.empty()) {
+        error = tr("a maneuver column must contain at least one junction, crossing or signal");
         return false;
     }
-    if (switch_set.size() != junctions.size() || crossing_set.size() != crossings.size()) {
+    if (switch_set.size() != junctions.size() || crossing_set.size() != crossings.size() ||
+        signal_set.size() != signal_items.size()) {
         error = tr("a maneuver column contains duplicate equipment IDs");
         return false;
+    }
+    if (!signal_set.empty() && (!impl.signals || !impl.signals->dispatched())) {
+        error = tr("signals are not available for maneuver-column assignment");
+        return false;
+    }
+    for (const auto item : signal_set) {
+        if (!impl.signals->unit_of_item(item)) {
+            error = trf("signal item %u has no controllable SignalUnit", static_cast<unsigned>(item));
+            return false;
+        }
     }
     for (const auto node : switch_set) {
         const auto* track = impl.network.node(node);
@@ -6647,6 +6690,13 @@ bool GameServer::define_maneuver_column(const std::uint32_t column, std::string 
                 return false;
             }
         }
+        for (const auto item : signal_set) {
+            if (other.signal_items.contains(item)) {
+                error = trf("signal item %u already belongs to maneuver column %u",
+                            static_cast<unsigned>(item), static_cast<unsigned>(other_id));
+                return false;
+            }
+        }
     }
     auto& target = impl.maneuver_columns[column];
     if (target.assigned_user != 0) {
@@ -6656,8 +6706,9 @@ bool GameServer::define_maneuver_column(const std::uint32_t column, std::string 
     target.name = std::move(name);
     target.junctions = std::move(switch_set);
     target.crossings = std::move(crossing_set);
-    impl.note(trf("maneuver column %u configured: %zu junctions, %zu crossings",
-                  static_cast<unsigned>(column), target.junctions.size(), target.crossings.size()));
+    target.signal_items = std::move(signal_set);
+    impl.note(trf("maneuver column %u configured: %zu junctions, %zu crossings, %zu signals",
+                  static_cast<unsigned>(column), target.junctions.size(), target.crossings.size(), target.signal_items.size()));
     return true;
 }
 
@@ -6687,7 +6738,8 @@ bool GameServer::assign_maneuver_column(const std::uint32_t user_id, const std::
     if (user->second.connection) {
         transport_.send(user->second.connection, framed(P(Package::maneuver_column),
                                      maneuver_column_package(column_id, column->second.name,
-                                                             column->second.junctions, column->second.crossings)));
+                                                             column->second.junctions, column->second.crossings,
+                                                             column->second.signal_items)));
     }
     impl.note(trf("maneuver column %u assigned to %s", static_cast<unsigned>(column_id), utf8(user->second.nick).c_str()));
     return true;
@@ -6706,7 +6758,7 @@ bool GameServer::revoke_maneuver_column(const std::uint32_t user_id, std::string
         column->second.assigned_user = 0;
     user->second.maneuver_column = 0;
     if (user->second.connection)
-        transport_.send(user->second.connection, framed(P(Package::maneuver_column), maneuver_column_package(0, {}, {}, {})));
+        transport_.send(user->second.connection, framed(P(Package::maneuver_column), maneuver_column_package(0, {}, {}, {}, {})));
     impl.note(trf("maneuver column %u access revoked from %s", static_cast<unsigned>(column_id), utf8(user->second.nick).c_str()));
     return true;
 }
