@@ -126,7 +126,6 @@ private:
     // "Tab: the chat" stays 10 s after it even with no lines.
     double hidden_since_ = -1.0;
     bool settings_open_ = false;
-    bool maneuver_panel_requested_ = false;
     bool button_held_ = false;       // "Talk on the radio" held (last frame)
     bool aloud_button_held_ = false; // "Talk aloud" held
     // The settings (viewer_state.ini, voice_*).
