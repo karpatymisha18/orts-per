@@ -723,6 +723,11 @@ constexpr TextPair texts[] = {
     {"No train has passed a configured PONAB detector yet.", "Поезд ещё не проходил через настроенный пункт ПОНАБ."},
     {"Physical units", "Физические единицы"},
     {"Axles checked", "Проверено осей"},
+    {"Result", "Результат"},
+    {"Control invalid: speed or sensor readings are incomplete.", "Контроль недействителен: отсутствуют данные о скорости или показаниях датчиков."},
+    {"Hot bearings requiring attention", "Нагретые буксы, требующие внимания"},
+    {"Unit", "Единица"},
+    {"axle", "ось"},
 
 };
 
