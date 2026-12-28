@@ -298,10 +298,9 @@ public:
     [[nodiscard]] std::optional<std::uint32_t> add_train(NewTrain train, std::string& error);
     bool assign(std::uint32_t train, std::string_view nick, std::string& error);
     bool unassign(std::uint32_t train, std::string& error);
-    // A local maneuver column is a server-owned group of junctions and
-    // crossings. A player assigned to it may operate both groups together.
+    // A local maneuver column is a server-owned group of junctions, crossings and signal items.
     bool define_maneuver_column(std::uint32_t column, std::string name, std::vector<std::uint32_t> junctions,
-                                std::vector<std::uint32_t> crossings, std::string& error);
+                                std::vector<std::uint32_t> crossings, std::vector<std::uint32_t> signal_items, std::string& error);
     bool assign_maneuver_column(std::uint32_t user, std::uint32_t column, std::string& error);
     bool revoke_maneuver_column(std::uint32_t user, std::string& error);
     // A TDB signal item's name for the journal (the route database's).
