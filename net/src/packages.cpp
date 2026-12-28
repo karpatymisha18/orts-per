@@ -156,6 +156,7 @@ constexpr Named names[] = {
     {0x45D5, "crossing_state"},
     {0x45D6, "crossing_command"},
     {0x45D3, "maneuver_signal_command"},
+    {0x45D2, "ponab_report"},
 };
 
 } // namespace
