@@ -852,11 +852,21 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
         }
 
         const float speed = train->cars().front().velocity;
+        const auto front = train->front_end();
+        const auto rear = train->rear_end();
+
+        // Occupancy is a physical condition, not a movement condition. Detect
+        // a stationary consist first; otherwise the direction==0 fast path
+        // below would let emergency road release raise barriers under it.
+        if (rear) {
+            const auto under = look_ahead(
+                network_, rear->node(), rear->offset(), rear->forward(), train->length(), is_crossing_item);
+            for (const auto& item : under.items) mark_occupied(item.item);
+        }
+
         const float direction = follow(*train, elapsed).direction;
         if (direction == 0.0f) continue;
 
-        const auto front = train->front_end();
-        const auto rear = train->rear_end();
         const auto lead = direction >= 0.0f ? front : rear;
         if (lead) {
             const bool forward = direction >= 0.0f ? lead->forward() : !lead->forward();
@@ -891,10 +901,6 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
                 network_, lead->node(), lead->offset(), !forward, max_approach_,
                 [](const formats::TrackItem& item) { return item.kind == formats::TrackItemKind::signal; });
             for (const auto& item : behind.items) mark_signal_zone(item.item, item.facing_forward);
-        }
-        if (rear) {
-            const auto under = look_ahead(network_, rear->node(), rear->offset(), rear->forward(), train->length(), is_crossing_item);
-            for (const auto& item : under.items) mark_occupied(item.item);
         }
     }
 
