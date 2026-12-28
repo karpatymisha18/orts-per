@@ -160,8 +160,8 @@ void test_recoil_does_not_reverse_heading(const formats::WagonDefinition& engine
     // short coupler recoil. It must not turn the train's heading around.
     train.add_velocity(10.0f);
     system.update(trains, 0.2);
-    train.add_velocity(-1.0f);
-    system.update(trains, 0.5);
+    train.add_velocity(-20.0f);
+    system.update(trains, 0.05);
     check(!system.warned(7) && !system.closed(7),
           "sub-metre recoil does not retrigger the crossing behind the train");
 
