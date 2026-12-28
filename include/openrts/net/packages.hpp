@@ -197,7 +197,8 @@ enum class Package : std::uint16_t {
     // Crossing control requests and authoritative state.
     crossing_command = 0x45D6, // client -> server: UID + CrossingCommandKind
     crossing_state = 0x45D7,   // server -> clients: net::CrossingStatePacket
-    maneuver_column = 0x45D4,  // server -> assigned player: id, name, junction IDs, crossing UIDs
+    maneuver_column = 0x45D4,  // server -> assigned player: id, name, junction IDs, crossing UIDs, signal item IDs
+    maneuver_signal_command = 0x45D8, // assigned player -> server: signal item ID + action (1 open, 2 automatic, 3 close)
     // Between openRTS's server and openRTS players (docs/net.md, "Players
     // and helpers"); a player sends them only after the server's hello.
     openrts_hello = 0x45F4,   // player -> server after the snapshot, the server's answer back: both are openRTS
