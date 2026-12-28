@@ -458,10 +458,17 @@ std::optional<std::vector<renderer::NodeAdjustment>> CrossingView::adjustments(c
 
     std::vector<renderer::NodeAdjustment> nodes;
     bool has_semantic_nodes = false;
+    const auto starts_with_ci = [](const std::string& value, const std::string_view prefix) {
+        if (value.size() < prefix.size()) return false;
+        for (std::size_t i = 0; i < prefix.size(); ++i) {
+            if (std::tolower(static_cast<unsigned char>(value[i])) != prefix[i]) return false;
+        }
+        return true;
+    };
     for (std::size_t m = 0; m < rig->nodes.size(); ++m) {
         const auto& name = rig->nodes[m].name;
-        const bool gate = starts_with_ignoring_case(name, "gate");
-        const bool light = !gate && starts_with_ignoring_case(name, "signal");
+        const bool gate = starts_with_ci(name, "gate");
+        const bool light = !gate && starts_with_ci(name, "signal");
         if (!gate && !light) continue;
         has_semantic_nodes = true;
         const float last = last_frame(*rig, static_cast<std::int32_t>(m));
