@@ -7,6 +7,7 @@
 // no guessed name; exact-position matches inherit the existing RTSDB entry.
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
