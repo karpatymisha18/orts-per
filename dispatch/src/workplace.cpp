@@ -2309,10 +2309,28 @@ struct Workplace::Impl {
                     ImGui::SameLine();
                 };
                 ImGui::SeparatorText(tr("Індикація НАБ"));
-                nab_lamp(from_a ? "НДС" : "ЧДС", given, amber);
-                nab_lamp(from_a ? "НПС" : "ЧПС", received, green);
-                nab_lamp(from_a ? "НПО" : "ЧПО", departed_out, red);
-                nab_lamp(from_a ? "НПП" : "ЧПП", departed_in, red);
+                // Both directional groups are shown together on the same stretch,
+                // regardless of which station's DSP is currently logged in.
+                // Odd: НДС / НПС / ЧПО / ЧПП. Even: ЧДС / ЧПС / НПО / НПП.
+                const auto directional_lamp = [&](const char* label, bool on, const ImVec4& colour) {
+                    ImGui::TextColored(on ? colour : dim, "%s %s", on ? "●" : "○", label);
+                };
+                if (ImGui::BeginTable("##nab_direction_groups", 2, ImGuiTableFlags_SizingStretchSame)) {
+                    ImGui::TableSetupColumn(tr("Непарний напрямок"));
+                    ImGui::TableSetupColumn(tr("Парний напрямок"));
+                    ImGui::TableHeadersRow();
+                    ImGui::TableNextColumn();
+                    directional_lamp("НДС", current.nab_consent_b_to_a, amber);
+                    directional_lamp("НПС", current.nab_consent_a_to_b, green);
+                    directional_lamp("ЧПО", current.nab_departed_b_to_a, red);
+                    directional_lamp("ЧПП", current.nab_departed_a_to_b, red);
+                    ImGui::TableNextColumn();
+                    directional_lamp("ЧДС", current.nab_consent_a_to_b, amber);
+                    directional_lamp("ЧПС", current.nab_consent_b_to_a, green);
+                    directional_lamp("НПО", current.nab_departed_a_to_b, red);
+                    directional_lamp("НПП", current.nab_departed_b_to_a, red);
+                    ImGui::EndTable();
+                }
                 nab_lamp("КВ", own_call, amber);
                 ImGui::NewLine();
 
