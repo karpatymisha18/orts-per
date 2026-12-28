@@ -385,6 +385,83 @@ struct NabEditorApp {
         if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     }
 
+    void draw_full_track_map() {
+        const auto& track = line->track;
+        const auto& binding = line->binding;
+        std::size_t unbound = 0;
+        for (const auto& piece : track.pieces)
+            if (!binding.pieces.contains(piece.tdb)) ++unbound;
+        ImGui::Text("Уся колійна мережа TDB: %zu векторних ділянок · %zu вузлів · %zu сигналів · %zu не прив\x27язані до станційних перегонів",
+                    track.pieces.size(), track.nodes.size(), track.signals.size(), unbound);
+        const float width = std::max(600.0f, ImGui::GetContentRegionAvail().x);
+        const float height = 470.0f;
+        const ImVec2 origin = ImGui::GetCursorScreenPos();
+        ImGui::InvisibleButton("##full_tdb_map", ImVec2(width, height));
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const ImVec2 clip_min(origin.x, origin.y);
+        const ImVec2 clip_max(origin.x + width, origin.y + height);
+        dl->AddRectFilled(clip_min, clip_max, IM_COL32(18, 25, 34, 255), 5.0f);
+        dl->PushClipRect(clip_min, clip_max, true);
+        double min_x = 0.0, max_x = 0.0, min_z = 0.0, max_z = 0.0;
+        bool have_point = false;
+        const auto include = [&](double x, double z) {
+            if (!have_point) { min_x = max_x = x; min_z = max_z = z; have_point = true; }
+            else { min_x = std::min(min_x, x); max_x = std::max(max_x, x);
+                   min_z = std::min(min_z, z); max_z = std::max(max_z, z); }
+        };
+        for (const auto& piece : track.pieces)
+            for (const auto& point : piece.line) include(point[0], point[1]);
+        for (const auto& node : track.nodes) include(node.x, node.z);
+        if (!have_point) {
+            dl->AddText(ImVec2(origin.x + 16, origin.y + 16), IM_COL32(240, 190, 100, 255),
+                        "У TDB не знайдено геометрії колії.");
+            dl->PopClipRect();
+            return;
+        }
+        if (max_x - min_x < 1.0) { min_x -= 0.5; max_x += 0.5; }
+        if (max_z - min_z < 1.0) { min_z -= 0.5; max_z += 0.5; }
+        const double sx = (width - 44.0) / (max_x - min_x);
+        const double sy = (height - 44.0) / (max_z - min_z);
+        const double scale = std::min(sx, sy);
+        const double used_w = (max_x - min_x) * scale;
+        const double used_h = (max_z - min_z) * scale;
+        const double left = origin.x + (width - used_w) * 0.5;
+        const double top = origin.y + (height - used_h) * 0.5;
+        const auto screen = [&](double x, double z) {
+            return ImVec2(static_cast<float>(left + (x - min_x) * scale),
+                          static_cast<float>(top + (max_z - z) * scale));
+        };
+        for (const auto& piece : track.pieces) {
+            if (piece.line.size() < 2) continue;
+            const bool bound = binding.pieces.contains(piece.tdb);
+            const ImU32 color = bound ? IM_COL32(95, 175, 215, 220) : IM_COL32(235, 165, 65, 235);
+            for (std::size_t i = 1; i < piece.line.size(); ++i)
+                dl->AddLine(screen(piece.line[i - 1][0], piece.line[i - 1][1]),
+                            screen(piece.line[i][0], piece.line[i][1]), color, 1.8f);
+        }
+        for (const auto& node : track.nodes) {
+            if (!node.junction) continue;
+            const auto p = screen(node.x, node.z);
+            dl->AddCircleFilled(p, 3.4f, IM_COL32(240, 220, 125, 255));
+        }
+        for (const auto& signal : track.signals) {
+            if (signal.piece >= track.pieces.size()) continue;
+            const auto point = track.point(signal.piece, signal.offset);
+            const auto p = screen(point[0], point[1]);
+            dl->AddCircleFilled(p, 4.0f, IM_COL32(245, 95, 95, 255));
+            if (!signal.name.empty())
+                dl->AddText(ImVec2(p.x + 4.0f, p.y - 12.0f), IM_COL32(255, 225, 225, 255), signal.name.c_str());
+        }
+        dl->PopClipRect();
+        if (ImGui::IsItemHovered()) {
+            ImGui::BeginTooltip();
+            ImGui::Text("Блакитний — ділянки, прив\x27язані до міжстанційного графа.");
+            ImGui::Text("Помаранчевий — ділянки TDB, які не потрапили до жодного розпізнаного перегону.");
+            ImGui::Text("Жовті вузли — стрілки; червоні точки — сигнали.");
+            ImGui::EndTooltip();
+        }
+    }
+
     void draw() {
         ImGui::SetNextWindowSize(ImVec2(1180, 780), ImGuiCond_FirstUseEver);
         ImGui::Begin("openRTS · Редактор графа АБ / НАБ");
@@ -444,6 +521,10 @@ struct NabEditorApp {
         draw_graph();
         ImGui::EndChild();
 
+        if (ImGui::CollapsingHeader("Повна схема всіх колій TDB (включно з відгалуженнями та нерозпізнаними ділянками)",
+                                    ImGuiTreeNodeFlags_DefaultOpen)) {
+            draw_full_track_map();
+        }
         ImGui::Separator();
         const auto& in = *infra();
         ImGui::Text("Таблиця перегонів і систем блокування");
