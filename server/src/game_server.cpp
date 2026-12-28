@@ -741,7 +741,7 @@ struct GameServer::Impl {
                 if (item_ahead.distance > 2000.0) continue;
                 if (ponab_fired[train_id].contains(station)) continue;
                 const auto detector = std::find_if(ponab_detectors.begin(), ponab_detectors.end(), [&](const auto& value) {
-                    return value.platform_item == item_ahead.item && value.station == station && value.forward == lead->forward();
+                    return value.platform_item == item_ahead.item && value.station == station && value.forward == item_ahead.facing_forward;
                 });
                 if (detector == ponab_detectors.end()) continue;
 
