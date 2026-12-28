@@ -3769,6 +3769,16 @@ const char* tr(const char* english) {
     if (!english || current == UiLanguage::english) return english;
     const auto& table = russian();
     if (const auto it = table.find(english); it != table.end()) return it->second;
+
+    // A split translation table can be linked by a separate static target.
+    // Search the source tables as a fallback as well as the merged map.
+    for (const auto texts : {server_texts(), console_texts(), log_train_texts(), log_net_texts(),
+                             log_window_texts(), log_scene_texts(), fields_texts(), editor_texts(),
+                             air_texts(), dispatch_texts(), benchmark_texts(), menu_texts(),
+                             mods_texts(), tape_texts(), sky_texts()})
+        for (const auto& [key, value] : texts)
+            if (std::strcmp(key, english) == 0) return value;
+
     // "label##id": the label translated, the id kept (the UI thread only).
     const std::string_view text(english);
     const auto hashes = text.find("##");
