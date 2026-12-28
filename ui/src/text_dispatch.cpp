@@ -205,6 +205,16 @@ std::span<const TextPair> dispatch_texts() {
         {"UNKNOWN", "НЕИЗВЕСТНО"},
         {"LEFT", "СЛЕВА"},
         {"RIGHT", "СПРАВА"},
+
+        {"Latest passages", "Последние проходы"},
+        {"%.0f km/h · %zu units · %zu axles", "%.0f км/ч · %zu ед. подвижного состава · %zu осей"},
+        {"Temperature", "Температура"},
+        {"Alarm", "Тревога"},
+        {"ПТО · Axle readings", "ПТО · Показания по осям"},
+        {"Train %u · %s", "Поезд %u · %s"},
+        {"Left °C", "Слева, °C"},
+        {"Right °C", "Справа, °C"},
+        {"Journal", "Журнал"},
     };
     // With the texts of the groups of screens (text_dispatch_*.cpp).
     static const std::vector<TextPair> all = [] {
