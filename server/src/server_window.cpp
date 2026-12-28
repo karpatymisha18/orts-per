@@ -3234,7 +3234,28 @@ private:
                                  maneuver_junctions_, sizeof maneuver_junctions_);
         ImGui::InputTextWithHint(tr("Crossing UIDs"), tr("comma-separated, e.g. 101,102"),
                                  maneuver_crossings_, sizeof maneuver_crossings_);
-        ImGui::InputTextWithHint(tr("Signal item IDs"), tr("comma-separated TDB signal item IDs, e.g. 45,62"),
+        ImGui::TextUnformatted(tr("Signals from the scheme (select by name)"));
+        if (ImGui::BeginListBox("##maneuver_signals", ImVec2(-1.0f, 110.0f))) {
+            auto selected_signals = parse_maneuver_ids(maneuver_signals_);
+            for (const auto& [object, signal_name] : names_) {
+                const bool selected = std::find(selected_signals.begin(), selected_signals.end(), object) != selected_signals.end();
+                const std::string label = signal_name + "  [" + std::to_string(object) + "]";
+                if (ImGui::Selectable(label.c_str(), selected)) {
+                    if (selected) {
+                        selected_signals.erase(std::remove(selected_signals.begin(), selected_signals.end(), object), selected_signals.end());
+                    } else {
+                        selected_signals.push_back(object);
+                    }
+                    std::sort(selected_signals.begin(), selected_signals.end());
+                    std::string encoded;
+                    for (const auto id : selected_signals)
+                        encoded += (encoded.empty() ? "" : ",") + std::to_string(id);
+                    std::snprintf(maneuver_signals_, sizeof maneuver_signals_, "%s", encoded.c_str());
+                }
+            }
+            ImGui::EndListBox();
+        }
+        ImGui::InputTextWithHint(tr("Signal object IDs"), tr("or enter comma-separated signal object IDs, e.g. 45,62"),
                                  maneuver_signals_, sizeof maneuver_signals_);
         const auto configured_junctions = parse_maneuver_ids(maneuver_junctions_);
         const auto configured_crossings = parse_maneuver_ids(maneuver_crossings_);
