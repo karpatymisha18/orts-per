@@ -45,6 +45,8 @@ public:
     void stop(audio::AudioEngine* sound);
     // A line of the game's own (the server's word) in the chat.
     void note(const std::string& text, double now);
+    // The player's chat button opens the assigned maneuver-column window.
+    [[nodiscard]] bool take_maneuver_request() noexcept { return std::exchange(maneuver_requested_, false); }
     // The radio call's sound (radio_call.hpp: the content's, else made),
     // set by the scene once it has the installation.
     void set_call_sound(std::shared_ptr<const audio::AudioClip> clip) { call_sound_ = std::move(clip); }
@@ -121,6 +123,7 @@ private:
     // Hidden by its window's cross (remembered, "chat_hidden"): only the
     // last 15 s of lines and who talks show; Tab shows it again.
     bool hidden_ = false;
+    bool maneuver_requested_ = false;
     // When it was hidden (or the game began with it hidden; < 0 not yet):
     // "Tab: the chat" stays 10 s after it even with no lines.
     double hidden_since_ = -1.0;
