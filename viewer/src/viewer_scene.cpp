@@ -5220,7 +5220,7 @@ private:
     std::set<std::string> local_ponab_stations_;
     std::map<std::uint64_t, std::set<std::string>> local_ponab_fired_;
     std::deque<PonabReceivedReport> local_ponab_reports_;
-    std::map<std::tuple<std::uint64_t, std::uint32_t, std::uint32_t, simulation::PonabSide>, double> local_ponab_faults_;
+    mutable std::map<std::tuple<std::uint64_t, std::uint32_t, std::uint32_t, simulation::PonabSide>, double> local_ponab_faults_;
     bool local_ponab_detectors_made_ = false;
     std::unique_ptr<GameModWorld> mod_world_; // the script mods' (mod_world)
     const TrainView* car_overrides_given_ = nullptr; // this train_ knows where to ask what is set for a car
