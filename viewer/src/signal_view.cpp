@@ -110,7 +110,7 @@ void SignalView::detach() {
 }
 
 void SignalView::collect_names(std::vector<WorldLabel>& labels, const glm::vec3& eye) const {
-    constexpr float range = 150.0f;
+    constexpr float range = 100.0f;
     for (const auto& name : names_) {
         const glm::vec3 at{static_cast<float>((name.position.tile_x - origin_.tile_x) * 2048.0 + name.position.x - origin_.x),
                            static_cast<float>(name.position.y - origin_.y) + 3.0f,
