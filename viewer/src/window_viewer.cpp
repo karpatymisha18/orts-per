@@ -1624,7 +1624,11 @@ private:
                          ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoBackground
                              | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing
                              | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoMove);
-            draw_scene_unseen(scene, camera);
+            // Hidden panels must not execute their ImGui windows. In particular,
+            // draw_overlay() opens ordinary windows (crossings, PONAB, controls);
+            // running it inside the hidden child caused End()/EndChild() stack
+            // mismatches when the panel was closed. The hidden host window is
+            // deliberately empty; visible overlays are drawn by the normal path.
             ImGui::End();
             if (panel.panels_hint_until < 0.0) panel.panels_hint_until = ImGui::GetTime() + 10.0;
             draw_fps_counter(panel);
@@ -2832,20 +2836,6 @@ private:
         const ImVec2 at = view.offset(view.size.x - size.x - 12.0f, top);
         list->AddRectFilled({at.x - 6.0f, at.y - 3.0f}, {at.x + size.x + 6.0f, at.y + size.y + 3.0f}, 0x90000000u, 3.0f);
         list->AddText(at, 0xffffffffu, text);
-    }
-
-    static void draw_scene_unseen(const ViewerScene& scene, const ViewerCamera& camera) {
-        // The scene's lines for the panel go nowhere (its own windows and
-        // HUD as ever): clipped to an empty rectangle off the screen. Drawn
-        // into the 1 x 1 child alone, its first pixel showed: a white dot
-        // at the panel's end, or with the panel hidden at the screen's
-        // top-left corner (testers, 2026-11-14).
-        ImGui::BeginChild("##scene_unseen", {1.0f, 1.0f}, ImGuiChildFlags_None,
-                          ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoBackground);
-        ImGui::PushClipRect({-16.0f, -16.0f}, {-16.0f, -16.0f}, false);
-        scene.draw_overlay(camera);
-        ImGui::PopClipRect();
-        ImGui::EndChild();
     }
 
     static void draw_clock(ClockControls& clock, const bool time_of_day_applies, const bool networked) {
