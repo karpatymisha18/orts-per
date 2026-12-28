@@ -3345,6 +3345,7 @@ public:
                           << std::endl;
             }
             chat_.frame(*net_, audio_, origin_);
+            if (chat_.take_maneuver_request()) maneuver_panel_open_ = true;
             // The chat is the player's always-visible entry point to the maneuver panel.
             if (chat_.take_maneuver_panel_request()) maneuver_panel_open_ = true;
         }
