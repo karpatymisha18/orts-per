@@ -1,10 +1,32 @@
 #include <openrts/simulation/ponab.hpp>
+#include <openrts/simulation/train.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <utility>
 
 namespace openrts::simulation {
+
+std::vector<PonabUnitDescription> ponab_units_for_train(const Train& train) {
+    std::vector<PonabUnitDescription> units;
+    const auto& cars = train.cars();
+    units.reserve(cars.size());
+    for (std::size_t i = 0; i < cars.size(); ++i) {
+        const auto& car = cars[i];
+        if (!car.definition) return {};
+        const auto& definition = *car.definition;
+        const std::uint32_t axle_count =
+            definition.engine && definition.engine->num_axles > 0
+                ? definition.engine->num_axles
+                : static_cast<std::uint32_t>(definition.wheels);
+        if (axle_count == 0 || axle_count > 255) return {};
+        const auto& label = definition.display_name.empty() ? definition.name : definition.display_name;
+        if (label.empty()) return {};
+        units.push_back({label, static_cast<std::uint8_t>(axle_count),
+                         definition.engine.has_value(), static_cast<std::uint32_t>(i)});
+    }
+    return units;
+}
 
 PonabSystem::PonabSystem(PonabSettings settings) : settings_(settings) {
     settings_.min_speed_kmh = (std::max)(0.0, settings_.min_speed_kmh);
@@ -35,6 +57,11 @@ bool PonabSystem::begin_pass(const std::uint32_t train_number, const double spee
     }
     active_ = true;
     return true;
+}
+
+bool PonabSystem::begin_pass(const Train& train, const std::uint32_t train_number, const double speed_kmh) {
+    auto units = ponab_units_for_train(train);
+    return !units.empty() && begin_pass(train_number, speed_kmh, std::move(units));
 }
 
 bool PonabSystem::record_axle(const std::size_t unit, const std::size_t axle, const PonabAxleReading& reading) {
