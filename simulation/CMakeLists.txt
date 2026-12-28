@@ -31,6 +31,7 @@ add_library(openrts_simulation STATIC
     src/pneumatic_devices.cpp
     src/signals.cpp
     src/crossings.cpp
+    src/ponab.cpp
     src/train_route.cpp
     src/dispatcher.cpp
     src/diamonds.cpp
