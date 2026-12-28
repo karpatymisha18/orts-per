@@ -2322,14 +2322,14 @@ struct Workplace::Impl {
                     ImGui::TableNextColumn();
                     // Odd direction A→B: ДС is shown at station A, ПС at station B.
                     // Departure indication is likewise split between the two station ends.
-                    directional_lamp("НДС", from_a && current.nab_consent_a_to_b, amber);
-                    directional_lamp("НПС", !from_a && current.nab_consent_a_to_b, green);
+                    directional_lamp("НДС", !from_a && current.nab_consent_a_to_b, amber);
+                    directional_lamp("НПС", from_a && current.nab_consent_a_to_b, green);
                     directional_lamp("НПО", from_a && current.nab_departed_a_to_b, red);
                     directional_lamp("НПП", !from_a && current.nab_departed_a_to_b, red);
                     ImGui::TableNextColumn();
-                    // Even direction B→A: ДС is shown at station B, ПС at station A.
-                    directional_lamp("ЧДС", !from_a && current.nab_consent_b_to_a, amber);
-                    directional_lamp("ЧПС", from_a && current.nab_consent_b_to_a, green);
+                    // Even direction B→A: swap only consent lamp locations; departure stays station-specific.
+                    directional_lamp("ЧДС", from_a && current.nab_consent_b_to_a, amber);
+                    directional_lamp("ЧПС", !from_a && current.nab_consent_b_to_a, green);
                     directional_lamp("ЧПО", !from_a && current.nab_departed_b_to_a, red);
                     directional_lamp("ЧПП", from_a && current.nab_departed_b_to_a, red);
                     ImGui::EndTable();
