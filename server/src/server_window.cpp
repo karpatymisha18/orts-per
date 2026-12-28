@@ -2948,27 +2948,27 @@ private:
                     ImGui::TableSetColumnIndex(0);
                     ImGui::Text("%s", a_name);
                     ImGui::TextDisabled("%s", tr("towards the odd end"));
-                    lamp("НДС", live.nab_consent_b_to_a);
+                    lamp("НДС", false);
                     lamp("НПС", live.nab_consent_a_to_b);
                     lamp("ЧПО", false);
                     lamp("ЧПП", live.nab_departed_b_to_a);
                     ImGui::Separator();
-                    lamp("ЧДС", live.nab_consent_a_to_b);
-                    lamp("ЧПС", live.nab_consent_b_to_a);
+                    lamp("ЧДС", live.nab_consent_b_to_a);
+                    lamp("ЧПС", false);
                     lamp("НПО", live.nab_departed_a_to_b);
-                    lamp("НПП", live.nab_departed_a_to_b);
+                    lamp("НПП", false);
                     ImGui::TableSetColumnIndex(1);
                     ImGui::Text("%s", b_name);
                     ImGui::TextDisabled("%s", tr("towards the even end"));
                     lamp("НДС", live.nab_consent_a_to_b);
-                    lamp("НПС", live.nab_consent_b_to_a);
+                    lamp("НПС", false);
                     lamp("ЧПО", live.nab_departed_b_to_a);
                     lamp("ЧПП", false);
                     ImGui::Separator();
-                    lamp("ЧДС", live.nab_consent_b_to_a);
-                    lamp("ЧПС", live.nab_consent_a_to_b);
-                    lamp("НПО", live.nab_departed_b_to_a);
-                    lamp("НПП", live.nab_departed_b_to_a);
+                    lamp("ЧДС", false);
+                    lamp("ЧПС", live.nab_consent_b_to_a);
+                    lamp("НПО", false);
+                    lamp("НПП", live.nab_departed_a_to_b);
                     ImGui::EndTable();
                 }
                 ImGui::TextDisabled("%s: %s    %s: %s    %s: %u",
