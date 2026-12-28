@@ -131,7 +131,7 @@ Report convert_route(const Options& options) {
         return std::string(std::istreambuf_iterator<char>(in), {});
     };
 
-    std::string output_route_id = options.route;
+    std::string output_route_id = id;
     // Preserve the source route database exactly when it exists.
     for (const auto& f : files) {
         const auto slash = f.relative.find('/');
