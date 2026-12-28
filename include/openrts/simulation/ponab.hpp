@@ -8,6 +8,8 @@
 
 namespace openrts::simulation {
 
+class Train;
+
 // A deterministic, train-pass model of the original ПОНАБ-3. The physical
 // sensor electronics are represented by axle readings; the report keeps the
 // physical-unit numbering (locomotive sections included) separate from cars.
@@ -31,6 +33,9 @@ struct PonabUnitDescription {
     std::string name;
     std::uint8_t axles{};
     bool locomotive_section = false;
+    // Index in Train::cars(); every locomotive section represented as a
+    // separate CarState remains a separate physical unit.
+    std::uint32_t train_car_index = 0xFFFFFFFFu;
 };
 
 struct PonabAxleReading {
@@ -47,6 +52,7 @@ struct PonabHotBox {
     double temperature_c{};
     double signal_delta{};
     PonabAlarm alarm = PonabAlarm::normal;
+    std::uint32_t train_car_index = 0xFFFFFFFFu;
 };
 
 struct PonabReport {
@@ -61,6 +67,11 @@ struct PonabReport {
     std::string status;
 };
 
+// Build the detector's physical-unit list from the actual consist. Axle
+// counts use the same rolling-stock metadata as train physics; no model-name
+// or guessed wagon-type fallback is used.
+[[nodiscard]] std::vector<PonabUnitDescription> ponab_units_for_train(const Train& train);
+
 class PonabSystem {
 public:
     explicit PonabSystem(PonabSettings settings = {});
@@ -69,6 +80,7 @@ public:
     // every locomotive section as a separate physical unit.
     bool begin_pass(std::uint32_t train_number, double speed_kmh,
                     std::vector<PonabUnitDescription> units);
+    bool begin_pass(const Train& train, std::uint32_t train_number, double speed_kmh);
     // One reading per axle, in physical-unit order. False means an invalid
     // index or a duplicate reading.
     bool record_axle(std::size_t unit, std::size_t axle, const PonabAxleReading& reading);
