@@ -1,9 +1,11 @@
 #include "crossing_view.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <iostream>
+#include <string_view>
 
 #ifdef OPENRTS_HAS_IMGUI
 #include <imgui.h>
