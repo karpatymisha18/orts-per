@@ -1,7 +1,6 @@
 #include "crossing_view.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <iostream>
@@ -23,14 +22,6 @@
 
 namespace openrts::viewer {
 namespace {
-
-[[nodiscard]] bool starts_with_ignoring_case(const std::string& name, const std::string_view prefix) {
-    if (name.size() < prefix.size()) return false;
-    for (std::size_t i = 0; i < prefix.size(); ++i) {
-        if (std::tolower(static_cast<unsigned char>(name[i])) != prefix[i]) return false;
-    }
-    return true;
-}
 
 // The last key frame of matrix `m`'s tracks in the shape's first animation.
 [[nodiscard]] float last_frame(const assets::Model& rig, const std::int32_t m) {
