@@ -377,6 +377,8 @@ public:
     [[nodiscard]] virtual std::optional<formats::RoutePosition> origin() const { return std::nullopt; }
     // Adds scene-specific lines to the debug overlay (ImGui builds only).
     virtual void draw_overlay(const ViewerCamera& camera) const = 0;
+    // Independent service controls, drawn even when the settings panel is hidden.
+    virtual void draw_service_panels() const {}
     // The scene takes the keyboard (a cab's own keys): the camera and the
     // default driving keys stay off.
     [[nodiscard]] virtual bool keyboard_captured() const { return false; }
