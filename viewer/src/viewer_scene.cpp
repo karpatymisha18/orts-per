@@ -3209,39 +3209,93 @@ public:
             if (ImGui::Begin(ponab_title.c_str(), &ponab_panel_open_)) {
                 ImGui::TextUnformatted(tr("Automatic hot-box detector"));
                 ImGui::SameLine();
-                ImGui::TextDisabled("%s", net_ ? tr("network session") : tr("offline session"));
+                ImGui::TextDisabled("%s", net_ ? tr("server-authoritative network session") : tr("offline session"));
                 ImGui::Separator();
+                const auto alarm_name = [](const simulation::PonabAlarm alarm) -> const char* {
+                    switch (alarm) {
+                    case simulation::PonabAlarm::normal: return "Норма";
+                    case simulation::PonabAlarm::warning: return "Тривога-0";
+                    case simulation::PonabAlarm::alarm1: return "Тривога-1";
+                    case simulation::PonabAlarm::alarm2: return "Тривога-2";
+                    }
+                    return "Невідомо";
+                };
+                const auto* passages = net_ ? &net_->ponab_reports() : nullptr;
                 if (ImGui::BeginTabBar("##ponab_tabs")) {
                     if (ImGui::BeginTabItem(tr("ДСП"))) {
-                        ImGui::Text("%s", tr("Latest passage"));
-                        ImGui::TextDisabled("%s", tr("No completed passages have been received."));
+                        if (!passages || passages->empty()) {
+                            ImGui::TextDisabled("%s", net_ ? tr("Waiting for the first server detector passage.")
+                                                          : tr("Offline PONAB detector runtime is not active on this route yet."));
+                        } else {
+                            const auto& latest = passages->back();
+                            ImGui::Text("%s: %u    %s: %s", tr("Train"), latest.report.train_number,
+                                        tr("Station"), latest.station.c_str());
+                            ImGui::Text("%s: %.1f км/год    %s: %zu    %s: %zu",
+                                        tr("Speed"), latest.report.speed_kmh, tr("Physical units"),
+                                        latest.report.physical_units, tr("Axles checked"), latest.report.axles_checked);
+                            const auto colour = !latest.report.valid || !latest.report.equipment_ok
+                                                    ? ImVec4(1.0f, 0.45f, 0.15f, 1.0f)
+                                                    : latest.report.highest_alarm == simulation::PonabAlarm::normal
+                                                          ? ImVec4(0.35f, 0.85f, 0.45f, 1.0f)
+                                                          : ImVec4(1.0f, 0.25f, 0.20f, 1.0f);
+                            ImGui::TextColored(colour, "%s: %s", tr("Result"), latest.report.status.c_str());
+                            for (const auto& hot : latest.report.hot_boxes) {
+                                ImGui::BulletText("%s %u, %s %u, %s, %.1f C — %s",
+                                                  tr("Unit"), hot.unit_from_head, tr("axle"), hot.axle,
+                                                  hot.side == simulation::PonabSide::left ? "ліва" : "права",
+                                                  hot.temperature_c, alarm_name(hot.alarm));
+                            }
+                        }
                         ImGui::Separator();
-                        ImGui::Text("%s", tr("Alarm levels: Норма / Тривога-0 / Тривога-1 / Тривога-2"));
-                        ImGui::Text("%s", tr("Valid passage speed: 5–160 km/h"));
-                        ImGui::TextDisabled("%s", tr("A report identifies train, detector, speed, physical unit, axle and left/right bearing."));
-                        ImGui::Separator();
-                        ImGui::Text("%s", tr("Equipment"));
-                        ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "%s", tr("No live detector telemetry"));
+                        ImGui::TextDisabled("%s", tr("Automatic detector location: 2,000 m before large station platform groups."));
                         ImGui::EndTabItem();
                     }
                     if (ImGui::BeginTabItem(tr("ПТО"))) {
-                        if (ImGui::BeginTable("##ponab_pto", 6, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+                        if (ImGui::BeginTable("##ponab_pto", 7, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
                             ImGui::TableSetupColumn(tr("Train"));
+                            ImGui::TableSetupColumn(tr("Station"));
                             ImGui::TableSetupColumn(tr("Unit"));
                             ImGui::TableSetupColumn(tr("Axle"));
                             ImGui::TableSetupColumn(tr("Side"));
                             ImGui::TableSetupColumn(tr("Temperature"));
                             ImGui::TableSetupColumn(tr("Alarm"));
                             ImGui::TableHeadersRow();
-                            ImGui::TableNextRow();
-                            ImGui::TableSetColumnIndex(0);
-                            ImGui::TextDisabled("%s", tr("No wagon results"));
+                            if (passages) for (const auto& entry : *passages) for (const auto& hot : entry.report.hot_boxes) {
+                                ImGui::TableNextRow();
+                                ImGui::TableSetColumnIndex(0); ImGui::Text("%u", entry.report.train_number);
+                                ImGui::TableSetColumnIndex(1); ImGui::TextUnformatted(entry.station.c_str());
+                                ImGui::TableSetColumnIndex(2); ImGui::Text("%u", hot.unit_from_head);
+                                ImGui::TableSetColumnIndex(3); ImGui::Text("%u", hot.axle);
+                                ImGui::TableSetColumnIndex(4); ImGui::TextUnformatted(hot.side == simulation::PonabSide::left ? "ліва" : "права");
+                                ImGui::TableSetColumnIndex(5); ImGui::Text("%.1f C", hot.temperature_c);
+                                ImGui::TableSetColumnIndex(6); ImGui::Text("%s", alarm_name(hot.alarm));
+                            }
                             ImGui::EndTable();
                         }
                         ImGui::EndTabItem();
                     }
                     if (ImGui::BeginTabItem(tr("Журнал"))) {
-                        ImGui::TextDisabled("%s", tr("No recorded passages or acknowledgements."));
+                        if (passages && ImGui::BeginTable("##ponab_journal", 5, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+                            ImGui::TableSetupColumn(tr("Train"));
+                            ImGui::TableSetupColumn(tr("Station"));
+                            ImGui::TableSetupColumn(tr("Speed"));
+                            ImGui::TableSetupColumn(tr("Axles"));
+                            ImGui::TableSetupColumn(tr("Result"));
+                            ImGui::TableHeadersRow();
+                            const auto begin = passages->size() > 100 ? passages->size() - 100 : 0;
+                            for (std::size_t i = passages->size(); i-- > begin;) {
+                                const auto& entry = (*passages)[i];
+                                ImGui::TableNextRow();
+                                ImGui::TableSetColumnIndex(0); ImGui::Text("%u", entry.report.train_number);
+                                ImGui::TableSetColumnIndex(1); ImGui::TextUnformatted(entry.station.c_str());
+                                ImGui::TableSetColumnIndex(2); ImGui::Text("%.1f", entry.report.speed_kmh);
+                                ImGui::TableSetColumnIndex(3); ImGui::Text("%zu", entry.report.axles_checked);
+                                ImGui::TableSetColumnIndex(4); ImGui::Text("%s", entry.report.status.c_str());
+                            }
+                            ImGui::EndTable();
+                        } else if (!passages || passages->empty()) {
+                            ImGui::TextDisabled("%s", tr("No recorded passages."));
+                        }
                         ImGui::EndTabItem();
                     }
                     ImGui::EndTabBar();
@@ -3249,15 +3303,9 @@ public:
                 ImGui::Separator();
                 ImGui::BulletText("%s", tr("ЕП-1 — passage start"));
                 ImGui::BulletText("%s", tr("Д1–Д4 — axle counting and unit separation"));
-                ImGui::BulletText("%s", tr("IR bolometers — left/right bearing temperature"));
-                if (net_) {
-                    ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "%s",
-                                       tr("Waiting for the server PONAB telemetry channel."));
-                } else {
-                    ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "%s",
-                                       tr("Local detector placement and live axle measurements are not connected yet."));
-                }
-                ImGui::TextDisabled("%s", tr("No temperature or healthy result is fabricated when sensor readings are absent."));
+                ImGui::BulletText("%s", tr("IR bolometers — left/right axlebox channels"));
+                if (!net_) ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "%s",
+                                              tr("Offline local detector processing is still pending."));
             }
             ImGui::End();
         }
