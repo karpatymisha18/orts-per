@@ -16,6 +16,7 @@
 #include <openrts/core/installation.hpp>
 #include <openrts/core/vfs.hpp>
 #include <openrts/formats/route_world.hpp>
+#include <openrts/formats/route_database.hpp>
 #include <openrts/formats/terrain.hpp>
 #include <openrts/formats/track_database.hpp>
 #include <openrts/formats/track_sections.hpp>
@@ -130,6 +131,19 @@ Report convert_route(const Options& options) {
         return std::string(std::istreambuf_iterator<char>(in), {});
     };
 
+    std::string output_route_id = options.route;
+    // Preserve the source route database exactly when it exists.
+    for (const auto& f : files) {
+        const auto slash = f.relative.find('/');
+        auto name = f.relative.substr(slash == std::string::npos ? 0 : slash + 1);
+        for (auto& ch : name) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        if (slash == std::string::npos && name.ends_with(".rtsdb")) {
+            report.rtsdb_preserved = true;
+            report.rtsdb_file = name;
+            break;
+        }
+    }
+
     // The route's .trk (at its root, the route's own name first): its Route
     // component; the build writes the .trk of it.
     {
@@ -149,6 +163,8 @@ Report convert_route(const Options& options) {
             std::string blocks_error;
             const auto other = formats::route_file_other_blocks(bytes, &blocks_error);
             if (definition.ok() && blocks_error.empty()) {
+                if (!definition.route_id.empty() && project::valid_route_id(definition.route_id))
+                    output_route_id = definition.route_id;
                 const auto scene = assets::route_to_scene(definition, trk->relative, other);
                 if (!write_text(made->scenes() / "route.scene.json5", scene::save_scene(*scene))) {
                     report.error = utf8(made->scenes() / "route.scene.json5") + ": cannot be written";
@@ -241,6 +257,27 @@ Report convert_route(const Options& options) {
     if (!first_error.empty()) {
         report.error = first_error;
         return report;
+    }
+
+    // A route without an MSTS .rtsdb still gets a valid RTS database. It is
+    // deliberately empty: signal names, station routes and detector wiring
+    // cannot safely be invented from TDB item names or model filenames.
+    if (!report.rtsdb_preserved) {
+        if (!project::valid_route_id(output_route_id)) output_route_id = id;
+        formats::RouteDatabase empty_database;
+        std::string database_error;
+        const auto bytes = formats::write_route_database({}, empty_database, database_error);
+        if (bytes.empty()) {
+            report.error = "cannot create " + output_route_id + ".rtsdb: " + database_error;
+            return report;
+        }
+        const auto database_file = content / from_utf8(output_route_id + ".rtsdb");
+        if (!write_text(database_file, bytes)) {
+            report.error = utf8(database_file) + ": cannot be written";
+            return report;
+        }
+        report.rtsdb_created = true;
+        report.rtsdb_file = output_route_id + ".rtsdb";
     }
 
     // The track scene: the TDB, tsection.dat (GLOBAL's, then the route's)
