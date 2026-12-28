@@ -96,6 +96,7 @@ private:
     std::map<TileKey, std::future<formats::WorldTile>> loading_;
     std::map<TileKey, formats::WorldTile> tiles_;
     std::map<std::uint32_t, std::string> signal_designations_;
+    std::uint32_t selected_crossing_uid_ = 0;
     audio::SoundBank bank_;
     std::shared_ptr<const formats::SoundScript> bell_;
     core::VirtualPath bell_path_;
