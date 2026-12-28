@@ -6,6 +6,7 @@
 #include <openrts/net/packages.hpp>
 #include <openrts/net/v2/signalling.hpp>
 #include <openrts/net/voice.hpp>
+#include <openrts/simulation/ponab.hpp>
 #include <openrts/ui/text.hpp>
 
 #include <atomic>
@@ -30,6 +31,7 @@ struct ServerLink::Shared {
     // The selector's talks that came (the window's thread alone: the wire fills it, the workplace takes it).
     std::vector<dispatch::VoicePacket> voice_in;
     std::map<std::uint32_t, net::CrossingStatePacket> crossing_states;
+    std::deque<dispatch::PonabPassage> ponab_reports;
 };
 
 namespace {
@@ -83,6 +85,65 @@ public:
                 if (package.id == net::id(net::Package::crossing_state)) {
                     if (auto crossing = net::decode_crossing_state(package.body))
                         shared_->crossing_states[crossing->uid] = *crossing;
+                    continue;
+                }
+                if (package.id == net::id(net::Package::ponab_report)) {
+                    net::WireReader r(package.body);
+                    dispatch::PonabPassage passage;
+                    passage.train_id = r.u32();
+                    passage.report.train_number = r.u32();
+                    passage.report.speed_kmh = r.f32();
+                    passage.report.valid = r.u8() != 0;
+                    passage.report.equipment_ok = r.u8() != 0;
+                    passage.report.highest_alarm = static_cast<simulation::PonabAlarm>(r.u8());
+                    (void)r.u8();
+                    passage.report.physical_units = r.u32();
+                    passage.report.axles_checked = r.u32();
+                    passage.detector_node = r.u32();
+                    passage.detector_offset = r.f64();
+                    passage.station = net::to_utf8(r.text_u32());
+                    passage.report.status = net::to_utf8(r.text_u32());
+                    const auto hot_count = r.u32();
+                    if (hot_count > 4096) continue;
+                    passage.report.hot_boxes.reserve(hot_count);
+                    for (std::uint32_t i = 0; i < hot_count; ++i) {
+                        simulation::PonabHotBox hot;
+                        hot.unit_from_head = r.u32();
+                        hot.axle = r.u32();
+                        hot.side = static_cast<simulation::PonabSide>(r.u8());
+                        hot.alarm = static_cast<simulation::PonabAlarm>(r.u8());
+                        (void)r.u16();
+                        hot.temperature_c = r.f32();
+                        hot.signal_delta = r.f32();
+                        hot.train_car_index = r.u32();
+                        passage.report.hot_boxes.push_back(hot);
+                    }
+                    const auto axle_count = r.u32();
+                    if (axle_count > 8192) continue;
+                    passage.report.axle_results.reserve(axle_count);
+                    for (std::uint32_t i = 0; i < axle_count; ++i) {
+                        simulation::PonabAxleResult axle;
+                        axle.unit_from_head = r.u32();
+                        axle.axle = r.u32();
+                        axle.train_car_index = r.u32();
+                        axle.unit_name = net::to_utf8(r.text_u32());
+                        axle.left_temperature_c = r.f32();
+                        axle.right_temperature_c = r.f32();
+                        axle.left_signal_delta = r.f32();
+                        axle.right_signal_delta = r.f32();
+                        axle.left_alarm = static_cast<simulation::PonabAlarm>(r.u8());
+                        axle.right_alarm = static_cast<simulation::PonabAlarm>(r.u8());
+                        (void)r.u16();
+                        if (axle.left_alarm > simulation::PonabAlarm::alarm2 || axle.right_alarm > simulation::PonabAlarm::alarm2) {
+                            passage.report.axle_results.clear();
+                            break;
+                        }
+                        passage.report.axle_results.push_back(std::move(axle));
+                    }
+                    if (r.ok() && r.at_end() && passage.report.highest_alarm <= simulation::PonabAlarm::alarm2) {
+                        shared_->ponab_reports.push_back(std::move(passage));
+                        while (shared_->ponab_reports.size() > 500) shared_->ponab_reports.pop_front();
+                    }
                     continue;
                 }
                 if (package.id != net::id(net::Package::openrts_voice)) continue;
@@ -166,6 +227,10 @@ void ServerLink::send_voice(const dispatch::VoicePacket& packet) {
 
 std::vector<dispatch::VoicePacket> ServerLink::take_voice() {
     return std::exchange(shared_->voice_in, {});
+}
+
+std::vector<dispatch::PonabPassage> ServerLink::ponab_reports() const {
+    return {shared_->ponab_reports.begin(), shared_->ponab_reports.end()};
 }
 
 std::vector<net::CrossingStatePacket> ServerLink::crossings() const {
