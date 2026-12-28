@@ -24,6 +24,7 @@
 #include <openrts/server/server_route.hpp>
 #include <openrts/server/transport.hpp>
 #include <openrts/simulation/car_registry.hpp>
+#include <openrts/simulation/ponab.hpp>
 
 namespace openrts::formats {
 struct WagonDefinition;
@@ -234,6 +235,15 @@ struct TrainSummary {
 [[nodiscard]] constexpr std::uint16_t category_by_cars(const bool passenger, const bool freight) noexcept {
     return passenger ? 1 : freight ? 2 : 0;
 }
+
+struct PonabPassSummary {
+    std::uint32_t train_id{};
+    std::string station;
+    std::uint32_t detector_node{};
+    double detector_offset{};
+    double time{};
+    simulation::PonabReport report;
+};
 
 struct UserSummary {
     std::uint32_t id{};
@@ -850,6 +860,13 @@ public:
     void set_console_place(std::function<std::string(const net::ConsolePlace&)> place) { console_place_ = std::move(place); }
 
     [[nodiscard]] std::vector<TrainSummary> trains() const;
+    // Server-authoritative ПОНАБ-3: latest passage records and automatically
+    // placed detector count, shared with the dispatcher and network players.
+    [[nodiscard]] std::vector<PonabPassSummary> ponab_reports() const;
+    [[nodiscard]] std::size_t ponab_detector_count() const noexcept;
+    bool set_ponab_bearing_temperature(std::uint32_t train, std::uint32_t car, std::uint32_t axle,
+                                       simulation::PonabSide side, double temperature_c, std::string& error);
+    void clear_ponab_bearing_faults(std::uint32_t train);
     // A train's cars in its list's order, each by its file's name (no
     // folder, no extension): the window's menus name the couplings by them.
     [[nodiscard]] std::vector<std::string> car_names(std::uint32_t train) const;
