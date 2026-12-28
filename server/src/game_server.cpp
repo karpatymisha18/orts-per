@@ -667,7 +667,12 @@ struct GameServer::Impl {
     void make_ponab_detectors() {
         if (ponab_detectors_made) return;
         ponab_detectors_made = true;
-        std::map<std::string, std::vector<std::pair<std::uint32_t, double>>> platforms;
+        struct Platform {
+            std::uint32_t item{};
+            std::uint32_t node{};
+            double offset{};
+        };
+        std::map<std::string, std::vector<Platform>> platforms;
         const auto& database = network.database();
         for (std::uint32_t node_id = 1; node_id < network.node_count(); ++node_id) {
             const auto* node = network.node(node_id);
@@ -676,33 +681,36 @@ struct GameServer::Impl {
                 if (entry.item >= database.items.size()) continue;
                 const auto& item = database.items[entry.item];
                 if (item.kind != formats::TrackItemKind::platform || item.station.empty()) continue;
-                platforms[item.station].push_back({node_id, entry.offset});
+                platforms[item.station].push_back({entry.item, node_id, entry.offset});
             }
         }
         for (const auto& [station, entries] : platforms) {
-            // A large station has at least two platform track items. A
-            // terminal with one approach still gets its one reachable sensor.
-            if (entries.size() < 2) continue;
-            ponab_large_stations.insert(station);
-            for (const auto& [node, offset] : entries) {
+            std::vector<PonabDetector> candidates;
+            bool terminal_approach = false;
+            for (const auto& platform : entries) {
+                std::size_t reachable_directions = 0;
                 for (const bool forward : {false, true}) {
-                    simulation::TrackTraveller detector(network, node, offset, forward);
+                    simulation::TrackTraveller detector(network, platform.node, platform.offset, forward);
                     const auto moved = detector.move(-2000.0);
                     if (!moved.ok() || moved.moved < 1990.0) continue;
-                    const bool duplicate = std::any_of(ponab_detectors.begin(), ponab_detectors.end(), [&](const auto& old) {
-                        return old.station == station && old.forward == forward && old.node == detector.node() &&
+                    ++reachable_directions;
+                    const bool duplicate = std::any_of(candidates.begin(), candidates.end(), [&](const auto& old) {
+                        return old.forward == forward && old.node == detector.node() &&
                                std::abs(old.offset - detector.offset()) < 60.0;
                     });
-                    if (duplicate) continue;
-                    const auto item = std::find_if(node->items.begin(), node->items.end(), [&](const auto& entry) {
-                        if (entry.offset != offset || entry.item >= database.items.size()) return false;
-                        const auto& candidate = database.items[entry.item];
-                        return candidate.kind == formats::TrackItemKind::platform && candidate.station == station;
-                    });
-                    if (item == node->items.end()) continue;
-                    ponab_detectors.push_back({item->item, detector.node(), detector.offset(), forward, station});
+                    if (!duplicate)
+                        candidates.push_back({platform.item, detector.node(), detector.offset(), forward, station});
                 }
+                // A platform with only one reachable side at the route end
+                // is a terminal-station approach, even when it is the only
+                // platform object in the station group.
+                if (reachable_directions == 1) terminal_approach = true;
             }
+            const bool large_station = entries.size() >= 2;
+            if (!large_station && !terminal_approach) continue;
+            if (candidates.empty()) continue;
+            ponab_large_stations.insert(station);
+            ponab_detectors.insert(ponab_detectors.end(), candidates.begin(), candidates.end());
         }
     }
 
@@ -751,7 +759,7 @@ struct GameServer::Impl {
                         const auto left = temperature(simulation::PonabSide::left);
                         const auto right = temperature(simulation::PonabSide::right);
                         (void)ponab.record_axle(unit, axle, {.left_temperature_c = left, .right_temperature_c = right,
-                                                            .left_signal = left, .right_signal = right});
+                                                            .left_signal = 100.0, .right_signal = 100.0});
                     }
                 }
                 auto report = ponab.finish_pass();
