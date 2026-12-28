@@ -283,6 +283,7 @@ struct GameServer::User {
     bool played = false;       // had it once: may come back with no train (RTS +92 bit 1)
     std::optional<net::Bytes> position; // the last player_pos body (44 bytes)
     bool openrts = false;      // said openrts_hello: takes openRTS's own packages
+    std::size_t ponab_sent = 0; // last PONАБ history record sent to this session
     std::uint16_t features{};  // its hello's (net::openrts_feature_*)
     [[nodiscard]] bool views() const noexcept { return openrts && (features & net::openrts_feature_car_view) != 0; }
     // An owner of trains, not a helper (net::openrts_feature_owners).
@@ -609,7 +610,7 @@ struct GameServer::Impl {
     std::map<std::uint32_t, std::set<std::string>> ponab_fired;
     std::map<std::tuple<std::uint32_t, std::uint32_t, std::uint32_t, simulation::PonabSide>, double> ponab_faults;
     std::deque<PonabPassSummary> ponab_reports;
-    std::size_t ponab_broadcast_index = 0;
+
     std::set<std::uint32_t> station_crossings;
     double crossing_step = 0.0;
     double crossing_broadcast = -1.0;
@@ -770,7 +771,7 @@ struct GameServer::Impl {
                 ponab_reports.push_back(summary);
                 while (ponab_reports.size() > 500) {
                     ponab_reports.pop_front();
-                    if (ponab_broadcast_index > 0) --ponab_broadcast_index;
+                    for (auto& [_, user] : users) if (user.ponab_sent > 0) --user.ponab_sent;
                 }
                 ponab_fired[train_id].insert(station);
                 note(trf("ПОНАБ-3: поїзд %u, станція %s, %.1f км/год, %s, %zu осей, %zu тривог",
@@ -4594,50 +4595,52 @@ void GameServer::tick(const double now) {
     // The trains the server runs itself, at the game's pace.
     if (!paused_) step_own_trains(dt * speed_);
     if (!paused_) impl.update_ponab();
-    while (impl.ponab_broadcast_index < impl.ponab_reports.size()) {
-        const auto& passage = impl.ponab_reports[impl.ponab_broadcast_index++];
-        net::WireWriter body;
-        body.u32(passage.train_id);
-        body.u32(passage.report.train_number);
-        body.f32(static_cast<float>(passage.report.speed_kmh));
-        body.u8(passage.report.valid ? 1 : 0);
-        body.u8(passage.report.equipment_ok ? 1 : 0);
-        body.u8(static_cast<std::uint8_t>(passage.report.highest_alarm));
-        body.u8(0);
-        body.u32(static_cast<std::uint32_t>(passage.report.physical_units));
-        body.u32(static_cast<std::uint32_t>(passage.report.axles_checked));
-        body.u32(passage.detector_node);
-        body.f64(passage.detector_offset);
-        body.text_u32(net::from_utf8(passage.station));
-        body.text_u32(net::from_utf8(passage.report.status));
-        body.u32(static_cast<std::uint32_t>(passage.report.hot_boxes.size()));
-        for (const auto& hot : passage.report.hot_boxes) {
-            body.u32(hot.unit_from_head);
-            body.u32(hot.axle);
-            body.u8(static_cast<std::uint8_t>(hot.side));
-            body.u8(static_cast<std::uint8_t>(hot.alarm));
-            body.u16(0);
-            body.f32(static_cast<float>(hot.temperature_c));
-            body.f32(static_cast<float>(hot.signal_delta));
-            body.u32(hot.train_car_index);
+    for (auto& [_, user] : impl.users) {
+        if (!user.connection || !(user.openrts || user.console) || !(user.playing || user.console)) continue;
+        while (user.ponab_sent < impl.ponab_reports.size()) {
+            const auto& passage = impl.ponab_reports[user.ponab_sent++];
+            net::WireWriter body;
+            body.u32(passage.train_id);
+            body.u32(passage.report.train_number);
+            body.f32(static_cast<float>(passage.report.speed_kmh));
+            body.u8(passage.report.valid ? 1 : 0);
+            body.u8(passage.report.equipment_ok ? 1 : 0);
+            body.u8(static_cast<std::uint8_t>(passage.report.highest_alarm));
+            body.u8(0);
+            body.u32(static_cast<std::uint32_t>(passage.report.physical_units));
+            body.u32(static_cast<std::uint32_t>(passage.report.axles_checked));
+            body.u32(passage.detector_node);
+            body.f64(passage.detector_offset);
+            body.text_u32(net::from_utf8(passage.station));
+            body.text_u32(net::from_utf8(passage.report.status));
+            body.u32(static_cast<std::uint32_t>(passage.report.hot_boxes.size()));
+            for (const auto& hot : passage.report.hot_boxes) {
+                body.u32(hot.unit_from_head);
+                body.u32(hot.axle);
+                body.u8(static_cast<std::uint8_t>(hot.side));
+                body.u8(static_cast<std::uint8_t>(hot.alarm));
+                body.u16(0);
+                body.f32(static_cast<float>(hot.temperature_c));
+                body.f32(static_cast<float>(hot.signal_delta));
+                body.u32(hot.train_car_index);
+            }
+            body.u32(static_cast<std::uint32_t>(passage.report.axle_results.size()));
+            for (const auto& axle : passage.report.axle_results) {
+                body.u32(axle.unit_from_head);
+                body.u32(axle.axle);
+                body.u32(axle.train_car_index);
+                body.text_u32(net::from_utf8(axle.unit_name));
+                body.f32(static_cast<float>(axle.left_temperature_c));
+                body.f32(static_cast<float>(axle.right_temperature_c));
+                body.f32(static_cast<float>(axle.left_signal_delta));
+                body.f32(static_cast<float>(axle.right_signal_delta));
+                body.u8(static_cast<std::uint8_t>(axle.left_alarm));
+                body.u8(static_cast<std::uint8_t>(axle.right_alarm));
+                body.u16(0);
+            }
+            const auto bytes = framed(P(Package::ponab_report), body.data());
+            transport_.send(user.connection, bytes);
         }
-        body.u32(static_cast<std::uint32_t>(passage.report.axle_results.size()));
-        for (const auto& axle : passage.report.axle_results) {
-            body.u32(axle.unit_from_head);
-            body.u32(axle.axle);
-            body.u32(axle.train_car_index);
-            body.text_u32(net::from_utf8(axle.unit_name));
-            body.f32(static_cast<float>(axle.left_temperature_c));
-            body.f32(static_cast<float>(axle.right_temperature_c));
-            body.f32(static_cast<float>(axle.left_signal_delta));
-            body.f32(static_cast<float>(axle.right_signal_delta));
-            body.u8(static_cast<std::uint8_t>(axle.left_alarm));
-            body.u8(static_cast<std::uint8_t>(axle.right_alarm));
-            body.u16(0);
-        }
-        const auto bytes = framed(P(Package::ponab_report), body.data());
-        for (const auto& [_, user] : impl.users)
-            if (user.connection && (user.playing || user.console)) transport_.send(user.connection, bytes);
     }
     // The industry's statistics: the loaded cars' runs.
     if (!paused_ && dt > 0.0) impl.count_runs(dt, speed_);
