@@ -2921,8 +2921,9 @@ private:
         }
         const auto& in = *host->line().infra;
         const auto& state = host->world().state();
-        const auto lamp = [](const char* name, const bool on) {
-            const ImVec4 colour = on ? ImVec4(1.0f, 0.78f, 0.12f, 1.0f) : ImVec4(0.30f, 0.32f, 0.35f, 1.0f);
+        const auto lamp = [](const char* name, const bool on, const bool received = false) {
+            const ImVec4 colour = on ? (received ? ImVec4(0.25f, 0.88f, 0.42f, 1.0f) : ImVec4(1.0f, 0.78f, 0.12f, 1.0f))
+                                     : ImVec4(0.30f, 0.32f, 0.35f, 1.0f);
             ImGui::TextColored(colour, "%s", on ? "●" : "○");
             ImGui::SameLine(0.0f, 4.0f);
             ImGui::TextUnformatted(name);
@@ -2949,7 +2950,7 @@ private:
                     ImGui::Text("%s", a_name);
                     ImGui::TextDisabled("%s", tr("towards the odd end"));
                     lamp("НДС", false);
-                    lamp("НПС", live.nab_consent_a_to_b);
+                    lamp("НПС", live.nab_consent_a_to_b, true);
                     lamp("ЧПО", false);
                     lamp("ЧПП", live.nab_departed_b_to_a);
                     ImGui::Separator();
@@ -2966,7 +2967,7 @@ private:
                     lamp("ЧПП", false);
                     ImGui::Separator();
                     lamp("ЧДС", false);
-                    lamp("ЧПС", live.nab_consent_b_to_a);
+                    lamp("ЧПС", live.nab_consent_b_to_a, true);
                     lamp("НПО", false);
                     lamp("НПП", live.nab_departed_a_to_b);
                     ImGui::EndTable();
