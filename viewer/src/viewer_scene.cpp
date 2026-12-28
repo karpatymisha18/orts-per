@@ -1117,10 +1117,18 @@ public:
                 const auto number = static_cast<std::uint32_t>((train->id() & 0xFFFFFFFFu) == 0 ? 1 : (train->id() & 0xFFFFFFFFu));
                 simulation::PonabSystem ponab;
                 if (units.empty() || !ponab.begin_pass(number, std::abs(train->speed()) * 3.6, units)) continue;
-                for (std::size_t unit = 0; unit < units.size(); ++unit)
-                    for (std::size_t axle = 0; axle < units[unit].axles; ++axle)
-                        (void)ponab.record_axle(unit, axle, {.left_temperature_c = 35.0, .right_temperature_c = 35.0,
+                for (std::size_t unit = 0; unit < units.size(); ++unit) {
+                    for (std::size_t axle = 0; axle < units[unit].axles; ++axle) {
+                        const auto car = units[unit].train_car_index;
+                        const auto temperature = [&](const simulation::PonabSide side) {
+                            const auto fault = local_ponab_faults_.find({train->id(), car, static_cast<std::uint32_t>(axle + 1), side});
+                            return fault == local_ponab_faults_.end() ? 35.0 : fault->second;
+                        };
+                        (void)ponab.record_axle(unit, axle, {.left_temperature_c = temperature(simulation::PonabSide::left),
+                                                            .right_temperature_c = temperature(simulation::PonabSide::right),
                                                             .left_signal = 100.0, .right_signal = 100.0});
+                    }
+                }
                 auto report = ponab.finish_pass();
                 if (!report) continue;
                 local_ponab_reports_.push_back({.train_id = number, .station = station, .detector_node = detector->node,
@@ -3388,6 +3396,58 @@ public:
                         }
                         ImGui::EndTabItem();
                     }
+                    if (!net_ && ImGui::BeginTabItem(tr("Перевірка датчиків"))) {
+                        static int local_fault_train = 0;
+                        static int local_fault_car = 1;
+                        static int local_fault_axle = 1;
+                        static int local_fault_side = 0;
+                        static float local_fault_temperature = 95.0f;
+                        const auto local_trains = train_ ? train_->trains() : std::vector<const simulation::Train*>{};
+                        if (local_fault_train == 0 && !local_trains.empty())
+                            local_fault_train = static_cast<int>(local_trains.front()->id() & 0x7FFFFFFFu);
+                        const auto selected = std::find_if(local_trains.begin(), local_trains.end(), [&](const auto* value) {
+                            return value && static_cast<int>(value->id() & 0x7FFFFFFFu) == local_fault_train;
+                        });
+                        const auto train_label = local_fault_train == 0 ? std::string(tr("Select local train"))
+                                                                        : "Train ID " + std::to_string(local_fault_train);
+                        if (ImGui::BeginCombo(tr("Train###local_ponab_fault_train"), train_label.c_str())) {
+                            for (const auto* value : local_trains) {
+                                if (!value) continue;
+                                const auto id = static_cast<int>(value->id() & 0x7FFFFFFFu);
+                                const auto label = "Train ID " + std::to_string(id);
+                                if (ImGui::Selectable(label.c_str(), local_fault_train == id)) local_fault_train = id;
+                            }
+                            ImGui::EndCombo();
+                        }
+                        ImGui::InputInt(tr("Car number (from 1)"), &local_fault_car);
+                        ImGui::InputInt(tr("Axle number (from 1)"), &local_fault_axle);
+                        const char* sides[] = {"ліва", "права"};
+                        ImGui::Combo(tr("Bearing side"), &local_fault_side, sides, 2);
+                        ImGui::InputFloat(tr("Test temperature, C"), &local_fault_temperature, 1.0f, 5.0f, "%.1f");
+                        local_fault_car = (std::max)(1, local_fault_car);
+                        local_fault_axle = (std::max)(1, local_fault_axle);
+                        local_fault_temperature = std::clamp(local_fault_temperature, 0.0f, 250.0f);
+                        if (selected != local_trains.end()) {
+                            const auto units = simulation::ponab_units_for_train(**selected);
+                            ImGui::TextDisabled("%s: %zu", tr("Physical units in consist"), units.size());
+                            if (ImGui::Button(tr("Set local test bearing temperature"))) {
+                                const auto car = static_cast<std::size_t>(local_fault_car - 1);
+                                if (car < units.size() && local_fault_axle <= units[car].axles) {
+                                    local_ponab_faults_[{(*selected)->id(), static_cast<std::uint32_t>(car),
+                                        static_cast<std::uint32_t>(local_fault_axle),
+                                        local_fault_side == 0 ? simulation::PonabSide::left : simulation::PonabSide::right}] = local_fault_temperature;
+                                }
+                            }
+                            ImGui::SameLine();
+                            if (ImGui::Button(tr("Clear local test faults"))) {
+                                std::erase_if(local_ponab_faults_, [&](const auto& entry) { return std::get<0>(entry.first) == (*selected)->id(); });
+                            }
+                        } else {
+                            ImGui::TextDisabled("%s", tr("Place a local train first."));
+                        }
+                        ImGui::TextDisabled("%s", tr("Test value is applied when the train next reaches a PONAB detector."));
+                        ImGui::EndTabItem();
+                    }
                     ImGui::EndTabBar();
                 }
                 ImGui::Separator();
@@ -5153,6 +5213,7 @@ private:
     std::set<std::string> local_ponab_stations_;
     std::map<std::uint64_t, std::set<std::string>> local_ponab_fired_;
     std::deque<PonabReceivedReport> local_ponab_reports_;
+    std::map<std::tuple<std::uint64_t, std::uint32_t, std::uint32_t, simulation::PonabSide>, double> local_ponab_faults_;
     bool local_ponab_detectors_made_ = false;
     std::unique_ptr<GameModWorld> mod_world_; // the script mods' (mod_world)
     const TrainView* car_overrides_given_ = nullptr; // this train_ knows where to ask what is set for a car
