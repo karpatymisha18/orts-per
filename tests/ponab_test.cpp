@@ -14,9 +14,9 @@ int main() {
 
     PonabSystem ponab;
     check(ponab.begin_pass(2401, 80.0, {
-        {"Локомотив, секція 1", 4, true},
-        {"Локомотив, секція 2", 4, true},
-        {"Вагон 1", 4, false}
+        {"Локомотив, секція 1", 4, true, 0},
+        {"Локомотив, секція 2", 4, true, 1},
+        {"Вагон 1", 4, false, 2}
     }), "begin pass with locomotive sections counted as physical units");
     for (std::size_t unit = 0; unit < 3; ++unit) {
         for (std::size_t axle = 0; axle < 4; ++axle) {
@@ -37,6 +37,7 @@ int main() {
         check(report->hot_boxes.size() == 1, "only the hot bearing is reported");
         check(report->hot_boxes.front().unit_from_head == 3, "unit number is counted from train head");
         check(report->hot_boxes.front().side == PonabSide::left, "left/right side is preserved");
+        check(report->hot_boxes.front().train_car_index == 2, "hotbox report keeps the actual consist car index");
     }
 
     check(ponab.begin_pass(2402, 3.0, {{"Вагон", 4, false}}), "slow pass can be collected");
