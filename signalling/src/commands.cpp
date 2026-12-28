@@ -920,7 +920,7 @@ void World::Impl::conditions(const Command& command, std::vector<Reason>& reason
             },
             [&](const NabControl& c) {
                 if (c.stretch == StretchId::none || ix(c.stretch) >= in.stretches.size() ||
-                    c.track >= in.at(c.stretch).tracks.size() || c.action > 4 ||
+                    c.track >= in.at(c.stretch).tracks.size() || c.action > 5 ||
                     in.at(c.stretch).tracks[c.track].block_system != StretchBlockSystem::semi_automatic ||
                     (c.station != in.at(c.stretch).a && c.station != in.at(c.stretch).b)) {
                     reasons.push_back(reason(ReasonCode::not_built));
@@ -952,6 +952,14 @@ void World::Impl::conditions(const Command& command, std::vector<Reason>& reason
                     if (from_a ? track.nab_call_a : track.nab_call_b) reasons.push_back(reason(ReasonCode::already_so));
                 } else if (c.action == 3) {
                     if (!(from_a ? track.nab_call_a : track.nab_call_b)) reasons.push_back(reason(ReasonCode::already_so));
+                } else if (c.action == 5) {
+                    const bool proved = std::any_of(in.signals.begin(), in.signals.end(), [&](const Signal& signal) {
+                        if (signal.kind != SignalKind::entry || signal.station != c.station ||
+                            signal.stretch != c.stretch || signal.stretch_track != c.track) return false;
+                        const auto& live = st.signals[ix(static_cast<SignalId>(&signal - in.signals.data()))];
+                        return live.arrival_proved && live.shown == Aspect::red;
+                    });
+                    if (!proved) reasons.push_back(reason(ReasonCode::nab_not_proved, ref(c.stretch, c.track)));
                 }
             },
         },
@@ -1316,6 +1324,39 @@ void World::Impl::execute(const Command& command, Reply& reply) {
                     say(JournalKind::command, c.station,
                         trf("НАБ: auxiliary ВК operated at %s, track %s (operation %u)", in.at(c.station).name.c_str(), track_name.c_str(), track.nab_aux_count), by);
                     break;
+                case 5: { // ДП: receiving station acknowledges the proved arrival.
+                    SignalId proved_entry = SignalId::none;
+                    for (std::size_t i = 0; i < in.signals.size(); ++i) {
+                        const auto& entry = in.signals[i];
+                        if (entry.kind == SignalKind::entry && entry.station == c.station &&
+                            entry.stretch == c.stretch && entry.stretch_track == c.track &&
+                            st.signals[i].arrival_proved && st.signals[i].shown == Aspect::red) {
+                            proved_entry = static_cast<SignalId>(i);
+                            break;
+                        }
+                    }
+                    if (proved_entry != SignalId::none) {
+                        auto& arrival = st.signals[ix(proved_entry)];
+                        arrival.arrival_pedal_seen = false;
+                        arrival.arrival_proved = false;
+                        nab_detectors[ix(proved_entry)].reset();
+                        touch(proved_entry);
+                        const auto& entry = in.at(proved_entry);
+                        if (entry.dir > 0) {
+                            track.nab_departed_a_to_b = false;
+                            track.nab_consent_a_to_b = false;
+                        } else {
+                            track.nab_departed_b_to_a = false;
+                            track.nab_consent_b_to_a = false;
+                        }
+                        say(JournalKind::command, c.station,
+                            trf("НАБ: ДП at %s acknowledges the complete arrival from %s on track %s; ФП and arrival lamps reset",
+                                in.at(c.station).name.c_str(), neighbour_name.c_str(), track_name.c_str()), by);
+                        say(JournalKind::bell, neighbour,
+                            trf("НАБ: arrival acknowledgement received from %s on track %s", in.at(c.station).name.c_str(), track_name.c_str()), by);
+                    }
+                    break;
+                }
                 default: break;
                 }
                 touch(c.stretch, c.track);
