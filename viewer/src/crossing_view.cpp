@@ -284,9 +284,54 @@ void CrossingView::draw_panel(bool* open, std::function<bool(std::uint32_t, net:
     ImGui::TextDisabled("%s", ui::tr(send_command ? "Server-authoritative crossing control" : "Local crossing control"));
     ImGui::Separator();
 
+    ImGui::Text("%s", ui::tr("Select a crossing to inspect"));
     for (const auto& [key, crossing] : crossings_) {
         (void)key;
         const auto uid = crossing.object.uid;
+        char label[64];
+        std::snprintf(label, sizeof label, "%s #%u", ui::tr("Crossing"), uid);
+        if (ImGui::Selectable(label, selected_crossing_uid_ == uid)) selected_crossing_uid_ = uid;
+        if (selected_crossing_uid_ == 0) selected_crossing_uid_ = uid;
+    }
+    const auto selected = std::find_if(crossings_.begin(), crossings_.end(), [&](const auto& entry) {
+        return entry.second.object.uid == selected_crossing_uid_;
+    });
+    if (selected != crossings_.end()) {
+        const auto& object = selected->second.object;
+        ImGui::Separator();
+        ImGui::Text("%s #%u", ui::tr("Crossing scheme"), selected_crossing_uid_);
+        ImGui::Text("%s: %u", ui::tr("Track count"), object.crossing_tracks);
+        ImGui::Text("%s: %zu", ui::tr("Rail track items"), object.rail_items.size());
+        ImGui::Text("%s: %zu", ui::tr("Road track items"), object.road_items.size());
+        ImGui::Text("%s: %.1f m", ui::tr("Closing distance"), static_cast<double>(object.crossing_parameters[1]));
+        ImGui::Text("%s: %.1f s", ui::tr("Closing time"), static_cast<double>(object.crossing_parameters[0]));
+        ImGui::Text("%s: %.1f s", ui::tr("Warning time"), static_cast<double>(object.crossing_timing[0]));
+        ImGui::Text("%s: %.1f s", ui::tr("Barrier travel time"), static_cast<double>(object.crossing_timing[2]));
+        // Compact plan-view schematic: each horizontal line is a rail track;
+        // the vertical line is the road crossing.
+        const ImVec2 origin = ImGui::GetCursorScreenPos();
+        const float width = 300.0f;
+        const float height = 96.0f;
+        ImDrawList* scheme = ImGui::GetWindowDrawList();
+        const auto tracks = (std::max)(object.crossing_tracks, 1u);
+        for (std::uint32_t i = 0; i < tracks; ++i) {
+            const float y = origin.y + 18.0f + static_cast<float>(i) * 18.0f;
+            scheme->AddLine(ImVec2(origin.x + 8.0f, y), ImVec2(origin.x + width - 8.0f, y),
+                            IM_COL32(180, 190, 200, 255), 2.0f);
+        }
+        scheme->AddLine(ImVec2(origin.x + width * 0.5f, origin.y + 4.0f),
+                        ImVec2(origin.x + width * 0.5f, origin.y + height - 4.0f),
+                        IM_COL32(210, 170, 90, 255), 3.0f);
+        scheme->AddText(ImVec2(origin.x + width * 0.5f + 7.0f, origin.y + height - 20.0f),
+                        IM_COL32(220, 190, 130, 255), ui::tr("Road"));
+        ImGui::Dummy(ImVec2(width, height));
+        ImGui::Separator();
+    }
+
+    for (const auto& [key, crossing] : crossings_) {
+        (void)key;
+        const auto uid = crossing.object.uid;
+        if (selected_crossing_uid_ != 0 && uid != selected_crossing_uid_) continue;
         const auto* info = crossings_sim_->info(uid);
         if (!info) continue;
         ImGui::PushID(static_cast<int>(uid));
