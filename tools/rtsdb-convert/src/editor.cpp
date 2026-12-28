@@ -52,7 +52,7 @@ std::string read_file(const fs::path& path) {
 
 std::optional<fs::path> find_file(const fs::path& folder, const std::string& stem, const std::string& extension) {
     std::error_code ec;
-    const auto preferred = folder / (stem + extension);
+    const auto preferred = folder / fs::u8path(stem + extension);
     if (fs::is_regular_file(preferred, ec)) return preferred;
     std::optional<fs::path> result;
     for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
@@ -152,7 +152,7 @@ struct Editor {
             if (!database.ok()) { error = "Помилка RTSDB: " + database.error; return false; }
             output = *rtsdb_file;
         } else {
-            output = folder / (route_id + ".rtsdb");
+            output = folder / fs::u8path(route_id + ".rtsdb");
         }
 
         const RouteDatabase previous = database;
