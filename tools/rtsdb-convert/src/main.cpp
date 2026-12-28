@@ -206,14 +206,76 @@ int main(int argc, char** argv) {
 
     if (output.empty()) output = existing_file.value_or(folder / (route_id + ".rtsdb"));
     const auto rdb = find_file(folder, route_id, ".rdb");
-    std::cout << "route: " << route_id << '\n'
+
+    // Crossing geometry and rail/road TrItem references live in WORLD .w
+    // files, not in RTSDB. Inspect them without relocating or rewriting them.
+    std::size_t world_tiles = 0;
+    std::size_t world_crossings = 0;
+    std::size_t crossing_rail_refs = 0;
+    std::size_t crossing_road_refs = 0;
+    std::size_t bad_crossing_rail_refs = 0;
+    std::error_code world_ec;
+    for (fs::recursive_directory_iterator it(folder, world_ec), end; it != end && !world_ec; it.increment(world_ec)) {
+        if (!it->is_regular_file(world_ec)) continue;
+        if (lower(it->path().extension().string()) != ".w") continue;
+        const auto world_bytes = read_file(it->path());
+        if (world_bytes.empty()) continue;
+        const auto tile = parse_world_tile(world_bytes, it->path().filename().string());
+        if (!tile.ok()) {
+            std::cerr << "warning: cannot parse world tile " << it->path().string()
+                      << ": " << tile.error << '\\n';
+            continue;
+        }
+        ++world_tiles;
+        for (const auto& object : tile.objects) {
+            if (object.kind != WorldObjectKind::level_crossing) continue;
+            ++world_crossings;
+            crossing_rail_refs += object.rail_items.size();
+            crossing_road_refs += object.road_items.size();
+            for (const auto item_id : object.rail_items) {
+                if (item_id >= tdb.items.size() || tdb.items[item_id].kind == TrackItemKind::empty)
+                    ++bad_crossing_rail_refs;
+            }
+        }
+    }
+
+    // НАБ wiring is route metadata. Preserve it exactly; report incomplete
+    // references instead of guessing station names, signal names or circuits.
+    std::size_t incomplete_nab_detectors = 0;
+    std::size_t unresolved_nab_signals = 0;
+    for (const auto& direction : previous.nab_directions) {
+        if (direction.first_circuit == 0xFFFFFFFFu || direction.second_circuit == 0xFFFFFFFFu ||
+            direction.first_circuit >= tdb.items.size() || direction.second_circuit >= tdb.items.size())
+            ++incomplete_nab_detectors;
+        const auto has_signal = [&](const std::string& name) {
+            return name.empty() || std::any_of(previous.signal_units.begin(), previous.signal_units.end(),
+                [&](const RouteSignalUnit& unit) { return unit.name == name; });
+        };
+        if (!has_signal(direction.entry_signal) || !has_signal(direction.exit_signal))
+            ++unresolved_nab_signals;
+    }
+
+    std::size_t tdb_crossing_items = 0;
+    for (const auto& item : tdb.items)
+        if (item.kind == TrackItemKind::level_crossing) ++tdb_crossing_items;
+
+    std::cout << "route: " << route_id << '\\n'
               << "TDB: " << tdb_file->string() << '\n'
               << "RDB: " << (rdb ? rdb->string() : "not found (not used for rail signal units)") << '\n'
               << "RTSDB: " << output.string() << '\n'
               << "TDB SignalItems: " << signal_items.size() << '\n'
               << "matched and retained existing names/settings: " << matched << '\n'
               << "new unnamed SignalUnits: " << new_units << '\n'
-              << "unmatched old SignalUnits retained: " << retained_unmatched << '\n';
+              << "unmatched old SignalUnits retained: " << retained_unmatched << '\\n'
+              << "RTSDB block-system records preserved: " << rebuilt.block_systems.size() << '\\n'
+              << "RTSDB НАБ direction records preserved: " << rebuilt.nab_directions.size() << '\\n'
+              << "НАБ directions with missing/out-of-range detector IDs: " << incomplete_nab_detectors << '\\n'
+              << "НАБ directions with unresolved signal names: " << unresolved_nab_signals << '\\n'
+              << "WORLD tiles inspected: " << world_tiles << '\\n'
+              << "WORLD LevelCr crossings: " << world_crossings << '\\n'
+              << "TDB LevelCrItems: " << tdb_crossing_items << '\\n'
+              << "crossing rail/road references: " << crossing_rail_refs << "/" << crossing_road_refs << '\\n'
+              << "invalid crossing rail references: " << bad_crossing_rail_refs << '\\n';
 
     if (dry_run) {
         std::cout << "dry run: no file written\n";
