@@ -1205,6 +1205,25 @@ void NetSession::apply(const net::ReceivedPackage& package, simulation::TrackNet
             hot.train_car_index = r.u32();
             passage.report.hot_boxes.push_back(hot);
         }
+        const auto readings = r.u32();
+        if (readings > 8192) return;
+        passage.report.axle_results.reserve(readings);
+        for (std::uint32_t i = 0; i < readings; ++i) {
+            simulation::PonabAxleResult axle;
+            axle.unit_from_head = r.u32();
+            axle.axle = r.u32();
+            axle.train_car_index = r.u32();
+            axle.unit_name = net::to_utf8(r.text_u32());
+            axle.left_temperature_c = r.f32();
+            axle.right_temperature_c = r.f32();
+            axle.left_signal_delta = r.f32();
+            axle.right_signal_delta = r.f32();
+            axle.left_alarm = static_cast<simulation::PonabAlarm>(r.u8());
+            axle.right_alarm = static_cast<simulation::PonabAlarm>(r.u8());
+            (void)r.u16();
+            if (axle.left_alarm > simulation::PonabAlarm::alarm2 || axle.right_alarm > simulation::PonabAlarm::alarm2) return;
+            passage.report.axle_results.push_back(std::move(axle));
+        }
         if (!r.ok() || !r.at_end() || passage.report.highest_alarm > simulation::PonabAlarm::alarm2) return;
         ponab_reports_.push_back(std::move(passage));
         while (ponab_reports_.size() > 500) ponab_reports_.pop_front();
