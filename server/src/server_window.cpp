@@ -612,6 +612,7 @@ public:
             draw_map();
         }
         ImGui::End();
+        if (ponab_window_open_) ponab_window();
         ++frames_;
         return running;
     }
@@ -757,6 +758,8 @@ private:
         ImGui::SameLine();
         bool admit = game.admits();
         if (ImGui::Checkbox(tr("Take new players"), &admit)) game.set_admit(admit);
+        ImGui::SameLine();
+        if (ImGui::Button(tr("ПОНАБ"))) ponab_window_open_ = !ponab_window_open_;
         // The packet dump (packet_dump.hpp): every package, for taking a game
         // apart; its size while it writes.
         if (auto* dump = game.packet_dump()) {
@@ -2808,6 +2811,33 @@ private:
         }
     }
 
+    void ponab_window() {
+        ImGui::SetNextWindowPos(ImVec2(24.0f, 72.0f), ImGuiCond_FirstUseEver);
+        ImGui::SetNextWindowSize(ImVec2(640.0f, 400.0f), ImGuiCond_FirstUseEver);
+        if (ImGui::Begin(tr("ПОНАБ-3###server_ponab"), &ponab_window_open_)) {
+            ImGui::TextUnformatted(tr("Automatic hot-box detector"));
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s", tr("server / authoritative station"));
+            ImGui::Separator();
+            ImGui::Text("%s", tr("Valid passage speed: 5–160 km/h"));
+            ImGui::Text("%s", tr("Alarm levels: Норма / Тривога-0 / Тривога-1 / Тривога-2"));
+            ImGui::Text("%s", tr("Reports must identify train, detector, physical unit, axle and left/right bearing."));
+            ImGui::Separator();
+            ImGui::Text("%s", tr("Latest passage"));
+            ImGui::TextDisabled("%s", tr("No completed passages have been received."));
+            ImGui::Separator();
+            ImGui::Text("%s", tr("Detector equipment"));
+            ImGui::BulletText("%s", tr("ЕП-1 — passage start"));
+            ImGui::BulletText("%s", tr("Д1–Д4 — axle counting and unit separation"));
+            ImGui::BulletText("%s", tr("IR bolometers — left/right bearing temperature"));
+            ImGui::Separator();
+            ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "%s",
+                               tr("The server telemetry and detector placement are not connected to the live train cycle yet."));
+            ImGui::TextDisabled("%s", tr("No temperature or healthy result is fabricated when sensor readings are absent."));
+        }
+        ImGui::End();
+    }
+
     void crossings_tab() {
         auto* crossings = s_.game().crossings();
         if (!crossings || crossings->size() == 0) {
@@ -3788,6 +3818,7 @@ private:
     std::map<std::uint32_t, simulation::TrackPoint> crossing_positions_;
     std::map<std::uint32_t, std::string> crossing_names_;
     std::uint32_t selected_crossing_uid_ = 0;
+    bool ponab_window_open_ = false;
     double retarder_sent_at_ = -1.0;
     std::map<std::uint32_t, std::string> names_; // signal object -> its name
     std::deque<std::string> log_;
