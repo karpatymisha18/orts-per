@@ -460,6 +460,32 @@ struct NabEditorApp {
             ImGui::Text("Жовті вузли — стрілки; червоні точки — сигнали.");
             ImGui::EndTooltip();
         }
+        if (unbound > 0 && ImGui::CollapsingHeader("Нерозпізнані ділянки TDB — не приховувати")) {
+            if (ImGui::BeginTable("##unbound_tdb_pieces", 5,
+                    ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY |
+                    ImGuiTableFlags_Resizable, ImVec2(0, 220))) {
+                ImGui::TableSetupColumn("TDB vector node");
+                ImGui::TableSetupColumn("Довжина, м");
+                ImGui::TableSetupColumn("Точок геометрії");
+                ImGui::TableSetupColumn("Початок X/Z");
+                ImGui::TableSetupColumn("Кінець X/Z");
+                ImGui::TableHeadersRow();
+                for (const auto& piece : track.pieces) {
+                    if (binding.pieces.contains(piece.tdb)) continue;
+                    ImGui::TableNextRow();
+                    ImGui::TableNextColumn(); ImGui::Text("%u", piece.tdb);
+                    ImGui::TableNextColumn(); ImGui::Text("%.1f", piece.length);
+                    ImGui::TableNextColumn(); ImGui::Text("%zu", piece.line.size());
+                    ImGui::TableNextColumn();
+                    if (!piece.line.empty()) ImGui::Text("%.1f / %.1f", piece.line.front()[0], piece.line.front()[1]);
+                    else ImGui::TextUnformatted("—");
+                    ImGui::TableNextColumn();
+                    if (!piece.line.empty()) ImGui::Text("%.1f / %.1f", piece.line.back()[0], piece.line.back()[1]);
+                    else ImGui::TextUnformatted("—");
+                }
+                ImGui::EndTable();
+            }
+        }
     }
 
     void draw() {
