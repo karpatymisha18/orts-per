@@ -118,6 +118,10 @@ std::optional<PonabReport> PonabSystem::finish_pass() {
                 const double right_delta = reading.right_signal - right_baseline;
                 const auto left_alarm = classify(reading.left_temperature_c, left_delta);
                 const auto right_alarm = classify(reading.right_temperature_c, right_delta);
+                report.axle_results.push_back({static_cast<std::uint32_t>(u + 1), static_cast<std::uint32_t>(a + 1),
+                    units_[u].description.train_car_index, units_[u].description.name,
+                    reading.left_temperature_c, reading.right_temperature_c, left_delta, right_delta,
+                    left_alarm, right_alarm});
                 if (left_alarm != PonabAlarm::normal) {
                     report.hot_boxes.push_back({static_cast<std::uint32_t>(u + 1),
                         static_cast<std::uint32_t>(a + 1), PonabSide::left,
