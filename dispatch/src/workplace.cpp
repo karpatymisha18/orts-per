@@ -2320,14 +2320,18 @@ struct Workplace::Impl {
                     ImGui::TableSetupColumn(tr("Парний напрямок"));
                     ImGui::TableHeadersRow();
                     ImGui::TableNextColumn();
-                    directional_lamp("НДС", current.nab_consent_b_to_a, amber);
+                    // Odd direction is A→B: both consent lamps belong to this
+                    // one transaction, as do its two departure lamps.
+                    directional_lamp("НДС", current.nab_consent_a_to_b, amber);
                     directional_lamp("НПС", current.nab_consent_a_to_b, green);
-                    directional_lamp("ЧПО", current.nab_departed_b_to_a, red);
+                    directional_lamp("ЧПО", current.nab_departed_a_to_b, red);
                     directional_lamp("ЧПП", current.nab_departed_a_to_b, red);
                     ImGui::TableNextColumn();
-                    directional_lamp("ЧДС", current.nab_consent_a_to_b, amber);
+                    // Even direction is B→A. Never mirror one direction's
+                    // relay state into the opposite directional group.
+                    directional_lamp("ЧДС", current.nab_consent_b_to_a, amber);
                     directional_lamp("ЧПС", current.nab_consent_b_to_a, green);
-                    directional_lamp("НПО", current.nab_departed_a_to_b, red);
+                    directional_lamp("НПО", current.nab_departed_b_to_a, red);
                     directional_lamp("НПП", current.nab_departed_b_to_a, red);
                     ImGui::EndTable();
                 }
