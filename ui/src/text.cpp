@@ -3808,6 +3808,23 @@ std::string trf(const char* english, ...) {
 std::vector<std::pair<std::string_view, std::string_view>> russian_texts() {
     std::vector<std::pair<std::string_view, std::string_view>> out;
     for (const auto& [english, russian] : russian()) out.emplace_back(english, russian);
+
+    // Keep the test/introspection view complete even when a translation
+    // table is linked by another static target and its entries were not
+    // present in the primary map at first initialization.
+    const auto append_missing = [&out](const std::span<const TextPair> texts) {
+        for (const auto& [english, russian] : texts) {
+            const auto found = std::find_if(out.begin(), out.end(), [english](const auto& item) {
+                return item.first == english;
+            });
+            if (found == out.end()) out.emplace_back(english, russian);
+        }
+    };
+    for (const auto texts : {server_texts(), console_texts(), log_train_texts(), log_net_texts(),
+                             log_window_texts(), log_scene_texts(), fields_texts(), editor_texts(),
+                             air_texts(), dispatch_texts(), benchmark_texts(), menu_texts(),
+                             mods_texts(), tape_texts(), sky_texts()})
+        append_missing(texts);
     return out;
 }
 
