@@ -196,6 +196,7 @@ struct Workplace::Impl {
     char crossing_filter[96] = "";
     bool crossing_command_send_failed = false;
     bool crossings_open = true;
+    bool station_crossings_open = true;
     bool block_systems_open = true;
     bool rnb_open = true; // the DSP's separate РНБ panel
     bool picker_open = false;         // the seats' window over a seat already taken
@@ -342,6 +343,7 @@ struct Workplace::Impl {
         use_saved = true;
         // The last one gets the focus.
         front = {"###object", "###sim", "###queue", "###journal", r == sg::Role::dsp ? "###station" : "###line"};
+        if (r == sg::Role::dsp) front.push_back("###station_crossings");
         if (r == sg::Role::dnc) front.push_back("###line_crossings");
     }
 
@@ -1422,6 +1424,10 @@ struct Workplace::Impl {
         }
         if (ImGui::BeginMenu(tr("View"))) {
             if (role == sg::Role::dsp && client && station != sg::StationId::none) {
+                if (ImGui::MenuItem(tr("Станційні переїзди"), nullptr, station_crossings_open)) {
+                    station_crossings_open = !station_crossings_open;
+                    if (station_crossings_open) front.push_back("###station_crossings");
+                }
                 if (ImGui::MenuItem(tr("Перегін"), nullptr, rnb_open)) {
                     rnb_open = !rnb_open;
                     if (rnb_open) front.push_back("###rnb_side_panel");
@@ -2114,7 +2120,7 @@ struct Workplace::Impl {
     }
 
     // The real line's road crossings: the server's state, commands sent back to it.
-    void crossings_part() {
+    void crossings_part(const bool station_only = false, const bool line_only = false) {
         if (!server || server->state() != ServerConnection::State::up) {
             ui::wrapped_hint(tr("No live crossing data: connect to an openRTS server."));
             return;
@@ -2128,7 +2134,12 @@ struct Workplace::Impl {
             ui::wrapped_hint(tr("No level-crossing state has been received from the server."));
             return;
         }
+        std::size_t shown = 0;
         for (const auto& crossing : states) {
+            const bool station_crossing = (crossing.directions & net::crossing_station) != 0;
+            if (station_only && !station_crossing) continue;
+            if (line_only && station_crossing) continue;
+            ++shown;
             const char* state = crossing.state == 2 ? tr("CLOSED") : crossing.state == 1 ? tr("WARNING") : tr("OPEN");
             const std::string searchable = std::to_string(crossing.uid) + " " + state;
             if (!filter.empty() && ui::search_form(searchable).find(filter) == std::string::npos) continue;
@@ -2172,6 +2183,8 @@ struct Workplace::Impl {
             ImGui::Separator();
             ImGui::PopID();
         }
+        if (shown == 0) ui::wrapped_hint(station_only ? tr("No station crossings are assigned to this station track.")
+                                                       : tr("No line crossings are assigned to this route stretch."));
     }
 
     // The DNC's separate window for crossings of the connected route.
@@ -2181,7 +2194,18 @@ struct Workplace::Impl {
             ImGui::End();
             return;
         }
-        crossings_part();
+        crossings_part(false, true);
+        ImGui::End();
+    }
+
+    // The DSP's separate window for crossings on station tracks.
+    void station_crossings_window() {
+        if (!station_crossings_open || role != sg::Role::dsp || !on_line || !server) return;
+        if (!ImGui::Begin((std::string(tr("Станційні переїзди")) + "###station_crossings").c_str(), &station_crossings_open)) {
+            ImGui::End();
+            return;
+        }
+        crossings_part(true, false);
         ImGui::End();
     }
 
@@ -2744,7 +2768,6 @@ struct Workplace::Impl {
             ImGui::PopStyleColor();
             ui::wrapped_hint(tr("The time is the server's game time: no console runs it."));
             if (part("trains", tr("Trains"), true)) real_trains_part();
-            if (role != sg::Role::dnc && part("crossings", tr("Level crossings"), true)) crossings_part();
             if (part("faults", tr("Faults"), true)) real_faults_part();
             if (part("seats", tr("Seats: who holds what"), true)) seats_part();
             if (part("files", tr("Snapshot (a part)"), false)) files_part(time);
@@ -3122,7 +3145,10 @@ struct Workplace::Impl {
             if (desk) desk->show_note(graph->note_title.empty() ? tr("A mark on the graph") : graph->note_title, graph->note);
         }
         sim_window(time);
-        if (role == sg::Role::dsp) rnb_window();
+        if (role == sg::Role::dsp) {
+            station_crossings_window();
+            rnb_window();
+        }
         if (role == sg::Role::dnc) crossings_window();
         if (role == sg::Role::dnc) block_systems_window();
         if (!embedded) timetable.draw(&timetable_open, &route_data_open);
