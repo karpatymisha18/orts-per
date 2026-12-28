@@ -2820,18 +2820,43 @@ private:
             ImGui::SameLine();
             ImGui::TextDisabled("%s", tr("server / authoritative station"));
             ImGui::Separator();
-            ImGui::Text("%s", tr("Valid passage speed: 5–160 km/h"));
-            ImGui::Text("%s", tr("Alarm levels: Норма / Тривога-0 / Тривога-1 / Тривога-2"));
-            ImGui::Text("%s", tr("Reports must identify train, detector, physical unit, axle and left/right bearing."));
+            if (ImGui::BeginTabBar("##server_ponab_tabs")) {
+                if (ImGui::BeginTabItem(tr("ДСП"))) {
+                    ImGui::Text("%s", tr("Latest passage"));
+                    ImGui::TextDisabled("%s", tr("No completed passages have been received."));
+                    ImGui::Separator();
+                    ImGui::Text("%s", tr("Valid passage speed: 5–160 km/h"));
+                    ImGui::Text("%s", tr("Alarm levels: Норма / Тривога-0 / Тривога-1 / Тривога-2"));
+                    ImGui::Text("%s", tr("Train, detector, speed, physical unit, axle and left/right bearing are required in each report."));
+                    ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "%s", tr("No live detector telemetry"));
+                    ImGui::EndTabItem();
+                }
+                if (ImGui::BeginTabItem(tr("ПТО"))) {
+                    if (ImGui::BeginTable("##server_ponab_pto", 6, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+                        ImGui::TableSetupColumn(tr("Train"));
+                        ImGui::TableSetupColumn(tr("Unit"));
+                        ImGui::TableSetupColumn(tr("Axle"));
+                        ImGui::TableSetupColumn(tr("Side"));
+                        ImGui::TableSetupColumn(tr("Temperature"));
+                        ImGui::TableSetupColumn(tr("Alarm"));
+                        ImGui::TableHeadersRow();
+                        ImGui::TableNextRow();
+                        ImGui::TableSetColumnIndex(0);
+                        ImGui::TextDisabled("%s", tr("No wagon results"));
+                        ImGui::EndTable();
+                    }
+                    ImGui::EndTabItem();
+                }
+                if (ImGui::BeginTabItem(tr("Журнал"))) {
+                    ImGui::TextDisabled("%s", tr("No recorded passages or acknowledgements."));
+                    ImGui::EndTabItem();
+                }
+                ImGui::EndTabBar();
+            }
             ImGui::Separator();
-            ImGui::Text("%s", tr("Latest passage"));
-            ImGui::TextDisabled("%s", tr("No completed passages have been received."));
-            ImGui::Separator();
-            ImGui::Text("%s", tr("Detector equipment"));
             ImGui::BulletText("%s", tr("ЕП-1 — passage start"));
             ImGui::BulletText("%s", tr("Д1–Д4 — axle counting and unit separation"));
             ImGui::BulletText("%s", tr("IR bolometers — left/right bearing temperature"));
-            ImGui::Separator();
             ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "%s",
                                tr("The server telemetry and detector placement are not connected to the live train cycle yet."));
             ImGui::TextDisabled("%s", tr("No temperature or healthy result is fabricated when sensor readings are absent."));
