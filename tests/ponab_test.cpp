@@ -6,6 +6,7 @@
 #include <vector>
 
 using namespace openrts::simulation;
+using namespace openrts::formats;
 
 int main() {
     int failures = 0;
