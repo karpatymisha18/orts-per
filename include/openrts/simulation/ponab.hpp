@@ -55,6 +55,19 @@ struct PonabHotBox {
     std::uint32_t train_car_index = 0xFFFFFFFFu;
 };
 
+struct PonabAxleResult {
+    std::uint32_t unit_from_head{};
+    std::uint32_t axle{};
+    std::uint32_t train_car_index = 0xFFFFFFFFu;
+    std::string unit_name;
+    double left_temperature_c{};
+    double right_temperature_c{};
+    double left_signal_delta{};
+    double right_signal_delta{};
+    PonabAlarm left_alarm = PonabAlarm::normal;
+    PonabAlarm right_alarm = PonabAlarm::normal;
+};
+
 struct PonabReport {
     std::uint32_t train_number{};
     double speed_kmh{};
@@ -64,6 +77,8 @@ struct PonabReport {
     std::size_t axles_checked{};
     PonabAlarm highest_alarm = PonabAlarm::normal;
     std::vector<PonabHotBox> hot_boxes;
+    // Every measured axle, including normal readings, for the ПТО table.
+    std::vector<PonabAxleResult> axle_results;
     std::string status;
 };
 
