@@ -1915,7 +1915,10 @@ public:
                 const double rate = static_cast<double>((std::max)(animation.frame_rate, 1u));
                 const auto at = static_cast<float>(std::fmod(last_clock_.time_of_day_exact * rate,
                                                               static_cast<double>(animation.frame_count)));
-                renderer.set_moving(true);
+                // A one-frame animated object is static in RTS (notably
+                // depot gates and doors): keep it at frame zero without
+                // marking it as a moving object for renderer/shadow updates.
+                renderer.set_moving(looped.frame_count > 1);
                 renderer.submit(*model, instance.transform, at);
                 renderer.set_moving(false);
             } else if (crossing_lighter) {
