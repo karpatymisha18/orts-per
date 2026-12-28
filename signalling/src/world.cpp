@@ -616,7 +616,10 @@ bool World::Impl::may_open(const RouteInstance& inst, Reason& why) const {
         // the same rule; the remembered АБ/СВ direction is not НАБ authority.
         const bool nab_consent = track.block_system == StretchBlockSystem::semi_automatic &&
                                  (r.dir > 0 ? t.nab_consent_a_to_b : t.nab_consent_b_to_a);
-        if (t.dir != r.dir && !nab_consent) {
+        // The received-consent lamp is extinguished as soon as this departure
+        // signal opens. Keep an already-open signal permissive; requiring the
+        // now-consumed consent again on the next tick would close it immediately.
+        if (t.dir != r.dir && !nab_consent && !inst.signal_open) {
             why = Reason{ReasonCode::stretch_direction, ref(r.stretch, r.stretch_track), {}, -1, true};
             return false;
         }
