@@ -712,6 +712,13 @@ constexpr TextPair texts[] = {
     {"waiting for server state", "ожидание состояния сервера"},
     {"Barrier", "Шлагбаум"},
     {"Emergency mode", "Аварийный режим"},
+    {"ПОНАБ: train is not on the server track", "ПОНАБ: поезд не находится на серверном пути"},
+    {"ПОНАБ: temperature must be between 0 and 250 C", "ПОНАБ: температура должна быть от 0 до 250 °C"},
+    {"ПОНАБ: car or axle index is outside the actual consist", "ПОНАБ: номер вагона или оси выходит за пределы фактического состава"},
+    {"ПОНАБ-3: test bearing temperature set: train %u, car %u, axle %u, %s, %.1f C", "ПОНАБ-3: задана тестовая температура буксы: поезд %u, вагон %u, ось %u, %s, %.1f °C"},
+    {"ПОНАБ-3: test bearing faults cleared for train %u", "ПОНАБ-3: тестовые неисправности букс поезда %u сброшены"},
+    {"Automatic hot-box detector", "Автоматический пункт обнаружения нагретых букс"},
+    {"Detectors placed", "Установлено датчиков"},
 
 };
 
