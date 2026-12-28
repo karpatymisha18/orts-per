@@ -138,7 +138,7 @@ void CrossingSystem::set_speed_limits(const SpeedLimits* limits) {
 void CrossingSystem::set_mode(const CrossingMode mode) {
     if (mode == settings_.mode) return;
     settings_.mode = mode;
-    last_direction_.clear();
+    headings_.clear();
     for (auto& [_, crossing] : crossings_) {
         crossing.held = false;
         crossing.approach_now = false;
@@ -852,16 +852,8 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
         }
 
         const float speed = train->cars().front().velocity;
-        float direction = 1.0f;
-        if (speed > 0.05f) {
-            direction = 1.0f;
-            last_direction_[train->id()] = direction;
-        } else if (speed < -0.05f) {
-            direction = -1.0f;
-            last_direction_[train->id()] = direction;
-        } else if (const auto last = last_direction_.find(train->id()); last != last_direction_.end()) {
-            direction = last->second;
-        }
+        const float direction = follow(*train, elapsed).direction;
+        if (direction == 0.0f) continue;
 
         const auto front = train->front_end();
         const auto rear = train->rear_end();
@@ -874,7 +866,7 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
                     return item.kind == formats::TrackItemKind::level_crossing ||
                            item.kind == formats::TrackItemKind::signal;
                 });
-            const bool moving_toward = std::abs(speed) > 0.05f;
+            const bool moving_toward = std::abs(speed) > 0.05f && speed * direction > 0.0f;
             std::uint8_t approach_direction = 0u;
             for (const auto& item : ahead.items) {
                 if (item.item < network_.database().items.size() &&
