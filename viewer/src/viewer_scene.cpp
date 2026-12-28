@@ -69,6 +69,7 @@
 #include <openrts/renderer/wide_lines.hpp>
 #include <openrts/net/world.hpp>
 #include <openrts/simulation/track_network.hpp>
+#include <openrts/simulation/track_traveller.hpp>
 
 #include "track_view.hpp"
 #include "exit_codes.hpp"
@@ -3309,12 +3310,12 @@ public:
                     }
                     return "Невідомо";
                 };
-                const auto* passages = net_ ? &net_->ponab_reports() : nullptr;
+                const auto* passages = net_ ? &net_->ponab_reports() : &local_ponab_reports_;
                 if (ImGui::BeginTabBar("##ponab_tabs")) {
                     if (ImGui::BeginTabItem(tr("ДСП"))) {
                         if (!passages || passages->empty()) {
                             ImGui::TextDisabled("%s", net_ ? tr("Waiting for the first server detector passage.")
-                                                          : tr("Offline PONAB detector runtime is not active on this route yet."));
+                                                          : tr("Waiting for a local train to reach a configured station detector."));
                         } else {
                             const auto& latest = passages->back();
                             ImGui::Text("%s: %u    %s: %s", tr("Train"), latest.report.train_number,
@@ -3393,8 +3394,7 @@ public:
                 ImGui::BulletText("%s", tr("ЕП-1 — passage start"));
                 ImGui::BulletText("%s", tr("Д1–Д4 — axle counting and unit separation"));
                 ImGui::BulletText("%s", tr("IR bolometers — left/right axlebox channels"));
-                if (!net_) ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "%s",
-                                              tr("Offline local detector processing is still pending."));
+                if (!net_) ImGui::TextDisabled("%s", tr("Offline readings use the local consist and axle count; no network is required."));
             }
             ImGui::End();
         }
