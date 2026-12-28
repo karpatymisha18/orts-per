@@ -12,6 +12,21 @@ namespace openrts::ui {
 namespace {
 
 constexpr TextPair texts[] = {
+    // The per-stretch НАБ panel.
+    {"towards the odd end", "в нечётном направлении"},
+    {"towards the even end", "в чётном направлении"},
+    {"even end", "чётный конец"},
+    {"odd end", "нечётный конец"},
+    {"Direction", "Направление"},
+    {"odd", "нечётное"},
+    {"even", "чётное"},
+    {"Call neighbour", "Вызов соседней станции"},
+    {"active", "вызов включён"},
+    {"off", "выключено"},
+    {"Auxiliary VK", "Вспомогательное ВК"},
+    {"STRETCH OCCUPIED", "ПЕРЕГОН ЗАНЯТ"},
+    {"STRETCH FREE", "ПЕРЕГОН СВОБОДЕН"},
+    {"No НАБ stretches were detected on this route.", "На маршруте не обнаружены перегоны с НАБ."},
     // The window's players: each one's traffic (2026-12-21).
     {"in, KB/s", "приём, КБ/с"},
     {"out, KB/s", "отдача, КБ/с"},
