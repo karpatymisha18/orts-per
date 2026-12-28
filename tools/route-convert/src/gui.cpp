@@ -2,10 +2,13 @@
 #include <openrts/route_convert/route_convert.hpp>
 #include <openrts/project/build.hpp>
 #include <openrts/project/project.hpp>
+#include <openrts/core/installation.hpp>
 
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
+#include <cwchar>
+#include <optional>
 #include <filesystem>
 #include <mutex>
 #include <string>
@@ -68,7 +71,7 @@ struct App {
     std::mutex result_mutex;
     openrts::route_convert::Report report;
     std::string build_message;
-    bool result_ready = false;
+    std::atomic_bool result_ready{false};
 
     ~App() { if (worker.joinable()) worker.join(); }
 
@@ -110,11 +113,12 @@ struct App {
             progress_done.store(done);
             progress_total.store(total);
         };
+        const bool build_now = build_after;
         running = true;
-        worker = std::thread([this, options = std::move(options)]() mutable {
+        worker = std::thread([this, options = std::move(options), build_now]() mutable {
             auto converted = openrts::route_convert::convert_route(options);
             std::string built;
-            if (converted.ok() && build_after) {
+            if (converted.ok() && build_now) {
                 std::string error;
                 const auto project = openrts::project::load_project(options.project, error);
                 if (!project) {
