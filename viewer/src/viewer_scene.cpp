@@ -3200,6 +3200,41 @@ public:
                 const_cast<CrossingView*>(crossings_.get())->draw_panel(&crossing_panel_open_, std::move(send_crossing));
             }
         }
+        ImGui::SameLine();
+        if (ImGui::Button(tr("ПОНАБ"))) ponab_panel_open_ = !ponab_panel_open_;
+        if (ponab_panel_open_) {
+            ImGui::SetNextWindowPos(ImVec2(22.0f, 72.0f), ImGuiCond_FirstUseEver);
+            ImGui::SetNextWindowSize(ImVec2(620.0f, 390.0f), ImGuiCond_FirstUseEver);
+            const std::string ponab_title = std::string(tr("ПОНАБ-3")) + "###ponab3_panel";
+            if (ImGui::Begin(ponab_title.c_str(), &ponab_panel_open_)) {
+                ImGui::TextUnformatted(tr("Automatic hot-box detector"));
+                ImGui::SameLine();
+                ImGui::TextDisabled("%s", net_ ? tr("network session") : tr("offline session"));
+                ImGui::Separator();
+                ImGui::Text("%s", tr("Control parameters"));
+                ImGui::TextDisabled("%s", tr("Valid passage speed: 5–160 km/h"));
+                ImGui::TextDisabled("%s", tr("Alarm levels: Норма / Тривога-0 / Тривога-1 / Тривога-2"));
+                ImGui::TextDisabled("%s", tr("Each physical unit and axle is reported separately; left and right hot boxes are distinguished."));
+                ImGui::Separator();
+                ImGui::Text("%s", tr("Latest passage"));
+                ImGui::TextDisabled("%s", tr("No completed passages have been received."));
+                ImGui::Separator();
+                ImGui::Text("%s", tr("Detector equipment"));
+                ImGui::BulletText("%s", tr("ЕП-1 — passage start"));
+                ImGui::BulletText("%s", tr("Д1–Д4 — axle counting and unit separation"));
+                ImGui::BulletText("%s", tr("IR bolometers — left/right bearing temperature"));
+                ImGui::Separator();
+                if (net_) {
+                    ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "%s",
+                                       tr("Waiting for the server PONAB telemetry channel."));
+                } else {
+                    ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.20f, 1.0f), "%s",
+                                       tr("Local detector placement and live axle measurements are not connected yet."));
+                }
+                ImGui::TextDisabled("%s", tr("The panel does not invent temperatures or report a train as healthy without complete sensor readings."));
+            }
+            ImGui::End();
+        }
         // Keep the entry visible for every connected player, including while
         // the server assignment packet is still pending. Hiding it until the
         // id arrives made a successful dispatcher assignment look like a
@@ -4976,6 +5011,7 @@ private:
     bool snapshot_signals_ = false; // the snapshot's aspects wait for the signals to load
     std::unique_ptr<CrossingView> crossings_;
     mutable bool crossing_panel_open_ = false; // Crossing control panel
+    mutable bool ponab_panel_open_ = false; // Standalone ПОНАБ-3 panel
     mutable bool maneuver_panel_open_ = false; // Assigned local maneuver column
     mutable std::uint32_t last_maneuver_column_id_ = 0; // opens the panel when the server assigns it
     std::unique_ptr<RetarderSounds> retarder_sounds_;
