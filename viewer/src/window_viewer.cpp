@@ -2838,6 +2838,14 @@ private:
         list->AddText(at, 0xffffffffu, text);
     }
 
+    static void draw_scene_unseen(const ViewerScene& scene, const ViewerCamera& camera) {
+        // A hidden scene must not render its overlay: draw_overlay() owns
+        // ordinary ImGui windows and child regions, which cannot safely be
+        // nested inside the hidden viewer's clipping child.
+        (void)scene;
+        (void)camera;
+    }
+
     static void draw_clock(ClockControls& clock, const bool time_of_day_applies, const bool networked) {
         // A network game: the server sets them; shown, not changed here.
         if (networked) ImGui::TextWrapped("%s", tr("In a network game the server sets the time, its speed, the season and the weather."));
