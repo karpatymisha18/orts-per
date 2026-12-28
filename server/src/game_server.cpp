@@ -4621,6 +4621,20 @@ void GameServer::tick(const double now) {
             body.f32(static_cast<float>(hot.signal_delta));
             body.u32(hot.train_car_index);
         }
+        body.u32(static_cast<std::uint32_t>(passage.report.axle_results.size()));
+        for (const auto& axle : passage.report.axle_results) {
+            body.u32(axle.unit_from_head);
+            body.u32(axle.axle);
+            body.u32(axle.train_car_index);
+            body.text_u32(net::from_utf8(axle.unit_name));
+            body.f32(static_cast<float>(axle.left_temperature_c));
+            body.f32(static_cast<float>(axle.right_temperature_c));
+            body.f32(static_cast<float>(axle.left_signal_delta));
+            body.f32(static_cast<float>(axle.right_signal_delta));
+            body.u8(static_cast<std::uint8_t>(axle.left_alarm));
+            body.u8(static_cast<std::uint8_t>(axle.right_alarm));
+            body.u16(0);
+        }
         const auto bytes = framed(P(Package::ponab_report), body.data());
         for (const auto& [_, user] : impl.users)
             if (user.connection && (user.playing || user.console)) transport_.send(user.connection, bytes);
