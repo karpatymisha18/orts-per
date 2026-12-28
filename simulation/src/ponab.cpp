@@ -121,13 +121,13 @@ std::optional<PonabReport> PonabSystem::finish_pass() {
                 if (left_alarm != PonabAlarm::normal) {
                     report.hot_boxes.push_back({static_cast<std::uint32_t>(u + 1),
                         static_cast<std::uint32_t>(a + 1), PonabSide::left,
-                        reading.left_temperature_c, left_delta, left_alarm});
+                        reading.left_temperature_c, left_delta, left_alarm, units_[u].description.train_car_index});
                     report.highest_alarm = (std::max)(report.highest_alarm, left_alarm);
                 }
                 if (right_alarm != PonabAlarm::normal) {
                     report.hot_boxes.push_back({static_cast<std::uint32_t>(u + 1),
                         static_cast<std::uint32_t>(a + 1), PonabSide::right,
-                        reading.right_temperature_c, right_delta, right_alarm});
+                        reading.right_temperature_c, right_delta, right_alarm, units_[u].description.train_car_index});
                     report.highest_alarm = (std::max)(report.highest_alarm, right_alarm);
                 }
             }
