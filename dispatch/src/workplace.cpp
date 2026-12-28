@@ -2320,19 +2320,19 @@ struct Workplace::Impl {
                     ImGui::TableSetupColumn(tr("Парний напрямок"));
                     ImGui::TableHeadersRow();
                     ImGui::TableNextColumn();
-                    // Odd direction is A→B: both consent lamps belong to this
-                    // one transaction, as do its two departure lamps.
-                    directional_lamp("НДС", current.nab_consent_a_to_b, amber);
-                    directional_lamp("НПС", current.nab_consent_a_to_b, green);
-                    directional_lamp("ЧПО", current.nab_departed_a_to_b, red);
-                    directional_lamp("ЧПП", current.nab_departed_a_to_b, red);
+                    // Show the relay at this DSP's own end of the stretch:
+                    // the receiving station lights ДС, the sending station ПС.
+                    // Odd direction A→B.
+                    directional_lamp("НДС", !from_a && current.nab_consent_a_to_b, amber);
+                    directional_lamp("НПС", from_a && current.nab_consent_a_to_b, green);
+                    directional_lamp("ЧПО", from_a && current.nab_departed_a_to_b, red);
+                    directional_lamp("ЧПП", !from_a && current.nab_departed_a_to_b, red);
                     ImGui::TableNextColumn();
-                    // Even direction is B→A. Never mirror one direction's
-                    // relay state into the opposite directional group.
-                    directional_lamp("ЧДС", current.nab_consent_b_to_a, amber);
-                    directional_lamp("ЧПС", current.nab_consent_b_to_a, green);
-                    directional_lamp("НПО", current.nab_departed_b_to_a, red);
-                    directional_lamp("НПП", current.nab_departed_b_to_a, red);
+                    // Even direction B→A: roles are reversed at the two ends.
+                    directional_lamp("ЧДС", from_a && current.nab_consent_b_to_a, amber);
+                    directional_lamp("ЧПС", !from_a && current.nab_consent_b_to_a, green);
+                    directional_lamp("НПО", !from_a && current.nab_departed_b_to_a, red);
+                    directional_lamp("НПП", from_a && current.nab_departed_b_to_a, red);
                     ImGui::EndTable();
                 }
                 nab_lamp("КВ", own_call, amber);
