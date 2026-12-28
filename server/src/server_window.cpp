@@ -490,6 +490,7 @@ public:
                             crossing_positions_[object.uid] = *point;
                             const auto name = object.shape_file.stem().string();
                             crossing_names_[object.uid] = name.empty() ? "Переїзд" : name;
+                            crossing_tracks_[object.uid] = (std::max)(object.crossing_tracks, 1u);
                         }
                         break;
                     }
@@ -2886,8 +2887,10 @@ private:
         constexpr float width = 340.0f, height = 104.0f;
         auto* draw = ImGui::GetWindowDrawList();
         const float road_x = origin.x + width * 0.52f;
-        for (int i = 0; i < 2; ++i) {
-            const float y = origin.y + 28.0f + static_cast<float>(i) * 25.0f;
+        const auto track_count_it = crossing_tracks_.find(selected_crossing_uid_);
+        const auto track_count = track_count_it == crossing_tracks_.end() ? 1u : track_count_it->second;
+        for (std::uint32_t i = 0; i < track_count; ++i) {
+            const float y = origin.y + 24.0f + static_cast<float>(i) * (track_count > 2 ? 13.0f : 24.0f);
             draw->AddLine(ImVec2(origin.x + 8.0f, y), ImVec2(origin.x + width - 8.0f, y), IM_COL32(185, 195, 205, 255), 3.0f);
             draw->AddLine(ImVec2(origin.x + 8.0f, y + 4.0f), ImVec2(origin.x + width - 8.0f, y + 4.0f), IM_COL32(105, 115, 125, 255), 1.0f);
         }
@@ -2896,6 +2899,11 @@ private:
         const ImU32 lamp = warning ? IM_COL32(255, 35, 30, 255) : IM_COL32(65, 20, 20, 255);
         draw->AddCircleFilled(ImVec2(road_x - 20.0f, origin.y + 13.0f), 6.0f, lamp);
         draw->AddCircleFilled(ImVec2(road_x + 20.0f, origin.y + 13.0f), 6.0f, lamp);
+        const ImU32 detector = info->train_approaching ? IM_COL32(255, 175, 35, 255) : IM_COL32(65, 115, 155, 255);
+        draw->AddRectFilled(ImVec2(origin.x + 10.0f, origin.y + height - 14.0f),
+                            ImVec2(origin.x + 24.0f, origin.y + height - 4.0f), detector);
+        draw->AddRectFilled(ImVec2(origin.x + width - 24.0f, origin.y + height - 14.0f),
+                            ImVec2(origin.x + width - 10.0f, origin.y + height - 4.0f), detector);
         const float gate_y = origin.y + height - 18.0f;
         const float gate_dx = 65.0f * (1.0f - static_cast<float>(info->barrier_position));
         draw->AddLine(ImVec2(road_x - 30.0f, gate_y), ImVec2(road_x - 30.0f - gate_dx, gate_y - 22.0f * static_cast<float>(info->barrier_position)), IM_COL32(245, 220, 180, 255), 4.0f);
@@ -3817,6 +3825,7 @@ private:
     trackmap::TrackMap map_;
     std::map<std::uint32_t, simulation::TrackPoint> crossing_positions_;
     std::map<std::uint32_t, std::string> crossing_names_;
+    std::map<std::uint32_t, std::uint32_t> crossing_tracks_;
     std::uint32_t selected_crossing_uid_ = 0;
     bool ponab_window_open_ = false;
     double retarder_sent_at_ = -1.0;
