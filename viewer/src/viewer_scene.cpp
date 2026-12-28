@@ -1046,6 +1046,94 @@ public:
         streamer_.reset();
     }
 
+    void update_ponab_local() {
+        if (net_ || !track_ || !train_) return;
+        auto& network = track_->network();
+        if (!local_ponab_detectors_made_) {
+            local_ponab_detectors_made_ = true;
+            struct Platform { std::uint32_t item{}, node{}; double offset{}; };
+            std::map<std::string, std::vector<Platform>> platforms;
+            const auto& database = network.database();
+            for (std::uint32_t node_id = 1; node_id < network.node_count(); ++node_id) {
+                const auto* node = network.node(node_id);
+                if (!node) continue;
+                for (const auto& entry : node->items) {
+                    if (entry.item >= database.items.size()) continue;
+                    const auto& item = database.items[entry.item];
+                    if (item.kind != formats::TrackItemKind::platform || item.station.empty()) continue;
+                    platforms[item.station].push_back({entry.item, node_id, entry.offset});
+                }
+            }
+            for (const auto& [station, entries] : platforms) {
+                if (entries.size() < 2) continue;
+                std::vector<LocalPonabDetector> candidates;
+                for (const auto& platform : entries) {
+                    for (const bool forward : {false, true}) {
+                        simulation::TrackTraveller detector(network, platform.node, platform.offset, forward);
+                        const auto moved = detector.move(-2000.0);
+                        if (!moved.ok() || moved.moved < 1990.0) continue;
+                        const bool duplicate = std::any_of(candidates.begin(), candidates.end(), [&](const auto& old) {
+                            return old.platform_item == platform.item && old.forward == forward &&
+                                   old.node == detector.node() && std::abs(old.offset - detector.offset()) < 60.0;
+                        });
+                        if (!duplicate)
+                            candidates.push_back({platform.item, detector.node(), detector.offset(), forward, station});
+                    }
+                }
+                if (candidates.empty()) continue;
+                local_ponab_stations_.insert(station);
+                local_ponab_detectors_.insert(local_ponab_detectors_.end(), candidates.begin(), candidates.end());
+            }
+        }
+        if (local_ponab_detectors_.empty()) return;
+        const auto& database = network.database();
+        for (const auto* train : train_->trains()) {
+            if (!train || !train->placed()) continue;
+            const auto lead = train->leading_end();
+            if (!lead) continue;
+            const auto ahead = simulation::look_ahead(
+                network, lead->node(), lead->offset(), lead->forward(), 2100.0,
+                [&](const formats::TrackItem& item) {
+                    return item.kind == formats::TrackItemKind::platform && local_ponab_stations_.contains(item.station);
+                }, 256);
+            std::map<std::string, simulation::ItemAhead> nearest;
+            for (const auto& item : ahead.items) {
+                if (item.item >= database.items.size()) continue;
+                const auto& platform = database.items[item.item];
+                if (platform.station.empty()) continue;
+                const auto found = nearest.find(platform.station);
+                if (found == nearest.end() || item.distance < found->second.distance) nearest[platform.station] = item;
+            }
+            std::set<std::string> active;
+            for (const auto& [station, item_ahead] : nearest) {
+                active.insert(station);
+                if (item_ahead.distance > 2000.0 || local_ponab_fired_[train->id()].contains(station)) continue;
+                const auto detector = std::find_if(local_ponab_detectors_.begin(), local_ponab_detectors_.end(), [&](const auto& value) {
+                    return value.platform_item == item_ahead.item && value.station == station && value.forward == item_ahead.facing_forward;
+                });
+                if (detector == local_ponab_detectors_.end()) continue;
+                const auto units = simulation::ponab_units_for_train(*train);
+                const auto number = static_cast<std::uint32_t>((train->id() & 0xFFFFFFFFu) == 0 ? 1 : (train->id() & 0xFFFFFFFFu));
+                simulation::PonabSystem ponab;
+                if (units.empty() || !ponab.begin_pass(number, std::abs(train->speed()) * 3.6, units)) continue;
+                for (std::size_t unit = 0; unit < units.size(); ++unit)
+                    for (std::size_t axle = 0; axle < units[unit].axles; ++axle)
+                        (void)ponab.record_axle(unit, axle, {.left_temperature_c = 35.0, .right_temperature_c = 35.0,
+                                                            .left_signal = 100.0, .right_signal = 100.0});
+                auto report = ponab.finish_pass();
+                if (!report) continue;
+                local_ponab_reports_.push_back({.train_id = number, .station = station, .detector_node = detector->node,
+                                                .detector_offset = detector->offset, .report = std::move(*report)});
+                while (local_ponab_reports_.size() > 500) local_ponab_reports_.pop_front();
+                local_ponab_fired_[train->id()].insert(station);
+            }
+            std::erase_if(local_ponab_fired_[train->id()], [&](const auto& station) { return !active.contains(station); });
+        }
+        std::set<std::uint64_t> alive;
+        for (const auto* train : train_->trains()) if (train) alive.insert(train->id());
+        std::erase_if(local_ponab_fired_, [&](const auto& entry) { return !alive.contains(entry.first); });
+    }
+
     void update(ModelRenderer& scene_models, ViewerCamera& camera, const SceneClock& given, const SceneInput& input) override {
         // The dynamic weather (weather_cycle.hpp) decides the weather this
         // frame: RTS's weather and the storm from it.
@@ -1267,6 +1355,7 @@ public:
                 train_->select_at(last_eye_, last_view_projection_, {input.pointer_x, input.pointer_y}, input.click_ctrl, input.click_shift);
             train_->set_display_clock(clock.time_of_day_exact);
             train_->update(input, train_camera, clock.elapsed, *library_, audio_);
+            update_ponab_local();
             // --load: the saved game once the world stands (a scenario's
             // trains placed, its start not run: the save has its state).
             if (!content_.load_game().empty() && !start_game_loaded_ && loading_.done
@@ -5054,6 +5143,17 @@ private:
     std::unique_ptr<ActivityView> activity_; // a scenario (--activity)
     std::set<std::int32_t> reported_;        // --capture-report: the menus picked from
     std::unique_ptr<NetSession> net_; // --mp-connect: the server's game
+    struct LocalPonabDetector {
+        std::uint32_t platform_item{}, node{};
+        double offset{};
+        bool forward = true;
+        std::string station;
+    };
+    std::vector<LocalPonabDetector> local_ponab_detectors_;
+    std::set<std::string> local_ponab_stations_;
+    std::map<std::uint64_t, std::set<std::string>> local_ponab_fired_;
+    std::deque<PonabReceivedReport> local_ponab_reports_;
+    bool local_ponab_detectors_made_ = false;
     std::unique_ptr<GameModWorld> mod_world_; // the script mods' (mod_world)
     const TrainView* car_overrides_given_ = nullptr; // this train_ knows where to ask what is set for a car
     SceneClock last_clock_;                // the last update's (a save takes it)
