@@ -1,4 +1,5 @@
 #include <openrts/simulation/ponab.hpp>
+#include <openrts/simulation/train.hpp>
 
 #include <cstdlib>
 #include <iostream>
@@ -11,6 +12,28 @@ int main() {
     const auto check = [&](bool ok, const char* message) {
         if (!ok) { std::cerr << "FAIL: " << message << '\n'; ++failures; }
     };
+
+    formats::WagonDefinition locomotive;
+    locomotive.name = "test-loco";
+    locomotive.display_name = "Локомотив";
+    locomotive.wheels = 4;
+    locomotive.engine = formats::EngineDefinition{};
+    locomotive.engine->num_axles = 4;
+    formats::WagonDefinition wagon;
+    wagon.name = "test-wagon";
+    wagon.display_name = "Вагон";
+    wagon.wheels = 4;
+    Train consist({CarSetup{.definition = &locomotive}, CarSetup{.definition = &wagon}});
+    const auto physical_units = ponab_units_for_train(consist);
+    check(physical_units.size() == 2, "real consist cars become physical units");
+    if (physical_units.size() == 2) {
+        check(physical_units[0].locomotive_section, "locomotive car is marked as a locomotive section");
+        check(physical_units[0].axles == 4, "locomotive axle count comes from Engine NumAxles");
+        check(physical_units[0].train_car_index == 0 && physical_units[1].train_car_index == 1,
+              "physical units preserve actual consist order and car indices");
+        check(!physical_units[1].locomotive_section && physical_units[1].axles == 4,
+              "wagon axle count comes from its rolling-stock definition");
+    }
 
     PonabSystem ponab;
     check(ponab.begin_pass(2401, 80.0, {
