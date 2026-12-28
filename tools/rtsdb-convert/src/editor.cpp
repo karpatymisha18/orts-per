@@ -14,7 +14,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cctype>
 #include <cstdio>
+#include <cwchar>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -153,22 +155,21 @@ struct Editor {
             output = folder / (route_id + ".rtsdb");
         }
 
-        const auto item_to_unit = rts_signal_units(tdb, database);
-        std::vector<bool> old_used(database.signal_units.size(), false);
-        std::vector<std::int32_t> new_unit_for_item(tdb.items.size(), -1);
+        const RouteDatabase previous = database;
+        const auto item_to_unit = rts_signal_units(tdb, previous);
+        std::vector<bool> old_used(previous.signal_units.size(), false);
+        std::vector<RouteSignalUnit> aligned_units;
         std::size_t matched = 0;
         std::size_t added = 0;
         for (std::uint32_t item_id = 0; item_id < tdb.items.size(); ++item_id) {
             const auto& item = tdb.items[item_id];
             if (item.kind != TrackItemKind::signal || !item.has_position) continue;
-            std::size_t unit_index = database.signal_units.size();
             const auto old_index = item_id < item_to_unit.size() ? item_to_unit[item_id] : -1;
-            if (old_index >= 0 && static_cast<std::size_t>(old_index) < database.signal_units.size() &&
+            if (old_index >= 0 && static_cast<std::size_t>(old_index) < previous.signal_units.size() &&
                 !old_used[static_cast<std::size_t>(old_index)]) {
-                unit_index = database.signal_units.size();
-                auto unit = database.signal_units[static_cast<std::size_t>(old_index)];
+                auto unit = previous.signal_units[static_cast<std::size_t>(old_index)];
                 unit.position = {item.tile_x, item.tile_z, item.x, item.y, item.z};
-                database.signal_units.push_back(std::move(unit));
+                aligned_units.push_back(std::move(unit));
                 old_used[static_cast<std::size_t>(old_index)] = true;
                 ++matched;
             } else {
@@ -176,24 +177,18 @@ struct Editor {
                 unit.position = {item.tile_x, item.tile_z, item.x, item.y, item.z};
                 unit.items = 1;
                 unit.default_aspect = "STOP";
-                database.signal_units.push_back(std::move(unit));
+                aligned_units.push_back(std::move(unit));
                 ++added;
             }
-            new_unit_for_item[item_id] = static_cast<std::int32_t>(unit_index);
-            rows.push_back({item_id, unit_index});
+            rows.push_back({item_id, aligned_units.size() - 1});
         }
-        std::vector<RouteSignalUnit> rebuilt;
-        rebuilt.reserve(database.signal_units.size());
-        // Keep the newly aligned TDB units first, then preserve old unmatched units.
-        for (const auto& row : rows) rebuilt.push_back(database.signal_units[row.unit]);
         std::size_t retained = 0;
         for (std::size_t i = 0; i < old_used.size(); ++i) {
             if (old_used[i]) continue;
-            rebuilt.push_back(parse_route_database(original).signal_units[i]);
+            aligned_units.push_back(previous.signal_units[i]);
             ++retained;
         }
-        database.signal_units = std::move(rebuilt);
-        for (std::size_t i = 0; i < rows.size(); ++i) rows[i].unit = i;
+        database.signal_units = std::move(aligned_units);
 
         std::error_code ec;
         for (fs::recursive_directory_iterator it(folder, ec), end; it != end && !ec; it.increment(ec)) {
@@ -218,6 +213,7 @@ struct Editor {
         selected_row = 0;
         if (!rows.empty()) select_row(0);
         loaded = true;
+        changed = true; // conversion is ready to write even when the operator only wants to rebuild the file
         status = "TDB SignalItems: " + std::to_string(rows.size()) +
                  " · збережено старих назв/параметрів: " + std::to_string(matched) +
                  " · створено нових без вигаданих назв: " + std::to_string(added) +
