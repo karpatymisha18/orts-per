@@ -39,6 +39,12 @@ enum CrossingStateFlag : std::uint8_t {
     crossing_route_reserved = 1u << 7,
 };
 
+enum CrossingDirectionFlag : std::uint8_t {
+    crossing_even_direction = 1u << 0,
+    crossing_odd_direction = 1u << 1,
+    crossing_station = 1u << 2, // the crossing is on a station platform track
+};
+
 struct CrossingStatePacket {
     std::uint32_t uid{};
     std::uint8_t state{};       // 0 open, 1 warned, 2 closed
