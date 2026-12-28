@@ -4596,7 +4596,7 @@ void GameServer::tick(const double now) {
     if (!paused_) step_own_trains(dt * speed_);
     if (!paused_) impl.update_ponab();
     for (auto& [_, user] : impl.users) {
-        if (!user.connection || !(user.openrts || user.console) || !(user.playing || user.console)) continue;
+        if (!user.connection || !user.openrts || !(user.playing || user.console)) continue;
         while (user.ponab_sent < impl.ponab_reports.size()) {
             const auto& passage = impl.ponab_reports[user.ponab_sent++];
             net::WireWriter body;
