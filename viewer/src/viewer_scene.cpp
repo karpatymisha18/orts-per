@@ -3370,8 +3370,6 @@ public:
             }
             chat_.frame(*net_, audio_, origin_);
             if (chat_.take_maneuver_request()) maneuver_panel_open_ = true;
-            // The chat is the player's always-visible entry point to the maneuver panel.
-            if (chat_.take_maneuver_panel_request()) maneuver_panel_open_ = true;
         }
         if (net_ && net_->console() && train_) console_panel_.draw(*net_, *train_, track_control_.get(), *content_.vfs());
         // The interlocking's АРМ of a console: its button and its window (after the game's own, which stay as they are).
