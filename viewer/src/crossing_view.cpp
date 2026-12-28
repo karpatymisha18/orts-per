@@ -434,6 +434,11 @@ void CrossingView::draw_panel(bool* open, std::function<bool(std::uint32_t, net:
         if (send_command) send_command(uid, net::CrossingCommandKind::protect_signals);
         else crossings_sim_->block_protecting_signals(uid);
     }
+
+    // Close the crossing window before returning to the Viewer window.
+    // Without this End(), the caller's PopTextWrapPos() operates on this
+    // window's empty wrap stack and the Viewer window remains unclosed.
+    ImGui::End();
 #else
     (void)open;
     (void)send_command;
