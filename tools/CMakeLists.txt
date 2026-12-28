@@ -6,6 +6,7 @@ add_subdirectory(build)
 # The NAB editor provides the shared standalone GLFW/ImGui frontend targets.
 add_subdirectory(nab-editor)
 add_subdirectory(route-convert)
+add_subdirectory(rtsdb-convert)
 add_subdirectory(track-check)
 add_subdirectory(sound-check)
 add_subdirectory(train-check)
