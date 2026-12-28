@@ -1022,6 +1022,25 @@ struct SignallingRouteHost::Impl : GameServer::RouteSystem {
             out = static_cast<std::size_t>(parsed);
             return true;
         };
+        if (word == "nab" && words.size() >= 6) {
+            std::size_t stretch = 0, track = 0, station = 0, action = 0;
+            if (!index_of(words[2], stretch) || !index_of(words[3], track) ||
+                !index_of(words[4], station) || !index_of(words[5], action) ||
+                stretch >= in.stretches.size() || track >= in.stretches[stretch].tracks.size() ||
+                station >= in.stations.size() || action > 5)
+                return tr("invalid НАБ command");
+            if (in.stretches[stretch].tracks[track].block_system != sg::StretchBlockSystem::semi_automatic)
+                return tr("this track is not НАБ");
+            const auto station_id = static_cast<sg::StationId>(station);
+            if (station_id != in.stretches[stretch].a && station_id != in.stretches[stretch].b)
+                return tr("the station is not an end of this stretch");
+            (void)submit(sg::NabControl{static_cast<sg::StretchId>(stretch), static_cast<std::uint8_t>(track),
+                                       station_id, static_cast<std::uint8_t>(action)},
+                         trf("НАБ command %u at %s, %s track %s", static_cast<unsigned>(action),
+                             in.at(station_id).name.c_str(), in.stretches[stretch].name.c_str(),
+                             in.stretches[stretch].tracks[track].name.c_str()));
+            return tr("НАБ command sent to the interlocking");
+        }
         if (word == "direction-item" && words.size() >= 3) {
             std::size_t item = 0;
             if (!index_of(words[2], item) || item > 0xFFFFFFFFu) return tr("invalid signal item");
