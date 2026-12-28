@@ -49,7 +49,7 @@ struct CrossingStatePacket {
     std::uint32_t uid{};
     std::uint8_t state{};       // 0 open, 1 warned, 2 closed
     std::uint8_t flags{};       // CrossingStateFlag
-    std::uint8_t directions{};  // bit 0 even, bit 1 odd
+    std::uint8_t directions{};  // CrossingDirectionFlag: even, odd, station-track
     float barrier_position{};   // 0 open .. 1 closed
     float close_remaining{};
 };
