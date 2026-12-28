@@ -579,6 +579,7 @@ public:
         panel(tr("Station routes"), "routes", [&] { routes_tab(); });
         panel(tr("Signals"), "signals", [&] { signals_tab(); });
         panel(tr("Block direction"), "block_direction", [&] { block_directions_tab(); });
+        panel(tr("НАБ"), "nab", [&] { nab_tab(); });
         panel(tr("Level crossings"), "crossings", [&] { crossings_tab(); });
         panel(tr("Players"), "players", [&] { players_tab(); });
         panel(tr("Industry"), "industry", [&] { industry_tab(); });
@@ -625,7 +626,7 @@ public:
         ImGuiID bottom = 0;
         ImGuiID map = 0;
         ImGui::DockBuilderSplitNode(right, ImGuiDir_Down, 0.32f, &bottom, &map);
-        for (const char* id : {"trains", "routes", "signals", "block_direction", "crossings", "players"}) ImGui::DockBuilderDockWindow(window_name(id).c_str(), left);
+        for (const char* id : {"trains", "routes", "signals", "block_direction", "nab", "crossings", "players"}) ImGui::DockBuilderDockWindow(window_name(id).c_str(), left);
         for (const char* id : {"log", "clock", "industry", "power", "retarders", "mods"}) ImGui::DockBuilderDockWindow(window_name(id).c_str(), bottom);
         ImGui::DockBuilderDockWindow(window_name("map").c_str(), map);
         if (auto* node = ImGui::DockBuilderGetNode(map))
@@ -2910,6 +2911,80 @@ private:
                 ImGui::PopID();
             }
         }
+    }
+
+    void nab_tab() {
+        auto* host = s_.signalling_route();
+        if (!host) {
+            ImGui::TextDisabled("%s", tr("The route interlocking is not enabled. Start the server with --signalling-route."));
+            return;
+        }
+        const auto& in = *host->line().infra;
+        const auto& state = host->world().state();
+        const auto lamp = [](const char* name, const bool on) {
+            const ImVec4 colour = on ? ImVec4(1.0f, 0.78f, 0.12f, 1.0f) : ImVec4(0.30f, 0.32f, 0.35f, 1.0f);
+            ImGui::TextColored(colour, "%s", on ? "●" : "○");
+            ImGui::SameLine(0.0f, 4.0f);
+            ImGui::TextUnformatted(name);
+        };
+        bool found = false;
+        for (std::size_t i = 0; i < in.stretches.size() && i < state.stretches.size(); ++i) {
+            const auto& stretch = in.stretches[i];
+            for (std::size_t k = 0; k < stretch.tracks.size() && k < state.stretches[i].size(); ++k) {
+                const auto& track = stretch.tracks[k];
+                if (track.block_system != signalling::StretchBlockSystem::semi_automatic) continue;
+                found = true;
+                const auto& live = state.stretches[i][k];
+                ImGui::PushID(static_cast<int>(i * 256 + k));
+                ImGui::SeparatorText((stretch.name + " · " + track.name).c_str());
+                const char* a_name = stretch.a != signalling::StationId::none && signalling::ix(stretch.a) < in.stations.size()
+                                         ? in.at(stretch.a).name.c_str() : tr("even end");
+                const char* b_name = stretch.b != signalling::StationId::none && signalling::ix(stretch.b) < in.stations.size()
+                                         ? in.at(stretch.b).name.c_str() : tr("odd end");
+                if (ImGui::BeginTable("##nab_directions", 2, ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp)) {
+                    ImGui::TableSetupColumn(a_name);
+                    ImGui::TableSetupColumn(b_name);
+                    ImGui::TableNextRow();
+                    ImGui::TableSetColumnIndex(0);
+                    ImGui::Text("%s", a_name);
+                    ImGui::TextDisabled("%s", tr("towards the odd end"));
+                    lamp("НДС", live.nab_consent_b_to_a);
+                    lamp("НПС", live.nab_consent_a_to_b);
+                    lamp("ЧПО", live.nab_departed_b_to_a);
+                    lamp("ЧПП", live.nab_departed_b_to_a);
+                    ImGui::Separator();
+                    lamp("ЧДС", live.nab_consent_a_to_b);
+                    lamp("ЧПС", live.nab_consent_b_to_a);
+                    lamp("НПО", live.nab_departed_a_to_b);
+                    lamp("НПП", live.nab_departed_a_to_b);
+                    ImGui::TableSetColumnIndex(1);
+                    ImGui::Text("%s", b_name);
+                    ImGui::TextDisabled("%s", tr("towards the even end"));
+                    lamp("НДС", live.nab_consent_a_to_b);
+                    lamp("НПС", live.nab_consent_b_to_a);
+                    lamp("ЧПО", live.nab_departed_a_to_b);
+                    lamp("ЧПП", live.nab_departed_a_to_b);
+                    ImGui::Separator();
+                    lamp("ЧДС", live.nab_consent_b_to_a);
+                    lamp("ЧПС", live.nab_consent_a_to_b);
+                    lamp("НПО", live.nab_departed_b_to_a);
+                    lamp("НПП", live.nab_departed_b_to_a);
+                    ImGui::EndTable();
+                }
+                ImGui::TextDisabled("%s: %s    %s: %s    %s: %u",
+                                    tr("Direction"), live.dir > 0 ? tr("odd") : tr("even"),
+                                    tr("Call neighbour"), live.nab_call_a || live.nab_call_b ? tr("active") : tr("off"),
+                                    tr("Auxiliary VK"), live.nab_aux_count);
+                bool occupied = false;
+                for (const auto section : track.sections)
+                    if (section != signalling::SectionId::none && signalling::ix(section) < state.sections.size() &&
+                        state.sections[signalling::ix(section)].occupancy != signalling::Occupancy::free) occupied = true;
+                ImGui::TextColored(occupied ? ImVec4(1.0f, 0.35f, 0.25f, 1.0f) : ImVec4(0.35f, 0.85f, 0.45f, 1.0f),
+                                  "%s", occupied ? tr("STRETCH OCCUPIED") : tr("STRETCH FREE"));
+                ImGui::PopID();
+            }
+        }
+        if (!found) ImGui::TextDisabled("%s", tr("No НАБ stretches were detected on this route."));
     }
 
     void signals_tab() {
