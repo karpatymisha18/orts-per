@@ -5064,13 +5064,8 @@ void GameServer::set_content(const core::Vfs* vfs, core::VirtualPath route, cons
             ++crossing_tiles;
             for (const auto& object : tile.objects) {
                 if (object.kind != formats::WorldObjectKind::level_crossing) continue;
-                // Only the crossing's parent shape is a dispatcher crossing.
-                // Gates, lamps and other LevelCr-related scenery are not
-                // separate controllable objects.
-                auto shape_name = object.shape_file.filename().string();
-                std::transform(shape_name.begin(), shape_name.end(), shape_name.begin(),
-                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-                if (!shape_name.starts_with("r-rrcros_")) continue;
+                // Trust the parsed world-object type, not the shape filename:
+                // routes may use different crossing model names.
                 if (std::any_of(object.rail_items.begin(), object.rail_items.end(),
                                 [&](const std::uint32_t item) { return station_crossing_items.contains(item); }))
                     impl_->station_crossings.insert(object.uid);
