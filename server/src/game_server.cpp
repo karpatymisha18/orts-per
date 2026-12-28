@@ -594,6 +594,7 @@ struct GameServer::Impl {
     std::unique_ptr<simulation::SpeedLimits> limits;
     std::unique_ptr<simulation::Dispatcher> dispatcher;
     std::unique_ptr<simulation::CrossingSystem> crossings;
+    std::set<std::uint32_t> station_crossings;
     double crossing_step = 0.0;
     double crossing_broadcast = -1.0;
     // The line for them on a route without sections (as a client's openRTS
@@ -5003,7 +5004,9 @@ void GameServer::tick(const double now) {
                     .uid = uid,
                     .state = static_cast<std::uint8_t>(info->state),
                     .flags = flags,
-                    .directions = static_cast<std::uint8_t>((info->approach_even ? 1u : 0u) | (info->approach_odd ? 2u : 0u)),
+                    .directions = static_cast<std::uint8_t>((info->approach_even ? net::crossing_even_direction : 0u) |
+                                                           (info->approach_odd ? net::crossing_odd_direction : 0u) |
+                                                           (impl.station_crossings.contains(uid) ? net::crossing_station : 0u)),
                     .barrier_position = static_cast<float>(std::clamp(info->barrier_position, 0.0, 1.0)),
                     .close_remaining = static_cast<float>((std::max)(0.0, info->close_remaining)),
                 });
@@ -5025,8 +5028,28 @@ void GameServer::set_content(const core::Vfs* vfs, core::VirtualPath route, cons
     // numbered automatic-block signals are classified from UnitFlags/name.
     impl_->item_unit = database ? simulation::signal_units_by_item(impl_->network, *database) : std::vector<std::int32_t>{};
     impl_->crossings = std::make_unique<simulation::CrossingSystem>(impl_->network);
+    impl_->station_crossings.clear();
     impl_->crossing_step = 0.0;
     if (vfs) {
+        std::set<std::uint32_t> station_crossing_items;
+        const auto& track_database = impl_->network.database();
+        for (const auto& node : track_database.nodes) {
+            bool has_station_platform = false;
+            for (const auto item_id : node.items) {
+                if (item_id >= track_database.items.size()) continue;
+                const auto& item = track_database.items[item_id];
+                if (item.kind == formats::TrackItemKind::platform && !item.station.empty()) {
+                    has_station_platform = true;
+                    break;
+                }
+            }
+            if (!has_station_platform) continue;
+            for (const auto item_id : node.items) {
+                if (item_id < track_database.items.size() &&
+                    track_database.items[item_id].kind == formats::TrackItemKind::level_crossing)
+                    station_crossing_items.insert(item_id);
+            }
+        }
         const auto content = assets::RouteContent::open(*vfs, impl_->route);
         std::size_t crossing_tiles = 0;
         std::size_t crossing_objects = 0;
@@ -5044,8 +5067,13 @@ void GameServer::set_content(const core::Vfs* vfs, core::VirtualPath route, cons
                 // Only the crossing's parent shape is a dispatcher crossing.
                 // Gates, lamps and other LevelCr-related scenery are not
                 // separate controllable objects.
-                const auto shape_name = object.shape_file.filename().string();
-                if (!shape_name.starts_with("R-rrcros_")) continue;
+                auto shape_name = object.shape_file.filename().string();
+                std::transform(shape_name.begin(), shape_name.end(), shape_name.begin(),
+                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                if (!shape_name.starts_with("r-rrcros_")) continue;
+                if (std::any_of(object.rail_items.begin(), object.rail_items.end(),
+                                [&](const std::uint32_t item) { return station_crossing_items.contains(item); }))
+                    impl_->station_crossings.insert(object.uid);
                 impl_->crossings->add(object);
                 ++crossing_objects;
             }
