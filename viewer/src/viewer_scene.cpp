@@ -1066,13 +1066,15 @@ public:
                 }
             }
             for (const auto& [station, entries] : platforms) {
-                if (entries.size() < 2) continue;
                 std::vector<LocalPonabDetector> candidates;
+                bool terminal_approach = false;
                 for (const auto& platform : entries) {
+                    std::size_t reachable_directions = 0;
                     for (const bool forward : {false, true}) {
                         simulation::TrackTraveller detector(network, platform.node, platform.offset, forward);
                         const auto moved = detector.move(-2000.0);
                         if (!moved.ok() || moved.moved < 1990.0) continue;
+                        ++reachable_directions;
                         const bool duplicate = std::any_of(candidates.begin(), candidates.end(), [&](const auto& old) {
                             return old.platform_item == platform.item && old.forward == detector.forward() &&
                                    old.node == detector.node() && std::abs(old.offset - detector.offset()) < 60.0;
@@ -1080,8 +1082,9 @@ public:
                         if (!duplicate)
                             candidates.push_back({platform.item, detector.node(), detector.offset(), detector.forward(), station});
                     }
+                    if (reachable_directions == 1) terminal_approach = true;
                 }
-                if (candidates.empty()) continue;
+                if ((entries.size() < 2 && !terminal_approach) || candidates.empty()) continue;
                 local_ponab_stations_.insert(station);
                 local_ponab_detectors_.insert(local_ponab_detectors_.end(), candidates.begin(), candidates.end());
             }
@@ -1113,10 +1116,12 @@ public:
                     return value.platform_item == item_ahead.item && value.station == station && value.forward == item_ahead.facing_forward;
                 });
                 if (detector == local_ponab_detectors_.end()) continue;
+                const double speed_kmh = std::abs(train->speed()) * 3.6;
+                if (speed_kmh < 1.0) continue;
                 const auto units = simulation::ponab_units_for_train(*train);
                 const auto number = static_cast<std::uint32_t>((train->id() & 0xFFFFFFFFu) == 0 ? 1 : (train->id() & 0xFFFFFFFFu));
                 simulation::PonabSystem ponab;
-                if (units.empty() || !ponab.begin_pass(number, std::abs(train->speed()) * 3.6, units)) continue;
+                if (units.empty() || !ponab.begin_pass(number, speed_kmh, units)) continue;
                 for (std::size_t unit = 0; unit < units.size(); ++unit) {
                     for (std::size_t axle = 0; axle < units[unit].axles; ++axle) {
                         const auto car = units[unit].train_car_index;
