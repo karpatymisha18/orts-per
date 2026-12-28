@@ -603,6 +603,15 @@ void test_nab_training_line(const std::shared_ptr<const sim::Line>& line) {
         const auto reverse_opened = reverse_departure.command(reverse_set, {}, 0, &server);
         check(reverse_opened.outcome == Outcome::done,
               "the reverse НАБ departure opens on receiving-station consent: " + reverse_departure.why(reverse_opened));
+        reverse_departure.run(30);
+        const auto* reverse_instance = reverse_departure.st().instance(reverse_opened.instance);
+        check(reverse_instance && reverse_instance->phase == Phase::open && reverse_instance->signal_open,
+              "the reverse НАБ departure signal actually opens after route locking");
+        const auto reverse_aspect = reverse_departure.st().signals[ix(reverse->start)].shown;
+        check(reverse_aspect != Aspect::red && reverse_aspect != Aspect::off,
+              "the reverse НАБ departure signal displays a permissive aspect (actual=" +
+                  std::to_string(static_cast<int>(reverse_aspect)) + ", route=" + reverse->name +
+                  ", dir=" + std::to_string(reverse->dir) + ")");
     }
 }
 
