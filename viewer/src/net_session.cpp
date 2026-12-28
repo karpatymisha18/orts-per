@@ -1174,6 +1174,42 @@ void NetSession::apply(const net::ReceivedPackage& package, simulation::TrackNet
                           id, name.c_str(), maneuver_junctions_.size(), maneuver_crossings_.size(), maneuver_signal_items_.size())) << std::endl;
         return;
     }
+    case P(net::Package::ponab_report): {
+        net::WireReader r(body);
+        PonabReceivedReport passage;
+        passage.train_id = r.u32();
+        passage.report.train_number = r.u32();
+        passage.report.speed_kmh = r.f32();
+        passage.report.valid = r.u8() != 0;
+        passage.report.equipment_ok = r.u8() != 0;
+        passage.report.highest_alarm = static_cast<simulation::PonabAlarm>(r.u8());
+        (void)r.u8();
+        passage.report.physical_units = r.u32();
+        passage.report.axles_checked = r.u32();
+        passage.detector_node = r.u32();
+        passage.detector_offset = r.f64();
+        passage.station = net::to_utf8(r.text_u32());
+        passage.report.status = net::to_utf8(r.text_u32());
+        const auto count = r.u32();
+        if (count > 4096) return;
+        passage.report.hot_boxes.reserve(count);
+        for (std::uint32_t i = 0; i < count; ++i) {
+            simulation::PonabHotBox hot;
+            hot.unit_from_head = r.u32();
+            hot.axle = r.u32();
+            hot.side = static_cast<simulation::PonabSide>(r.u8());
+            hot.alarm = static_cast<simulation::PonabAlarm>(r.u8());
+            (void)r.u16();
+            hot.temperature_c = r.f32();
+            hot.signal_delta = r.f32();
+            hot.train_car_index = r.u32();
+            passage.report.hot_boxes.push_back(hot);
+        }
+        if (!r.ok() || !r.at_end() || passage.report.highest_alarm > simulation::PonabAlarm::alarm2) return;
+        ponab_reports_.push_back(std::move(passage));
+        while (ponab_reports_.size() > 500) ponab_reports_.pop_front();
+        return;
+    }
     case P(net::Package::crossing_state):
         if (const auto state = net::decode_crossing_state(body)) crossing_states_[state->uid] = *state;
         return;
