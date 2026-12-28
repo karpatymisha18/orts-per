@@ -192,6 +192,19 @@ std::span<const TextPair> dispatch_texts() {
          "Ваша зона радиосвязи (зелёные круги и прямоугольники): правый клик внутри фигуры — «Редактировать…», затем тяните её за "
          "любое место внутри, чтобы перенести; круг за край — чтобы изменить радиус; прямоугольник за торец или бок — чтобы изменить "
          "длину или ширину, за круглую ручку — чтобы повернуть; новая фигура: правый клик — «Зона радиосвязи»."},
+
+        // The standalone АРМ's ПОНАБ-3 report window.
+        {"Server detector reports · automatic detector 2,000 m before large station platforms",
+         "Отчёты станционного ПОНАБ-3 · автоматический датчик за 2 000 м до крупных платформ"},
+        {"Waiting for the first server ПОНАБ-3 passage.", "Ожидание первого прохода поезда через серверный датчик ПОНАБ-3."},
+        {"No hot boxes detected.", "Горячих букс не обнаружено."},
+        {"NORMAL", "НОРМА"},
+        {"WARNING", "ПРЕДУПРЕЖДЕНИЕ"},
+        {"ALARM 1", "ТРЕВОГА 1"},
+        {"ALARM 2", "ТРЕВОГА 2"},
+        {"UNKNOWN", "НЕИЗВЕСТНО"},
+        {"LEFT", "СЛЕВА"},
+        {"RIGHT", "СПРАВА"},
     };
     // With the texts of the groups of screens (text_dispatch_*.cpp).
     static const std::vector<TextPair> all = [] {
