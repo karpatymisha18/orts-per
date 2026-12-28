@@ -357,7 +357,33 @@ void CrossingSystem::update_rts(std::span<const Train* const> trains, const doub
     const auto mark_key = [](const std::uint32_t uid, const std::uint32_t item) {
         return (static_cast<std::uint64_t>(uid) << 32) | item;
     };
-    for (auto& [_, crossing] : crossings_) crossing.occupied_now = false;
+    for (auto& [_, crossing] : crossings_) {
+        crossing.occupied_now = false;
+        crossing.approach_even_now = false;
+        crossing.approach_odd_now = false;
+    }
+
+    // The approach side comes from the protecting signal's RTSDB name, not
+    // from a train number or its consist label. Match the signal head to the
+    // direction in which this train is travelling over the crossing.
+    const auto mark_direction = [&](const std::uint32_t item, const bool traversal_forward) {
+        const auto found = by_rail_item_.find(item);
+        if (found == by_rail_item_.end() || !signal_namer_ || !flash_system_) return;
+        const auto& heads = flash_system_->heads();
+        for (const auto uid : found->second) {
+            const auto crossing = crossings_.find(uid);
+            if (crossing == crossings_.end()) continue;
+            for (const auto signal_item : crossing->second.info.protecting_signal_items) {
+                const auto head = std::find_if(heads.begin(), heads.end(), [&](const SignalHead& candidate) {
+                    return candidate.placed && candidate.track_item == signal_item && candidate.forward == traversal_forward;
+                });
+                if (head == heads.end()) continue;
+                const auto direction = crossing_approach_direction(signal_namer_(signal_item));
+                crossing->second.approach_even_now = crossing->second.approach_even_now || (direction & 1u) != 0;
+                crossing->second.approach_odd_now = crossing->second.approach_odd_now || (direction & 2u) != 0;
+            }
+        }
+    };
 
     const auto mark = [&](const std::uint32_t item, const double time, const double distance) {
         const auto found = by_rail_item_.find(item);
@@ -385,17 +411,27 @@ void CrossingSystem::update_rts(std::span<const Train* const> trains, const doub
         const auto& heading = follow(*train, elapsed);
         const float way = heading.moving && speed * heading.direction > 0.0f ? heading.direction : 0.0f;
         if (way > 0.0f && front) {
-            const auto ahead = look_ahead(network_, front->node(), front->offset(), front->forward(), 2000.0, is_crossing_item);
-            for (const auto& item : ahead.items) mark(item.item, item.distance / speed, item.distance);
+            const bool traversal_forward = front->forward();
+            const auto ahead = look_ahead(network_, front->node(), front->offset(), traversal_forward, 2000.0, is_crossing_item);
+            for (const auto& item : ahead.items) {
+                mark(item.item, item.distance / speed, item.distance);
+                mark_direction(item.item, traversal_forward);
+            }
         } else if (way < 0.0f && rear) {
-            const auto ahead =
-                look_ahead(network_, rear->node(), rear->offset(), !rear->forward(), 2000.0, is_crossing_item);
-            for (const auto& item : ahead.items) mark(item.item, item.distance / -speed, item.distance);
+            const bool traversal_forward = !rear->forward();
+            const auto ahead = look_ahead(network_, rear->node(), rear->offset(), traversal_forward, 2000.0, is_crossing_item);
+            for (const auto& item : ahead.items) {
+                mark(item.item, item.distance / -speed, item.distance);
+                mark_direction(item.item, traversal_forward);
+            }
         }
         if (rear) {
             const auto under =
                 look_ahead(network_, rear->node(), rear->offset(), rear->forward(), train->length(), is_crossing_item);
-            for (const auto& item : under.items) mark_occupied(item.item);
+            for (const auto& item : under.items) {
+                mark_occupied(item.item);
+                if (way != 0.0f) mark_direction(item.item, way > 0.0f ? front->forward() : !rear->forward());
+            }
         }
     }
 
@@ -415,6 +451,8 @@ void CrossingSystem::update_rts(std::span<const Train* const> trains, const doub
             if (entry->second.time < crossing.warn_time) warned = true;
         }
         crossing.info.occupied = crossing.occupied_now;
+        crossing.info.approach_even = crossing.approach_even_now;
+        crossing.info.approach_odd = crossing.approach_odd_now;
         crossing.info.closed = closed;
         if (closed && !was_closed) crossing.closing_flash_remaining = 8.0;
         // openRTS's CrossingState has no "closed without warning": every
