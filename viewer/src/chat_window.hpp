@@ -53,8 +53,6 @@ public:
     [[nodiscard]] bool has_call_sound() const noexcept { return call_sound_ != nullptr; }
     // The others' calls heard this frame (a console's notices take them).
     [[nodiscard]] std::vector<net::v2::RadioCall> take_calls() { return std::exchange(calls_seen_, {}); }
-    // The chat button opens the player's maneuver-column panel in the scene.
-    [[nodiscard]] bool take_maneuver_panel_request() { return std::exchange(maneuver_panel_requested_, false); }
 
 private:
     struct Line {
