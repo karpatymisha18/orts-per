@@ -194,9 +194,9 @@ endif()
 
 # Level crossings: openRTS's approach section against RTS's distance / speed,
 # on a synthetic track with one crossing.
-add_executable(openrts_crossings_test crossings_test.cpp)
+add_executable(openrts_crossings_test crossings_test.cpp ../net/src/wire.cpp)
 openrts_configure_target(openrts_crossings_test)
-target_link_libraries(openrts_crossings_test PRIVATE openrts_simulation openrts_formats openrts_net)
+target_link_libraries(openrts_crossings_test PRIVATE openrts_simulation openrts_formats)
 add_test(NAME openrts.crossings COMMAND openrts_crossings_test)
 
 # Road cars at a lit level crossing (viewer/src/road_crossing.cpp): they stop
