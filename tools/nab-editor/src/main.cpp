@@ -9,6 +9,7 @@
 #include <openrts/ui/text.hpp>
 
 #include <algorithm>
+#include <set>
 #include <cstdio>
 #include <cstring>
 #include <cwchar>
@@ -188,6 +189,9 @@ struct NabEditorApp {
     std::string error;
     std::size_t selected_stretch = 0;
     std::size_t selected_track = 0;
+    std::set<std::uint32_t> selected_crossings;
+    std::array<char, 128> crossing_group_name{};
+    int crossing_kind = 1;
     bool changed = false;
     bool loaded = false;
 
@@ -452,6 +456,32 @@ struct NabEditorApp {
             if (!signal.name.empty())
                 dl->AddText(ImVec2(p.x + 4.0f, p.y - 12.0f), IM_COL32(255, 225, 225, 255), signal.name.c_str());
         }
+        // LevelCr objects are placed on the same TDB geometry as the server.
+        // Click a marker to include/exclude its WORLD UID from the group edit.
+        for (const auto& [uid, tdb_node, distance] : line->level_crossings) {
+            for (std::size_t pi = 0; pi < track.pieces.size(); ++pi) {
+                const auto& piece = track.pieces[pi];
+                if (piece.tdb != tdb_node || piece.line.size() < 2) continue;
+                const auto point = track.point(static_cast<std::uint32_t>(pi), distance);
+                const auto p = screen(point[0], point[1]);
+                const auto setting = std::find_if(database.crossing_settings.begin(), database.crossing_settings.end(),
+                    [&](const auto& value) { return value.uid == uid; });
+                const bool is_line = setting != database.crossing_settings.end() && setting->kind == 1;
+                const bool selected = selected_crossings.contains(uid);
+                const ImU32 color = is_line ? IM_COL32(255, 175, 55, 255) : IM_COL32(75, 210, 155, 255);
+                if (selected) dl->AddCircle(p, 10.0f, IM_COL32(255, 245, 125, 255), 0, 2.5f);
+                dl->AddCircleFilled(p, 6.0f, color);
+                char label[32]{};
+                std::snprintf(label, sizeof(label), "#%u", uid);
+                dl->AddText(ImVec2(p.x + 7.0f, p.y + 4.0f), IM_COL32(245, 245, 245, 255), label);
+                const ImRect hit(ImVec2(p.x - 10.0f, p.y - 10.0f), ImVec2(p.x + 10.0f, p.y + 10.0f));
+                if (ImGui::IsMouseHoveringRect(hit.Min, hit.Max) && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                    if (!selected_crossings.erase(uid)) selected_crossings.insert(uid);
+                    ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                }
+                break;
+            }
+        }
         dl->PopClipRect();
         if (ImGui::IsItemHovered()) {
             ImGui::BeginTooltip();
@@ -459,6 +489,66 @@ struct NabEditorApp {
             ImGui::Text("Помаранчевий — ділянки TDB, які не потрапили до жодного розпізнаного перегону.");
             ImGui::Text("Жовті вузли — стрілки; червоні точки — сигнали.");
             ImGui::EndTooltip();
+        }
+        ImGui::Separator();
+        ImGui::Text("Редагування переїздів безпосередньо на схемі");
+        ImGui::TextDisabled("Зелений маркер — станційний · помаранчевий — перегінний · жовте кільце — вибраний. Клацніть кілька UID на схемі.");
+        ImGui::Text("Вибрано переїздів: %zu", selected_crossings.size());
+        ImGui::SetNextItemWidth(260.0f);
+        ImGui::InputText("Група переїздів", crossing_group_name.data(), crossing_group_name.size());
+        ImGui::SameLine();
+        const char* crossing_kinds[] = {"Станційний", "Перегінний"};
+        ImGui::SetNextItemWidth(150.0f);
+        ImGui::Combo("Тип", &crossing_kind, crossing_kinds, 2);
+        ImGui::SameLine();
+        ImGui::BeginDisabled(selected_crossings.empty());
+        if (ImGui::Button("Застосувати до вибраних")) {
+            for (const auto uid : selected_crossings) {
+                auto found = std::find_if(database.crossing_settings.begin(), database.crossing_settings.end(),
+                    [&](const auto& value) { return value.uid == uid; });
+                if (found == database.crossing_settings.end()) {
+                    database.crossing_settings.push_back({uid, crossing_group_name.data(), static_cast<std::uint8_t>(crossing_kind)});
+                } else {
+                    found->group = crossing_group_name.data();
+                    found->kind = static_cast<std::uint8_t>(crossing_kind);
+                }
+            }
+            changed = true;
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ImGui::Button("Зняти групу / тип")) {
+            for (const auto uid : selected_crossings) {
+                database.crossing_settings.erase(std::remove_if(database.crossing_settings.begin(), database.crossing_settings.end(),
+                    [&](const auto& value) { return value.uid == uid; }), database.crossing_settings.end());
+            }
+            changed = true;
+        }
+        if (ImGui::CollapsingHeader("Налаштування всіх переїздів", ImGuiTreeNodeFlags_DefaultOpen)) {
+            if (ImGui::BeginTable("crossing_settings_table", 4,
+                    ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable |
+                    ImGuiTableFlags_ScrollY, ImVec2(0, 180))) {
+                ImGui::TableSetupColumn("WORLD UID", ImGuiTableColumnFlags_WidthFixed, 100.0f);
+                ImGui::TableSetupColumn("Група");
+                ImGui::TableSetupColumn("Тип", ImGuiTableColumnFlags_WidthFixed, 130.0f);
+                ImGui::TableSetupColumn("Вибір", ImGuiTableColumnFlags_WidthFixed, 90.0f);
+                ImGui::TableHeadersRow();
+                for (const auto& [uid, node, distance] : line->level_crossings) {
+                    auto found = std::find_if(database.crossing_settings.begin(), database.crossing_settings.end(),
+                        [&](const auto& value) { return value.uid == uid; });
+                    ImGui::PushID(static_cast<int>(uid));
+                    ImGui::TableNextRow();
+                    ImGui::TableNextColumn(); ImGui::Text("%u", uid);
+                    ImGui::TableNextColumn(); ImGui::TextUnformatted(found == database.crossing_settings.end() || found->group.empty() ? "—" : found->group.c_str());
+                    ImGui::TableNextColumn(); ImGui::TextUnformatted(found == database.crossing_settings.end() ? "Не задано" : found->kind == 0 ? "Станційний" : "Перегінний");
+                    ImGui::TableNextColumn();
+                    if (ImGui::SmallButton(selected_crossings.contains(uid) ? "Зняти" : "Вибрати")) {
+                        if (!selected_crossings.erase(uid)) selected_crossings.insert(uid);
+                    }
+                    ImGui::PopID();
+                }
+                ImGui::EndTable();
+            }
         }
         if (unbound > 0 && ImGui::CollapsingHeader("Нерозпізнані ділянки TDB — не приховувати")) {
             if (ImGui::BeginTable("##unbound_tdb_pieces", 5,
