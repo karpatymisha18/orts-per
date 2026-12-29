@@ -1,4 +1,4 @@
-# The first OpenRTS Model Studio backend: glTF/GLB -> the existing MSTS
+# OpenRTS Model Studio: OMSI 2 O3D/SCO/CFG and glTF/GLB -> the existing MSTS
 # shape writer. Kept separate from the ZDS route converter executable.
 add_executable(openrts_model_studio
     ../zds-convert/src/model_main.cpp
