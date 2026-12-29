@@ -30,7 +30,8 @@ openrts-model-studio vehicle.gltf --out output --scale 0.01
 - Config-level mesh transforms, LOD selection, visibility conditions, animation
   commands, lights and advanced material blocks are not applied yet.
 - O3D material records are read, but their material indices/properties are not
-  yet mapped to MSTS shader states. Textures are not converted to ACE yet.
+  yet mapped to MSTS shader states. Vertex normals are regenerated from geometry;
+  original per-vertex normals are not yet preserved. Textures are not converted to ACE yet.
 - Skeletal animation/bone weights are detected but not transferred.
 - For GLB/glTF, only static geometry in the nearest LOD is exported. Non-identity
   node transforms are rejected rather than silently misplaced.
