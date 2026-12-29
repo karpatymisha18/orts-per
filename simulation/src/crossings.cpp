@@ -213,10 +213,15 @@ const CrossingSystem::Heading& CrossingSystem::follow(const Train& train, const 
     const double speed = train.cars().front().velocity;
     heading.moving = std::abs(speed) > (heading.moving ? 0.02 : 0.05);
     if (heading.direction == 0.0f) {
-        heading.back += speed * elapsed;
-        if (std::abs(heading.back) < settings_.turn_distance) return heading;
-        heading.direction = heading.back > 0.0 ? 1.0f : -1.0f;
-        heading.back = 0.0;
+        // On the first moving tick use the signed train velocity immediately.
+        // Waiting for turn_distance metres leaves a newly spawned / restarted
+        // train invisible to the approach detector during that initial travel.
+        // Once a direction is established, the distance hysteresis below still
+        // prevents coupler recoil and small velocity oscillations from reversing it.
+        if (std::abs(speed) > 0.05f) {
+            heading.direction = speed > 0.0f ? 1.0f : -1.0f;
+            heading.back = 0.0;
+        }
         return heading;
     }
     heading.back = (std::max)(0.0, heading.back - speed * elapsed * heading.direction);
