@@ -4,13 +4,13 @@ OpenRTS Model Studio is the model-conversion workbench. Its first backend milest
 uses the existing OpenRTS glTF importer and the MSTS shape writer; it does not
 introduce a replacement game model format.
 
-## First milestone: static GLB/glTF to MSTS shape
+## Direct OMSI 2 import and GLB/glTF fallback
 
 Build the `openrts_model_studio` target with the rest of the project. The
 executable is named `openrts-model-studio.exe` on Windows.
 
 ```text
-openrts-model-studio crossing.glb
+openrts-model-studio scenery.o3d\nopenrts-model-studio scenery.sco\nopenrts-model-studio vehicle.cfg\nopenrts-model-studio crossing.glb
 openrts-model-studio crossing.glb --out D:\\RTS\\GLOBAL\\SHAPES --name crossing --scale 1
 openrts-model-studio vehicle.gltf --out output --scale 0.01
 ```
