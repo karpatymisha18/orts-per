@@ -161,10 +161,11 @@ void test_rts(const formats::WagonDefinition& engine, simulation::TrackNetwork& 
     check(system.closed(7), "a line crossing closes automatically from train approach without a dispatcher route");
     check(system.warned(7), "line crossing reports warning while automatically closed");
 
-    check(train.place(network, 1, 500.0, true, &error), "RTS train stopped before the crossing: " + error);
+    check(train.place(network, 1, 500.0, true, &error), "RTS line-crossing train moved clear of the approach: " + error);
     train.add_velocity(-10.0f);
-    system.update(trains, 1.0);
-    check(!system.closed(7), "a stopped train does not hold the crossing ahead, as RTS");
+    for (int i = 0; i < 8; ++i) system.update(trains, 1.0);
+    check(!system.closed(7) && !system.warned(7),
+          "line crossing releases after the 8-second approach-clear delay");
 
     check(train.place(network, 1, 1200.0, true, &error), "RTS train behind, moving back: " + error);
     train.add_velocity(-10.0f);
