@@ -403,7 +403,8 @@ void CrossingView::draw_panel(bool* open, std::function<bool(std::uint32_t, net:
     draw->AddLine(ImVec2(mid_x + 40.0f, gate_y), ImVec2(mid_x + 40.0f + gate_dx, gate_y - 18.0f * crossing.gates),
                   IM_COL32(235, 220, 185, 255), 5.0f);
     draw->AddText(ImVec2(origin.x + 18.0f, origin.y + 188.0f), IM_COL32(200, 210, 214, 255),
-                  info->occupied ? "ПОЇЗД НА ПЕРЕЇЗДІ" : info->approach_even ? "ПОЇЗД: НАБЛИЖЕННЯ З БОКУ А"
+                  info->occupied ? "ПОЇЗД НА ПЕРЕЇЗДІ" : info->route_reserved ? "ПЕРЕЇЗД У ЗАДАНОМУ МАРШРУТІ"
+                  : info->approach_even ? "ПОЇЗД: НАБЛИЖЕННЯ З БОКУ А"
                   : info->approach_odd ? "ПОЇЗД: НАБЛИЖЕННЯ З БОКУ Б" : "КОЛІЯ ВІЛЬНА");
     ImGui::Dummy(ImVec2(width, height));
     ImGui::TextDisabled("Датчик А: %s    Датчик Б: %s    Поїзд на переїзді: %s",
