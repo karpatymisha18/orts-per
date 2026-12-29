@@ -177,7 +177,7 @@ OmsiImportResult read_o3d(const std::filesystem::path& file, float scale) {
             // OMSI: X right, Y up, Z forward. ZDS writer then maps X/Z/Y
             // into MSTS axes, so store OMSI's axes here unchanged.
             mesh.vertices.push_back({v.p[0] * scale, v.p[2] * scale, v.p[1] * scale});
-            mesh.uvs.push_back({v.uv[0], 1.0f - v.uv[1]});
+            mesh.uvs.push_back({v.uv[0], v.uv[1]});
         }
         mesh.faces.push_back(face);
         mesh.uv_faces.push_back(uv);
@@ -218,7 +218,7 @@ std::vector<std::filesystem::path> config_meshes(const std::filesystem::path& fi
             std::string value = text.substr(value_start, value_end == std::string::npos ? std::string::npos : value_end - value_start);
             while (!value.empty() && (value.front() == ' ' || value.front() == '\t')) value.erase(value.begin());
             while (!value.empty() && (value.back() == ' ' || value.back() == '\t' || value.back() == '\r')) value.pop_back();
-            if (!value.empty() && value[0] != ';') paths.push_back(file.parent_path() / std::filesystem::u8path(value));
+            if (!value.empty() && value[0] != ';') paths.push_back(file.parent_path() / std::filesystem::path(value));
         }
         pos = line_end == text.size() ? text.size() : line_end + 1;
     }
