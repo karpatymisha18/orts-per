@@ -243,6 +243,8 @@ void CrossingSystem::update_approach(std::span<const Train* const> trains, const
     for (auto& [_, crossing] : crossings_) {
         crossing.approach_now = false;
         crossing.occupied_now = false;
+        crossing.approach_even_now = false;
+        crossing.approach_odd_now = false;
         crossing.eta = 1.0e9;
     }
     if (max_approach_ <= 0.0) return;
