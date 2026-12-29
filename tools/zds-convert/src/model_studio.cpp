@@ -1,6 +1,8 @@
 #include "model_studio.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <optional>
 #include <array>
 #include <fstream>
 #include <iterator>
