@@ -3431,10 +3431,6 @@ public:
             if (signals_) signals_->draw_overlay();
         }
         if (train_) train_->draw_overlay();
-        if (track_control_ && train_) {
-            track_control_->set_viewer(camera.eye(), camera.forward(), origin_);
-            track_control_->draw(*train_, signals_ ? signals_->system() : nullptr);
-        }
         if (editor_map_ && train_) {
             // Both of the editor's cameras: `camera` is the tab shown's.
             const ViewerCamera* edit = editor_edit_ ? &camera : editor_other_camera_;
@@ -3527,8 +3523,14 @@ public:
     }
 
 
-    void draw_service_panels() const override {
+    void draw_service_panels(const ViewerCamera& camera) const override {
 #ifdef OPENRTS_HAS_IMGUI
+        // Track Control is an independent dispatcher window (F7 combo), not
+        // part of the settings overlay. Keep it alive when settings are hidden.
+        if (track_control_ && train_) {
+            track_control_->set_viewer(camera.eye(), camera.forward(), origin_);
+            track_control_->draw(*train_, signals_ ? signals_->system() : nullptr);
+        }
         // Permanent entry points independent of the settings window and selected tab.
         ImGui::SetNextWindowPos(ImVec2(18.0f, 54.0f), ImGuiCond_FirstUseEver);
         if (ImGui::Begin("Railway services###viewer_service_toolbar",
