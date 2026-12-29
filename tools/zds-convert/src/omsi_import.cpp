@@ -114,9 +114,11 @@ OmsiImportResult read_o3d(const std::filesystem::path& file, float scale) {
             std::uint32_t count{};
             if (!read_count(r, version, count) || count > 20'000'000u) { result.error = "invalid O3D vertex count"; return result; }
             vertices.resize(count);
-            for (auto& v : vertices) for (float& x : v.p) if (!r.read_f32(x)) { result.error = "truncated O3D vertex positions"; return result; }
-            for (auto& v : vertices) for (float& x : v.n) if (!r.read_f32(x)) { result.error = "truncated O3D vertex normals"; return result; }
-            for (auto& v : vertices) for (float& x : v.uv) if (!r.read_f32(x)) { result.error = "truncated O3D UV coordinates"; return result; }
+            for (auto& v : vertices) {
+                for (float& value : v.p) if (!r.read_f32(value)) { result.error = "truncated O3D vertex positions"; return result; }
+                for (float& value : v.n) if (!r.read_f32(value)) { result.error = "truncated O3D vertex normals"; return result; }
+                for (float& value : v.uv) if (!r.read_f32(value)) { result.error = "truncated O3D UV coordinates"; return result; }
+            }
             got_vertices = true;
         } else if (tag == 0x49) {
             std::uint32_t count{};
