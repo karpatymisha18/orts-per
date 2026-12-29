@@ -302,9 +302,14 @@ void CrossingSystem::update_approach(std::span<const Train* const> trains, const
         const float direction = follow(*train, elapsed).direction;
         if (direction == 0.0f) continue;
 
-        const auto lead = direction >= 0.0f ? front : rear;
+        // Use the train's own leading-end state. The direction tracker is
+        // only the arming latch (a train which has never moved must not trip
+        // an approach section); it can lag behind after a reverse movement,
+        // while Train::leading_end() already follows the consist's actual
+        // head/tail orientation.
+        const auto lead = train->leading_end();
         if (lead) {
-            const bool forward = direction >= 0.0f ? lead->forward() : !lead->forward();
+            const bool forward = lead->forward();
             const auto ahead = look_ahead(network_, lead->node(), lead->offset(), forward, max_approach_, is_crossing_item);
             for (const auto& item : ahead.items) mark_approach(item.item, item.distance, speed, forward);
         }
