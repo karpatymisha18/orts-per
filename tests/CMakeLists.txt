@@ -205,6 +205,12 @@ add_executable(openrts_road_crossing_test road_crossing_test.cpp ../viewer/src/r
 openrts_configure_target(openrts_road_crossing_test)
 add_test(NAME openrts.road_crossing COMMAND openrts_road_crossing_test)
 
+# RTSDB round-trip for editor-owned crossing groups and station/line class.
+add_executable(openrts_rtsdb_crossing_metadata_test rtsdb_crossing_metadata_test.cpp)
+openrts_configure_target(openrts_rtsdb_crossing_metadata_test)
+target_link_libraries(openrts_rtsdb_crossing_metadata_test PRIVATE openrts_formats)
+add_test(NAME openrts.rtsdb_crossing_metadata COMMAND openrts_rtsdb_crossing_metadata_test)
+
 add_executable(openrts_shape_text_test shape_text_test.cpp)
 openrts_configure_target(openrts_shape_text_test)
 target_link_libraries(openrts_shape_text_test PRIVATE openrts_formats)
