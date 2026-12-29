@@ -167,6 +167,9 @@ private:
         bool moving_approach_now = false;
         bool approach_even_now = false;
         bool approach_odd_now = false;
+        // Stable approach detector indication, released with the block section.
+        bool sensor_even_held = false;
+        bool sensor_odd_held = false;
         bool signal_zone_now = false;
         bool route_reserved_now = false;
         bool signal_demand_now = false;
