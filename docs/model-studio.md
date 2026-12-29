@@ -1,43 +1,48 @@
 # OpenRTS Model Studio
 
-OpenRTS Model Studio is the model-conversion workbench. Its first backend milestone
-uses the existing OpenRTS glTF importer and the MSTS shape writer; it does not
-introduce a replacement game model format.
+OpenRTS Model Studio imports OMSI 2 model assets directly and exports them to the
+MSTS/OpenRTS `.S` + `.SD` shape format. It also retains the existing GLB/glTF
+import path. It does not replace the game's model format.
 
-## Direct OMSI 2 import and GLB/glTF fallback
+## Direct OMSI 2 import
 
-Build the `openrts_model_studio` target with the rest of the project. The
-executable is named `openrts-model-studio.exe` on Windows.
+Build the `openrts_model_studio` target with the rest of the project. On Windows
+the executable is `openrts-model-studio.exe`.
 
 ```text
-openrts-model-studio scenery.o3d\nopenrts-model-studio scenery.sco\nopenrts-model-studio vehicle.cfg\nopenrts-model-studio crossing.glb
-openrts-model-studio crossing.glb --out D:\\RTS\\GLOBAL\\SHAPES --name crossing --scale 1
+openrts-model-studio scenery.o3d
+openrts-model-studio scenery.sco
+openrts-model-studio model.cfg
+openrts-model-studio crossing.glb
 openrts-model-studio vehicle.gltf --out output --scale 0.01
 ```
 
-For a `.gltf` file, its external buffer and image files must remain beside it
-at the relative paths referenced by the glTF document. The importer reads
-external buffers; the first shape-writer milestone currently emits untextured
-geometry.
+- `.O3D`: reads supported binary versions 1, 3, 4, 5 and 7, triangle indices,
+  vertex positions, normals, UV coordinates, embedded material records, pivot
+  records and the documented vertex scrambling used by version 4 and later.
+- `.SCO` / `.CFG`: reads `[mesh]` entries and imports the referenced O3D
+  meshes from paths relative to the config file.
+- Encrypted/protected O3D files are rejected explicitly. The importer does not
+  guess or bypass encryption keys.
 
-## Current limitations (intentional)
+## Current limitations
 
-- Static triangle geometry only; the nearest LOD (level 0) is written.
-- Apply object transforms in Blender or 3ds Max before export. A non-identity
-  node or parent transform is rejected rather than silently misplaced.
-- Materials, texture images, alpha modes, animation channels and node hierarchy
-  are not written yet. The exporter prints warnings for omitted features.
-- The output is an MSTS/OpenRTS `.S` plus `.SD`, not OMSI's `.O3D`.
+- Config-level mesh transforms, LOD selection, visibility conditions, animation
+  commands, lights and advanced material blocks are not applied yet.
+- O3D material records are read, but their material indices/properties are not
+  yet mapped to MSTS shader states. Textures are not converted to ACE yet.
+- Skeletal animation/bone weights are detected but not transferred.
+- For GLB/glTF, only static geometry in the nearest LOD is exported. Non-identity
+  node transforms are rejected rather than silently misplaced.
+- The output is MSTS/OpenRTS `.S` plus `.SD`, not OMSI's `.O3D`.
 
-## Planned stages
+## Next stages
 
-1. Export all material groups and convert embedded/external PNG/JPEG textures
-   to ACE, preserving alpha/cutout/blended material intent.
-2. Write the node hierarchy and pivots to MSTS matrices.
-3. Preserve LOD groups and distances.
-4. Export rigid node animations and wheel metadata.
-5. Add the graphical viewport, hierarchy, material inspector and export
-   controls. Add direct `.3DS` import after the GLB path is verified.
+1. Apply SCO/CFG mesh transforms, LOD groups, visibility and animation commands.
+2. Map O3D/CFG materials and convert referenced BMP/DDS/TGA textures to ACE,
+   preserving alpha, night maps, bump maps and environment maps where possible.
+3. Preserve mesh pivots, bones and supported animation channels.
+4. Add the graphical viewport, hierarchy, material inspector and export controls.
 
-The ZDS route converter remains a separate executable and its existing
-conversion path is unchanged.
+The ZDS route converter remains a separate executable and its conversion path
+is unchanged.
