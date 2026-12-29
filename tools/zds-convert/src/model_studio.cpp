@@ -169,7 +169,7 @@ ModelStudioResult export_omsi_shape(const fs::path& source, const fs::path& outp
         return result;
     }
     ShapeOptions options;
-    options.smooth = false;
+    options.smooth = true; // O3D vertex normals are currently approximated from geometry.
     options.packed = true;
     options.distance = 2000.0;
     const std::string name = requested_name.empty() ? source.stem().string() : requested_name;
@@ -182,6 +182,7 @@ ModelStudioResult export_omsi_shape(const fs::path& source, const fs::path& outp
     result.vertices = written.vertices;
     result.triangles = written.triangles;
     result.warnings = std::move(imported.warnings);
+    result.warnings.push_back("OMSI vertex normals are regenerated from geometry; original per-vertex normals are not yet preserved.");
     return result;
 }
 
