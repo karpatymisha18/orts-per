@@ -451,6 +451,27 @@ struct NabEditorApp {
             if (!node.junction) continue;
             const auto p = screen(node.x, node.z);
             dl->AddCircleFilled(p, 3.4f, IM_COL32(240, 220, 125, 255));
+            char node_label[24]{};
+            std::snprintf(node_label, sizeof(node_label), "СТР %u", node.tdb);
+            dl->AddText(ImVec2(p.x + 4.0f, p.y - 10.0f), IM_COL32(235, 220, 155, 230), node_label);
+        }
+        // Platform and siding marks are part of the same route-derived
+        // topology; display them as station/track labels on the schematic.
+        for (const auto& mark : track.marks) {
+            for (const auto& span : mark.spans) {
+                if (span.piece >= track.pieces.size()) continue;
+                const auto a = track.point(span.piece, span.from);
+                const auto b = track.point(span.piece, span.to);
+                const auto pa = screen(a[0], a[1]);
+                const auto pb = screen(b[0], b[1]);
+                dl->AddLine(pa, pb, mark.kind == sg::RouteTrack::Mark::Kind::platform
+                    ? IM_COL32(175, 125, 220, 220) : IM_COL32(145, 155, 170, 190), 3.0f);
+                const auto middle = track.point(span.piece, (span.from + span.to) * 0.5);
+                const auto pm = screen(middle[0], middle[1]);
+                const std::string text = !mark.station.empty() ? mark.station + " · " + mark.text : mark.text;
+                if (!text.empty()) dl->AddText(ImVec2(pm.x + 3.0f, pm.y - 13.0f),
+                    IM_COL32(210, 190, 235, 255), text.c_str());
+            }
         }
         const auto item_units = openrts::formats::rts_signal_units(network->database(), database);
         for (const auto& signal : track.signals) {
@@ -521,6 +542,10 @@ struct NabEditorApp {
             ImGui::SameLine();
             ImGui::SetNextItemWidth(150.0f);
             edited |= ImGui::InputText("DefaultAspect", signal_aspect.data(), signal_aspect.size());
+            ImGui::SameLine();
+            edited |= ImGui::InputScalar("NumSigItems", ImGuiDataType_U32, &unit.items);
+            ImGui::SameLine();
+            edited |= ImGui::InputScalar("UnitFlags", ImGuiDataType_U32, &unit.flags);
             if (edited) {
                 unit.name = signal_name.data();
                 unit.default_aspect = signal_aspect.data();
