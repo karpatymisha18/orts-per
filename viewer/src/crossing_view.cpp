@@ -179,7 +179,7 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
             crossings_sim_->refresh_signal_links(signals);
             for (const auto& [uid, state] : *server_states)
                 crossings_sim_->apply_server_state(uid, state.state, state.flags, state.barrier_position,
-                                                   state.close_remaining, state.directions);
+                                                   state.close_remaining, state.directions, state.approach_distance);
         } else {
             crossings_sim_->set_mode(crossing_mode());
             crossings_sim_->set_speed_limits(limits);
@@ -373,8 +373,11 @@ void CrossingView::draw_panel(bool* open, std::function<bool(std::uint32_t, net:
     sensor(origin.x + width - 112.0f, "ДАТЧИК Б", info->approach_odd, false);
     // Train marker is only placed on the side whose detector is active; when
     // occupied, it is drawn directly over the crossing.
-    const float train_x = info->occupied ? mid_x : info->approach_even ? origin.x + 270.0f
-                              : info->approach_odd ? origin.x + width - 270.0f : -1.0f;
+    const float approach_ratio = info->approach_distance >= 0.0
+        ? std::clamp(static_cast<float>(info->approach_distance / (std::max)(info->approach_length, 1.0)), 0.0f, 1.0f)
+        : 1.0f;
+    const float train_x = info->occupied ? mid_x : info->approach_even ? mid_x - 220.0f * approach_ratio
+                              : info->approach_odd ? mid_x + 220.0f * approach_ratio : -1.0f;
     if (train_x >= 0.0f) {
         const ImU32 train_colour = IM_COL32(255, 210, 72, 255);
         draw->AddRectFilled(ImVec2(train_x - 22.0f, track_y - 12.0f), ImVec2(train_x + 22.0f, track_y + 12.0f),
@@ -407,6 +410,8 @@ void CrossingView::draw_panel(bool* open, std::function<bool(std::uint32_t, net:
                         info->approach_even ? "СПРАЦЮВАВ" : "ВІЛЬНИЙ",
                         info->approach_odd ? "СПРАЦЮВАВ" : "ВІЛЬНИЙ",
                         info->occupied ? "ТАК" : "НІ");
+    if (info->approach_distance >= 0.0 && !info->occupied)
+        ImGui::TextDisabled("Відстань поїзда до переїзду: %.0f м", info->approach_distance);
     ImGui::TextDisabled("%s: %.0f%%    %s: %.1f s", ui::tr("Barrier position"),
                         crossing.gates * 100.0f, ui::tr("Close timer"), info->close_remaining);
     if (info->route_reserved || info->train_in_signal_zone || info->protected_by_train)
