@@ -73,6 +73,21 @@ void CrossingSystem::add(const formats::WorldObjectPlacement& object) {
     crossing.rail_items = object.rail_items;
     crossing.road_items = object.road_items;
     crossing.tracks = (std::max)(object.crossing_tracks, 1u);
+    // A crossing belongs to a station only when one of its rail items shares
+    // a TDB node with a named platform. Every other crossing is a line
+    // crossing and must use train approach detection, not a dispatcher route.
+    for (const auto rail : crossing.rail_items) {
+        const auto place = item_place_.find(rail);
+        if (place == item_place_.end()) continue;
+        const auto* node = network_.node(place->second.node);
+        if (!node) continue;
+        crossing.station_track = std::any_of(node->items.begin(), node->items.end(), [&](const auto& placed) {
+            if (placed.item >= network_.database().items.size()) return false;
+            const auto& item = network_.database().items[placed.item];
+            return item.kind == formats::TrackItemKind::platform && !item.station.empty();
+        });
+        if (crossing.station_track) break;
+    }
     crossing.min_distance = (std::max)(static_cast<double>(object.crossing_parameters[1]), settings_.min_approach);
     crossing.close_time = object.crossing_parameters[0];
     crossing.close_distance = object.crossing_parameters[1];
@@ -412,6 +427,16 @@ void CrossingSystem::update_rts(std::span<const Train* const> trains, const doub
         for (const auto uid : found->second) {
             const auto crossing = crossings_.find(uid);
             if (crossing == crossings_.end()) continue;
+            if (!crossing->second.station_track) {
+                // On the open line, detector direction is derived from actual
+                // train travel. No signal name, station route, or dispatcher
+                // authority is required.
+                crossing->second.approach_even_now =
+                    crossing->second.approach_even_now || traversal_forward;
+                crossing->second.approach_odd_now =
+                    crossing->second.approach_odd_now || !traversal_forward;
+                continue;
+            }
             for (const auto signal_item : crossing->second.info.protecting_signal_items) {
                 const auto head = std::find_if(heads.begin(), heads.end(), [&](const SignalHead& candidate) {
                     return candidate.placed && candidate.track_item == signal_item && candidate.forward == traversal_forward;
@@ -451,14 +476,14 @@ void CrossingSystem::update_rts(std::span<const Train* const> trains, const doub
         const float way = heading.moving && speed * heading.direction > 0.0f ? heading.direction : 0.0f;
         if (way > 0.0f && front) {
             const bool traversal_forward = front->forward();
-            const auto ahead = look_ahead(network_, front->node(), front->offset(), traversal_forward, 2000.0, is_crossing_item);
+            const auto ahead = look_ahead(network_, front->node(), front->offset(), traversal_forward, max_approach_, is_crossing_item);
             for (const auto& item : ahead.items) {
                 mark(item.item, item.distance / speed, item.distance);
                 mark_direction(item.item, traversal_forward);
             }
         } else if (way < 0.0f && rear) {
             const bool traversal_forward = !rear->forward();
-            const auto ahead = look_ahead(network_, rear->node(), rear->offset(), traversal_forward, 2000.0, is_crossing_item);
+            const auto ahead = look_ahead(network_, rear->node(), rear->offset(), traversal_forward, max_approach_, is_crossing_item);
             for (const auto& item : ahead.items) {
                 mark(item.item, item.distance / -speed, item.distance);
                 mark_direction(item.item, traversal_forward);
@@ -496,6 +521,7 @@ void CrossingSystem::update_rts(std::span<const Train* const> trains, const doub
         const bool was_closed = crossing.info.closed;
         bool closed = false;
         bool warned = false;
+        double nearest_eta = 1.0e9;
         crossing.info.approach_distance = crossing.occupied_now ? 0.0 : -1.0;
         for (const auto rail : crossing.rail_items) {
             const auto entry = marks.find(mark_key(uid, rail));
@@ -503,8 +529,63 @@ void CrossingSystem::update_rts(std::span<const Train* const> trains, const doub
             if (entry->second.distance >= 0.0 &&
                 (crossing.info.approach_distance < 0.0 || entry->second.distance < crossing.info.approach_distance))
                 crossing.info.approach_distance = entry->second.distance;
+            nearest_eta = (std::min)(nearest_eta, entry->second.time);
             if (entry->second.time < crossing.close_time || entry->second.distance < crossing.close_distance) closed = true;
             if (entry->second.time < crossing.warn_time) warned = true;
+        }
+        // Line crossings run from physical train detection alone. They do not
+        // wait for a dispatcher route or a signal-controlled station path:
+        // entering the calculated approach section starts the warning, and
+        // the barriers close when the train is too close to wait.
+        if (!crossing.station_track) {
+            const bool approach = crossing.info.approach_distance >= 0.0 &&
+                                  crossing.info.approach_distance <= crossing.info.approach_length;
+            crossing.info.train_approaching = approach;
+            crossing.info.occupied = crossing.occupied_now;
+            if (crossing.approach_even_now) crossing.sensor_even_held = true;
+            if (crossing.approach_odd_now) crossing.sensor_odd_held = true;
+            if (approach || crossing.occupied_now) {
+                crossing.held = true;
+                crossing.release = 0.0;
+                crossing.info.warned = true;
+                if (!crossing.info.closed) {
+                    const bool close_now = crossing.occupied_now ||
+                        nearest_eta <= settings_.warning_delay + 9.0;
+                    if (!close_now) crossing.warning += dt;
+                    if (close_now || crossing.warning >= settings_.warning_delay) {
+                        crossing.info.closed = true;
+                        crossing.info.state = CrossingState::closed;
+                    } else {
+                        crossing.info.closed = false;
+                        crossing.info.state = CrossingState::warned;
+                    }
+                } else {
+                    crossing.info.closed = true;
+                    crossing.info.state = CrossingState::closed;
+                }
+            } else if (crossing.held) {
+                crossing.release += dt;
+                if (crossing.release >= settings_.release_delay) {
+                    crossing.held = false;
+                    crossing.release = 0.0;
+                    crossing.warning = 0.0;
+                    crossing.sensor_even_held = false;
+                    crossing.sensor_odd_held = false;
+                    crossing.info.warned = false;
+                    crossing.info.closed = false;
+                    crossing.info.state = CrossingState::open;
+                }
+            } else {
+                crossing.warning = 0.0;
+                crossing.sensor_even_held = false;
+                crossing.sensor_odd_held = false;
+                crossing.info.warned = false;
+                crossing.info.closed = false;
+                crossing.info.state = CrossingState::open;
+            }
+            crossing.info.approach_even = crossing.sensor_even_held;
+            crossing.info.approach_odd = crossing.sensor_odd_held;
+            continue;
         }
         crossing.info.occupied = crossing.occupied_now;
         if (crossing.approach_even_now) crossing.sensor_even_held = true;
