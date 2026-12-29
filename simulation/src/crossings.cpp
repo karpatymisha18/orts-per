@@ -1601,9 +1601,14 @@ void CrossingSystem::set_route_reserved_items(const std::span<const std::uint32_
     }
     for (auto& [uid, crossing] : crossings_) {
         const bool held = reserved.contains(uid);
-        crossing.route_reserved_now = crossing.route_reserved_now || held;
-        crossing.info.route_reserved = crossing.route_reserved_now;
-        crossing.info.protected_by_train = crossing.info.protected_by_train || crossing.route_reserved_now;
+        // The dispatcher sends the complete set of currently held route
+        // spans on every simulation step. Replace the previous snapshot rather
+        // than latching it: otherwise a crossing stays "route reserved" after
+        // the route is cancelled or its tail has passed.
+        crossing.route_reserved_now = held;
+        crossing.info.route_reserved = held;
+        crossing.info.protected_by_train = crossing.info.occupied ||
+            crossing.info.train_approaching || crossing.info.train_in_signal_zone || held;
     }
 }
 
