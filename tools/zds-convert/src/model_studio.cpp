@@ -8,9 +8,10 @@
 #include <iterator>
 #include <string_view>
 
-#include <openrts/assets/gltf_import.hpp>\n\n#include "omsi_import.hpp"
+#include <openrts/assets/gltf_import.hpp>
 #include <openrts/formats/zds_scenery.hpp>
 
+#include "omsi_import.hpp"
 #include "shape_writer.hpp"
 
 namespace openrts::zds {
@@ -150,6 +151,36 @@ ModelStudioResult export_gltf_shape(const fs::path& source, const fs::path& outp
         result.warnings.push_back("MVP limitation: model animations are not exported yet.");
     if (std::any_of(model.draws.begin(), model.draws.end(), [](const assets::Draw& draw) { return draw.level != 0; }))
         result.warnings.push_back("Only the nearest LOD (level 0) was exported.");
+    return result;
+}
+
+
+ModelStudioResult export_omsi_shape(const fs::path& source, const fs::path& output_folder,
+                                    const std::string& requested_name, const float scale) {
+    ModelStudioResult result;
+    if (requested_name.find_first_of("/\\\\") != std::string::npos || requested_name == "." || requested_name == "..") {
+        result.error = "shape name must be a file name without folder separators";
+        return result;
+    }
+    auto imported = import_omsi_model(source, scale);
+    if (!imported.ok()) {
+        result.error = imported.error;
+        return result;
+    }
+    ShapeOptions options;
+    options.smooth = false;
+    options.packed = true;
+    options.distance = 2000.0;
+    const std::string name = requested_name.empty() ? source.stem().string() : requested_name;
+    const auto written = write_shape(imported.model, options, output_folder, name);
+    if (!written.ok()) {
+        result.error = written.error;
+        return result;
+    }
+    result.shape = output_folder / fs::u8path(name + ".s");
+    result.vertices = written.vertices;
+    result.triangles = written.triangles;
+    result.warnings = std::move(imported.warnings);
     return result;
 }
 
