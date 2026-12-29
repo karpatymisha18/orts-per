@@ -30,10 +30,27 @@ std::optional<std::string> read_uri(const fs::path& folder, std::string_view uri
     return std::string(std::istreambuf_iterator<char>(input), {});
 }
 
-bool identity(const assets::NodeMatrix& node) {
-    constexpr std::array<float, 12> expected{1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0};
-    for (std::size_t i = 0; i < expected.size(); ++i)
-        if (std::abs(node.values[i] - expected[i]) > 1e-5f) return false;
+// NodeMatrix stores the three basis columns and translation in MSTS's
+// 3x4 row-vector layout. Apply the node, then each ancestor: glTF's global
+// transform is parent * local for column vectors, which is this same order
+// when a point is successively transformed from the leaf toward the root.
+bool transform_position(const assets::Model& model, std::int32_t node,
+                        std::array<float, 3>& position) {
+    std::size_t traversed = 0;
+    while (node >= 0) {
+        if (static_cast<std::size_t>(node) >= model.nodes.size()
+            || static_cast<std::size_t>(node) >= model.parents.size()
+            || ++traversed > model.nodes.size()) return false;
+        const auto& m = model.nodes[static_cast<std::size_t>(node)].values;
+        const auto p = position;
+        position = {
+            m[0] * p[0] + m[3] * p[1] + m[6] * p[2] + m[9],
+            m[1] * p[0] + m[4] * p[1] + m[7] * p[2] + m[10],
+            m[2] * p[0] + m[5] * p[1] + m[8] * p[2] + m[11]};
+        const auto parent = model.parents[static_cast<std::size_t>(node)];
+        if (parent >= node) return false; // importer order is parents before children
+        node = parent;
+    }
     return true;
 }
 
@@ -76,19 +93,26 @@ ModelStudioResult export_gltf_shape(const fs::path& source, const fs::path& outp
         return result;
     }
 
-    // The first milestone writes static geometry. A non-identity node needs
-    // the hierarchy-aware writer; fail instead of flattening it incorrectly.
+    // The MSTS writer currently emits one MAIN matrix and no node hierarchy.
+    // Flatten each draw's complete node transform into its vertices. This
+    // makes the static pose geometrically correct without pretending that
+    // animated pivots can be represented by this writer yet.
     for (const auto& draw : model.draws) {
         if (draw.level != 0) continue;
-        for (std::int32_t node = draw.node; node >= 0;) {
-            if (static_cast<std::size_t>(node) >= model.nodes.size() || static_cast<std::size_t>(node) >= model.parents.size()) {
-                result.error = "the model contains an invalid node hierarchy";
-                return result;
-            }
-            const auto& current = model.nodes[static_cast<std::size_t>(node)];
-            if (!identity(current)) {
-                result.error = "this first exporter accepts applied transforms only; node '" + current.name +
-                               "' or one of its parents has a transform. Apply transforms in Blender/3ds Max and export again.";
+        if (draw.node < -1 || (draw.node >= 0
+            && (static_cast<std::size_t>(draw.node) >= model.nodes.size()
+                || static_cast<std::size_t>(draw.node) >= model.parents.size()))) {
+            result.error = "the model contains an invalid node hierarchy";
+            return result;
+        }
+        std::int32_t node = draw.node;
+        std::size_t traversed = 0;
+        while (node >= 0) {
+            if (static_cast<std::size_t>(node) >= model.nodes.size()
+                || static_cast<std::size_t>(node) >= model.parents.size()
+                || ++traversed > model.nodes.size()
+                || model.parents[static_cast<std::size_t>(node)] >= node) {
+                result.error = "the model contains an invalid or cyclic node hierarchy";
                 return result;
             }
             node = model.parents[static_cast<std::size_t>(node)];
@@ -114,11 +138,17 @@ ModelStudioResult export_gltf_shape(const fs::path& source, const fs::path& outp
                     return result;
                 }
                 const auto& vertex = model.vertices[index];
+                std::array<float, 3> position{vertex.position[0], vertex.position[1], vertex.position[2]};
+                if (!transform_position(model, draw.node, position)) {
+                    result.error = "the model contains an invalid node hierarchy";
+                    return result;
+                }
                 const auto local = static_cast<std::uint32_t>(mesh.vertices.size());
                 face[corner] = local;
                 uv_face[corner] = static_cast<std::uint32_t>(mesh.uvs.size());
-                // shape_writer converts ZDS (X, Z, Y) to MSTS (X, Y, Z).
-                mesh.vertices.push_back({vertex.position[0], vertex.position[2], vertex.position[1]});
+                // Node transforms are applied in model space; shape_writer
+                // then converts ZDS (X, Z, Y) to MSTS (X, Y, Z).
+                mesh.vertices.push_back({position[0], position[2], position[1]});
                 mesh.uvs.push_back({vertex.uv[0], vertex.uv[1]});
             }
             mesh.faces.push_back(face);
@@ -147,9 +177,10 @@ ModelStudioResult export_gltf_shape(const fs::path& source, const fs::path& outp
     result.vertices = written.vertices;
     result.triangles = written.triangles;
     result.warnings = imported.warnings;
+    result.warnings.push_back("Node hierarchy transforms are baked into the exported static geometry.");
     result.warnings.push_back("MVP limitation: materials and texture images are not exported yet; the .S is untextured.");
     if (!model.animations.empty())
-        result.warnings.push_back("MVP limitation: model animations are not exported yet.");
+        result.warnings.push_back("MVP limitation: animations and moving pivots (including BarrierPivot) are not preserved; this export is a static pose.");
     if (std::any_of(model.draws.begin(), model.draws.end(), [](const assets::Draw& draw) { return draw.level != 0; }))
         result.warnings.push_back("Only the nearest LOD (level 0) was exported.");
     return result;
