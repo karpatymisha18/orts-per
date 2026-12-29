@@ -96,6 +96,15 @@ struct RouteNabDirection {
     std::uint32_t arrival_pedal = 0xFFFFFFFFu;
 };
 
+// OpenRTS crossing metadata, keyed by the WORLD LevelCr UID. Crossings
+// sharing a non-empty group name are controlled as one logical crossing.
+// kind: 0 = station crossing, 1 = line (between-stations) crossing.
+struct RouteCrossingSetting {
+    std::uint32_t uid{};
+    std::string group;
+    std::uint8_t kind = 0;
+};
+
 struct RouteDatabase {
     std::vector<RoutePoint> points;     // RoutePoints
     std::vector<StationRoute> routes;   // RouteTrainRoutes
@@ -107,6 +116,7 @@ struct RouteDatabase {
     std::vector<std::string> shown_as_normal;
     std::vector<RouteBlockSystem> block_systems; // OpenRTS editor settings, preserved in .rtsdb
     std::vector<RouteNabDirection> nab_directions; // Explicit per-direction НАБ detector wiring
+    std::vector<RouteCrossingSetting> crossing_settings; // Grouping and station/line classification by WORLD UID
     std::string error;
     [[nodiscard]] bool ok() const noexcept { return error.empty(); }
 };
