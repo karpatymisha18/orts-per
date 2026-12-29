@@ -2,7 +2,7 @@
 // Usage: openrts-model-studio <input.glb|input.gltf> [--out <folder>]
 //        [--name <shape-name>] [--scale <factor>]
 
-#include <cstdlib>
+#include <algorithm>\n#include <cctype>\n#include <cstdlib>
 #include <iostream>
 #include <string>
 #include <utility>
@@ -25,7 +25,7 @@ fs::path path_from_utf8(const std::string& value) {
 int run(const std::vector<std::string>& args) {
     if (args.empty() || args[0] == "--help" || args[0] == "-h") {
         std::cout << "OpenRTS Model Studio (MVP)\n"
-                     "Usage: openrts-model-studio <input.glb|input.gltf> [--out <folder>] "
+                     "Usage: openrts-model-studio <input.o3d|input.sco|input.cfg|input.glb|input.gltf> [--out <folder>] "
                      "[--name <shape-name>] [--scale <factor>]\n"
                      "Exports static, applied-transform geometry to MSTS .S/.SD.\n";
         return args.empty() ? 2 : 0;
@@ -45,7 +45,13 @@ int run(const std::vector<std::string>& args) {
         }
     }
 
-    const auto result = openrts::zds::export_gltf_shape(input, output, name, scale);
+    const auto ext = input.extension().string();
+    std::string lower_ext = ext;
+    std::transform(lower_ext.begin(), lower_ext.end(), lower_ext.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    const auto result = (lower_ext == ".o3d" || lower_ext == ".sco" || lower_ext == ".cfg")
+        ? openrts::zds::export_omsi_shape(input, output, name, scale)
+        : openrts::zds::export_gltf_shape(input, output, name, scale);
     if (!result.ok()) {
         std::cerr << "Model export failed: " << result.error << '\n';
         return 1;
