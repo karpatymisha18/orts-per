@@ -184,6 +184,7 @@ private:
         double warning = 0.0;
         double eta = 1.0e9;
         double release = 0.0;
+        bool station_track = false;
     };
 
     struct Heading {
