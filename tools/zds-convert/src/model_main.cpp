@@ -64,8 +64,11 @@ int wmain() {
     std::vector<std::string> args;
     for (int i = 1; i < count; ++i) {
         const int size = WideCharToMultiByte(CP_UTF8, 0, wide[i], -1, nullptr, 0, nullptr, nullptr);
-        std::string value(static_cast<std::size_t>(size > 0 ? size - 1 : 0), '\0');
-        if (size > 1) WideCharToMultiByte(CP_UTF8, 0, wide[i], -1, value.data(), size, nullptr, nullptr);
+        std::string value(static_cast<std::size_t>(size > 0 ? size : 0), '\0');
+        if (size > 0) {
+            WideCharToMultiByte(CP_UTF8, 0, wide[i], -1, value.data(), size, nullptr, nullptr);
+            value.resize(static_cast<std::size_t>(size - 1));
+        }
         args.push_back(std::move(value));
     }
     LocalFree(wide);
