@@ -247,7 +247,8 @@ void CrossingSystem::update_approach(std::span<const Train* const> trains, const
     }
     if (max_approach_ <= 0.0) return;
 
-    const auto mark_approach = [&](const std::uint32_t item, const double distance, const float speed) {
+    const auto mark_approach = [&](const std::uint32_t item, const double distance, const float speed,
+                                    const bool traversal_forward) {
         const auto found = by_rail_item_.find(item);
         if (found == by_rail_item_.end()) return;
         for (const auto uid : found->second) {
@@ -255,6 +256,10 @@ void CrossingSystem::update_approach(std::span<const Train* const> trains, const
             if (crossing == crossings_.end()) continue;
             if (distance > crossing->second.info.approach_length) continue;
             crossing->second.approach_now = true;
+            // Keep the two approach detector indications independent. A train
+            // approaching from one side must not illuminate both sides.
+            crossing->second.approach_even_now = crossing->second.approach_even_now || traversal_forward;
+            crossing->second.approach_odd_now = crossing->second.approach_odd_now || !traversal_forward;
             const double eta = distance / (std::max)(std::abs(static_cast<double>(speed)), 0.1);
             crossing->second.eta = (std::min)(crossing->second.eta, eta);
         }
@@ -291,7 +296,7 @@ void CrossingSystem::update_approach(std::span<const Train* const> trains, const
         if (lead) {
             const bool forward = direction >= 0.0f ? lead->forward() : !lead->forward();
             const auto ahead = look_ahead(network_, lead->node(), lead->offset(), forward, max_approach_, is_crossing_item);
-            for (const auto& item : ahead.items) mark_approach(item.item, item.distance, speed);
+            for (const auto& item : ahead.items) mark_approach(item.item, item.distance, speed, forward);
         }
     }
 
@@ -300,6 +305,8 @@ void CrossingSystem::update_approach(std::span<const Train* const> trains, const
     for (auto& [_, crossing] : crossings_) {
         const bool active = crossing.approach_now || crossing.occupied_now;
         crossing.info.occupied = crossing.occupied_now;
+        crossing.info.approach_even = crossing.approach_even_now;
+        crossing.info.approach_odd = crossing.approach_odd_now;
         if (active) {
             // Entering the approach section lights the crossing at once; the
             // barriers start lowering after the warning delay. A train already
