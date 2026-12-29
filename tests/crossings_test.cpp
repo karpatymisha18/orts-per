@@ -110,6 +110,8 @@ void test_approach(const formats::WagonDefinition& engine, simulation::TrackNetw
     train.add_velocity(10.0f);
     system.update(trains, 1.0);
     check(system.warned(7) && !system.closed(7), "the approach section warns at once, the barriers wait");
+    check(info->approach_distance > 0.0, "the panel receives the live distance to the crossing");
+    check(info->approach_even != info->approach_odd, "only the approached-side detector is illuminated");
 
     for (int i = 0; i < 13; ++i) system.update(trains, 1.0);
     check(system.closed(7), "14 s of warning: closed");
