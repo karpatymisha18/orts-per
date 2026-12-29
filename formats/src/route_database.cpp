@@ -176,6 +176,17 @@ RouteDatabase parse_route_database(const std::string_view bytes) {
         from.begin = block->end + 1;
         if (from.begin >= from.end) break;
     }
+    // Crossing grouping and operational classification are OpenRTS-owned
+    // metadata. A record per UID keeps merging reversible and stable.
+    for (TextRange from{0, t.size()}; const auto block = rts_find(t, "openrtscrossingsetting", from);) {
+        RouteCrossingSetting setting;
+        setting.uid = number_of(*block, "uid", 10, 0xFFFFFFFFu);
+        setting.group = text_of(*block, "group");
+        setting.kind = static_cast<std::uint8_t>(std::min<std::uint32_t>(1, number_of(*block, "kind", 10)));
+        if (setting.uid != 0xFFFFFFFFu) database.crossing_settings.push_back(std::move(setting));
+        from.begin = block->end + 1;
+        if (from.begin >= from.end) break;
+    }
     return database;
 }
 
@@ -285,6 +296,18 @@ std::string write_route_database(const std::string_view original, const RouteDat
         if (end < text.size() && text[end] == '\n') ++end;
         text.erase(begin, end - begin);
     }
+    // Replace crossing metadata as a set, avoiding duplicate/stale UIDs.
+    for (;;) {
+        const auto block = block_extent(lowered(text), "openrtscrossingsetting", 0);
+        if (!block) break;
+        auto begin = block->begin;
+        while (begin > 0 && (text[begin - 1] == ' ' || text[begin - 1] == '\t')) --begin;
+        auto end = block->end;
+        while (end < text.size() && (text[end] == ' ' || text[end] == '\t')) ++end;
+        if (end < text.size() && text[end] == '\r') ++end;
+        if (end < text.size() && text[end] == '\n') ++end;
+        text.erase(begin, end - begin);
+    }
     // The old type lines out, each with its line.
     for (;;) {
         const auto block = block_extent(lowered(text), "signaltypeshownasnormal", 0);
@@ -329,6 +352,14 @@ std::string write_route_database(const std::string_view original, const RouteDat
         text += "\tStationB ( \"" + setting.station_b + "\" )\r\n";
         text += "\tTrack ( \"" + setting.track + "\" )\r\n";
         text += "\tSystem ( " + std::to_string(setting.system == 0 ? 0 : 1) + " )\r\n";
+        text += ")\r\n";
+    }
+    // Persist the crossing's station/line class and group by WORLD UID.
+    for (const auto& setting : database.crossing_settings) {
+        text += "\r\nOpenRTSCrossingSetting (\r\n";
+        text += "\tUID ( " + std::to_string(setting.uid) + " )\r\n";
+        text += "\tGroup ( \"" + setting.group + "\" )\r\n";
+        text += "\tKind ( " + std::to_string(setting.kind == 0 ? 0 : 1) + " )\r\n";
         text += ")\r\n";
     }
     // Persist explicit НАБ wiring. IDs are TrackDatabase item IDs; the
