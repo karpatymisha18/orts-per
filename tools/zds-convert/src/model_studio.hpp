@@ -22,6 +22,11 @@ struct ModelStudioResult {
 [[nodiscard]] ModelStudioResult export_gltf_shape(const std::filesystem::path& source,
                                                    const std::filesystem::path& output_folder,
                                                    const std::string& name,
-                                                   float scale = 1.0f);\n\n[[nodiscard]] ModelStudioResult export_omsi_shape(const std::filesystem::path& source,\n                                                   const std::filesystem::path& output_folder,\n                                                   const std::string& name,\n                                                   float scale = 1.0f);
+                                                   float scale = 1.0f);
+
+[[nodiscard]] ModelStudioResult export_omsi_shape(const std::filesystem::path& source,
+                                                   const std::filesystem::path& output_folder,
+                                                   const std::string& name,
+                                                   float scale = 1.0f);
 
 } // namespace openrts::zds
