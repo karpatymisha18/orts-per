@@ -9,6 +9,7 @@
 #include <openrts/ui/text.hpp>
 
 #include <algorithm>
+#include <array>
 #include <set>
 #include <cstdio>
 #include <cstring>
@@ -474,8 +475,9 @@ struct NabEditorApp {
                 char label[32]{};
                 std::snprintf(label, sizeof(label), "#%u", uid);
                 dl->AddText(ImVec2(p.x + 7.0f, p.y + 4.0f), IM_COL32(245, 245, 245, 255), label);
-                const ImRect hit(ImVec2(p.x - 10.0f, p.y - 10.0f), ImVec2(p.x + 10.0f, p.y + 10.0f));
-                if (ImGui::IsMouseHoveringRect(hit.Min, hit.Max) && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                if (ImGui::IsMouseHoveringRect(ImVec2(p.x - 10.0f, p.y - 10.0f),
+                                               ImVec2(p.x + 10.0f, p.y + 10.0f)) &&
+                    ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
                     if (!selected_crossings.erase(uid)) selected_crossings.insert(uid);
                     ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
                 }
