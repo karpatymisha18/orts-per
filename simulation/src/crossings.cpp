@@ -245,6 +245,7 @@ void CrossingSystem::update_approach(std::span<const Train* const> trains, const
         crossing.occupied_now = false;
         crossing.approach_even_now = false;
         crossing.approach_odd_now = false;
+        crossing.info.approach_distance = -1.0;
         crossing.eta = 1.0e9;
     }
     if (max_approach_ <= 0.0) return;
@@ -262,6 +263,8 @@ void CrossingSystem::update_approach(std::span<const Train* const> trains, const
             // approaching from one side must not illuminate both sides.
             crossing->second.approach_even_now = crossing->second.approach_even_now || traversal_forward;
             crossing->second.approach_odd_now = crossing->second.approach_odd_now || !traversal_forward;
+            if (crossing->second.info.approach_distance < 0.0 || distance < crossing->second.info.approach_distance)
+                crossing->second.info.approach_distance = distance;
             const double eta = distance / (std::max)(std::abs(static_cast<double>(speed)), 0.1);
             crossing->second.eta = (std::min)(crossing->second.eta, eta);
         }
@@ -307,6 +310,7 @@ void CrossingSystem::update_approach(std::span<const Train* const> trains, const
     for (auto& [_, crossing] : crossings_) {
         const bool active = crossing.approach_now || crossing.occupied_now;
         crossing.info.occupied = crossing.occupied_now;
+        if (crossing.occupied_now) crossing.info.approach_distance = 0.0;
         crossing.info.approach_even = crossing.approach_even_now;
         crossing.info.approach_odd = crossing.approach_odd_now;
         if (active) {
@@ -456,9 +460,13 @@ void CrossingSystem::update_rts(std::span<const Train* const> trains, const doub
         const bool was_closed = crossing.info.closed;
         bool closed = false;
         bool warned = false;
+        crossing.info.approach_distance = crossing.occupied_now ? 0.0 : -1.0;
         for (const auto rail : crossing.rail_items) {
             const auto entry = marks.find(mark_key(uid, rail));
             if (entry == marks.end()) continue;
+            if (entry->second.distance >= 0.0 &&
+                (crossing.info.approach_distance < 0.0 || entry->second.distance < crossing.info.approach_distance))
+                crossing.info.approach_distance = entry->second.distance;
             if (entry->second.time < crossing.close_time || entry->second.distance < crossing.close_distance) closed = true;
             if (entry->second.time < crossing.warn_time) warned = true;
         }
@@ -1288,7 +1296,7 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
 
 void CrossingSystem::apply_server_state(const std::uint32_t uid, const std::uint8_t state, const std::uint8_t flags,
                                         const double barrier_position, const double close_remaining,
-                                        const std::uint8_t approach_directions) {
+                                        const std::uint8_t approach_directions, const double approach_distance) {
     const auto found = crossings_.find(uid);
     if (found == crossings_.end() || state > 2) return;
     auto& info = found->second.info;
@@ -1297,6 +1305,7 @@ void CrossingSystem::apply_server_state(const std::uint32_t uid, const std::uint
     info.closed = state == 2;
     info.occupied = (flags & (1u << 0)) != 0;
     info.train_approaching = (flags & (1u << 1)) != 0;
+    info.approach_distance = approach_distance;
     info.approach_even = (approach_directions & 1u) != 0;
     info.approach_odd = (approach_directions & 2u) != 0;
     info.train_in_signal_zone = (flags & (1u << 2)) != 0;
