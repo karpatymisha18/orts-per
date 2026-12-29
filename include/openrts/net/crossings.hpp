@@ -52,6 +52,7 @@ struct CrossingStatePacket {
     std::uint8_t directions{};  // CrossingDirectionFlag: even, odd, station-track
     float barrier_position{};   // 0 open .. 1 closed
     float close_remaining{};
+    float approach_distance = -1.0f; // metres; -1 when no approaching train is tracked
 };
 
 [[nodiscard]] inline Bytes encode_crossing_command(const CrossingCommand& command) {
@@ -82,6 +83,7 @@ struct CrossingStatePacket {
     w.u8(state.directions);
     w.f32(state.barrier_position);
     w.f32(state.close_remaining);
+    w.f32(state.approach_distance);
     return w.take();
 }
 
@@ -94,8 +96,9 @@ struct CrossingStatePacket {
     out.directions = r.u8();
     out.barrier_position = r.f32();
     out.close_remaining = r.f32();
+    if (r.ok() && !r.at_end()) out.approach_distance = r.f32();
     if (!r.ok() || !r.at_end() || out.uid == 0 || out.state > 2 ||
-        out.barrier_position < 0.0f || out.barrier_position > 1.0f || out.close_remaining < 0.0f)
+        out.barrier_position < 0.0f || out.barrier_position > 1.0f || out.close_remaining < 0.0f || out.approach_distance < -1.0f)
         return std::nullopt;
     return out;
 }
