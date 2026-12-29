@@ -44,6 +44,10 @@ ModelStudioResult export_gltf_shape(const fs::path& source, const fs::path& outp
         result.error = "scale must be a finite number greater than zero";
         return result;
     }
+    if (requested_name.find_first_of("/\\\\") != std::string::npos || requested_name == "." || requested_name == "..") {
+        result.error = "shape name must be a file name without folder separators";
+        return result;
+    }
 
     std::ifstream input(source, std::ios::binary);
     if (!input) {
@@ -144,7 +148,7 @@ ModelStudioResult export_gltf_shape(const fs::path& source, const fs::path& outp
     result.warnings.push_back("MVP limitation: materials and texture images are not exported yet; the .S is untextured.");
     if (!model.animations.empty())
         result.warnings.push_back("MVP limitation: model animations are not exported yet.");
-    if (model.draws.size() > static_model.meshes.size())
+    if (std::any_of(model.draws.begin(), model.draws.end(), [](const assets::Draw& draw) { return draw.level != 0; }))
         result.warnings.push_back("Only the nearest LOD (level 0) was exported.");
     return result;
 }
