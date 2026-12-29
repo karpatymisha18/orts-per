@@ -320,8 +320,8 @@ void CrossingSystem::update_approach(std::span<const Train* const> trains, const
         const bool active = crossing.approach_now || crossing.occupied_now;
         crossing.info.occupied = crossing.occupied_now;
         if (crossing.occupied_now) crossing.info.approach_distance = 0.0;
-        crossing.info.approach_even = crossing.approach_even_now;
-        crossing.info.approach_odd = crossing.approach_odd_now;
+        if (crossing.approach_even_now) crossing.sensor_even_held = true;
+        if (crossing.approach_odd_now) crossing.sensor_odd_held = true;
         if (active) {
             // Entering the approach section lights the crossing at once; the
             // barriers start lowering after the warning delay. A train already
@@ -353,6 +353,8 @@ void CrossingSystem::update_approach(std::span<const Train* const> trains, const
                 crossing.info.warned = false;
                 crossing.info.closed = false;
                 crossing.info.state = CrossingState::open;
+                crossing.sensor_even_held = false;
+                crossing.sensor_odd_held = false;
             } else {
                 crossing.info.warned = true;
                 crossing.info.state = crossing.info.closed ? CrossingState::closed : CrossingState::warned;
@@ -362,7 +364,14 @@ void CrossingSystem::update_approach(std::span<const Train* const> trains, const
             crossing.info.warned = false;
             crossing.info.closed = false;
             crossing.info.state = CrossingState::open;
+            crossing.sensor_even_held = false;
+            crossing.sensor_odd_held = false;
         }
+        // Detector lamps are latched to the occupied approach block. They do
+        // not follow a one-frame look-ahead hit: retain the detected direction
+        // until the train has cleared the crossing and the release timer expires.
+        crossing.info.approach_even = crossing.sensor_even_held;
+        crossing.info.approach_odd = crossing.sensor_odd_held;
     }
 }
 
@@ -480,8 +489,14 @@ void CrossingSystem::update_rts(std::span<const Train* const> trains, const doub
             if (entry->second.time < crossing.warn_time) warned = true;
         }
         crossing.info.occupied = crossing.occupied_now;
-        crossing.info.approach_even = crossing.approach_even_now;
-        crossing.info.approach_odd = crossing.approach_odd_now;
+        if (crossing.approach_even_now) crossing.sensor_even_held = true;
+        if (crossing.approach_odd_now) crossing.sensor_odd_held = true;
+        if (!closed && !warned && !crossing.occupied_now) {
+            crossing.sensor_even_held = false;
+            crossing.sensor_odd_held = false;
+        }
+        crossing.info.approach_even = crossing.sensor_even_held;
+        crossing.info.approach_odd = crossing.sensor_odd_held;
         crossing.info.closed = closed;
         if (closed && !was_closed) crossing.closing_flash_remaining = 8.0;
         // openRTS's CrossingState has no "closed without warning": every
