@@ -155,11 +155,11 @@ void test_rts(const formats::WagonDefinition& engine, simulation::TrackNetwork& 
     system.update(trains, 1.0);
     check(system.warned(7) && !system.closed(7), "500 m at 10 m/s: 50 s, warned but not closed");
 
-    check(train.place(network, 1, 760.0, true, &error), "RTS train placed at 760 m: " + error);
+    check(train.place(network, 1, 820.0, true, &error), "RTS line-crossing train placed at 820 m: " + error);
     train.add_velocity(10.0f);
     system.update(trains, 1.0);
-    check(system.closed(7), "24 s and 240 m: closed by the route's LevelCrParameters");
-    check(system.warned(7), "RTS mode: closed also reports warned, as openRTS's state model does");
+    check(system.closed(7), "a line crossing closes automatically from train approach without a dispatcher route");
+    check(system.warned(7), "line crossing reports warning while automatically closed");
 
     check(train.place(network, 1, 500.0, true, &error), "RTS train stopped before the crossing: " + error);
     train.add_velocity(-10.0f);
