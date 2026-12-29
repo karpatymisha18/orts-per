@@ -78,6 +78,7 @@ struct CrossingInfo {
     double half_width{};      // m, the crossing's half width over the road
     double barrier_time{};    // s, the gates' swing, from the route in RTS mode
     bool train_approaching = false;
+    double approach_distance = -1.0; // nearest train-front distance to the crossing, metres
     bool approach_even = false;
     bool approach_odd = false;
     bool train_in_signal_zone = false;
@@ -127,7 +128,8 @@ public:
     void set_barrier_position(std::uint32_t uid, double position);
     void set_route_reserved_items(std::span<const std::uint32_t> rail_items);
     void apply_server_state(std::uint32_t uid, std::uint8_t state, std::uint8_t flags, double barrier_position,
-                            double close_remaining, std::uint8_t approach_directions = 0);
+                            double close_remaining, std::uint8_t approach_directions = 0,
+                            double approach_distance = -1.0);
     [[nodiscard]] std::vector<std::uint32_t> ids() const;
     // One step after the trains moved
     // sections, latches the crossing closed, and releases it after the
