@@ -1623,7 +1623,7 @@ private:
             if (panel.panels_hint_until < 0.0) panel.panels_hint_until = ImGui::GetTime() + 10.0;
             draw_fps_counter(panel);
             draw_world_clock(panel, clock);
-            scene.draw_service_panels();
+            scene.draw_service_panels(camera);
             if (key_hints() && ImGui::GetTime() < panel.panels_hint_until && !panel.game_menu.open) {
                 const char* text = tr("Esc: the menu; Shift+Esc: the openRTS panel and the DLL cab window");
                 auto* list = ImGui::GetForegroundDrawList();
@@ -1635,7 +1635,7 @@ private:
         }
         draw_fps_counter(panel);
         draw_world_clock(panel, clock);
-        scene.draw_service_panels();
+        scene.draw_service_panels(camera);
         if (capture_panel() >= 0) {
             ImGui::SetNextWindowPos({8.0f, 8.0f}, ImGuiCond_Always);
             ImGui::SetNextWindowSize({680.0f, ImGui::GetIO().DisplaySize.y - 16.0f}, ImGuiCond_Always);
