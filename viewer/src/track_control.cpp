@@ -823,6 +823,22 @@ void TrackControl::draw_map(TrainView& trains, const simulation::SignalSystem* s
         }
     }
     map_.labels.clear();
+    // Keep crossing names in the map's collision-managed label layer, not
+    // only as tiny mark captions: names remain readable when zoomed out and
+    // are laid out alongside station/train/radio-zone labels.
+    if (network_actions_.crossing_marks) {
+        for (const auto& crossing : network_actions_.crossing_marks()) {
+            const std::string label = (crossing.name.empty() ? std::string("Переїзд") : crossing.name) +
+                                      "  #" + std::to_string(crossing.state.uid);
+            const ImU32 colour = crossing.state.state == 2 ? IM_COL32(190, 25, 25, 255)
+                                 : crossing.state.state == 1 ? IM_COL32(160, 105, 0, 255)
+                                                             : IM_COL32(20, 115, 45, 255);
+            map_.labels.push_back({.at = {.tile_x = crossing.point.tile_x, .tile_z = crossing.point.tile_z,
+                                          .x = crossing.point.x, .z = crossing.point.z},
+                                   .text = label, .colour = colour,
+                                   .priority = trackmap::label_priority::owner + 2});
+        }
+    }
     map_.selected_train = selected_;
     map_.selected_signal = selected_signal_;
     // Electrification: each stretch in its supply type's colour (the
