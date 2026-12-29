@@ -74,6 +74,7 @@ void test_crossing_station_flag_roundtrip() {
         .directions = static_cast<std::uint8_t>(net::crossing_even_direction | net::crossing_station),
         .barrier_position = 0.5f,
         .close_remaining = 2.0f,
+        .approach_distance = 321.0f,
     };
     const auto decoded = net::decode_crossing_state(net::encode_crossing_state(source));
     check(decoded.has_value(), "station crossing state packet decodes");
@@ -82,6 +83,8 @@ void test_crossing_station_flag_roundtrip() {
               "station/line classification survives network serialization");
         check((decoded->directions & net::crossing_even_direction) != 0,
               "direction indication survives with station classification");
+        check(std::abs(decoded->approach_distance - 321.0f) < 1e-4f,
+              "live train distance survives crossing state network serialization");
     }
 }
 
