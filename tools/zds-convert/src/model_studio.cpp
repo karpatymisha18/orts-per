@@ -8,7 +8,7 @@
 #include <iterator>
 #include <string_view>
 
-#include <openrts/assets/gltf_import.hpp>
+#include <openrts/assets/gltf_import.hpp>\n\n#include "omsi_import.hpp"
 #include <openrts/formats/zds_scenery.hpp>
 
 #include "shape_writer.hpp"
