@@ -288,9 +288,19 @@ void CrossingSystem::update_approach(std::span<const Train* const> trains, const
         const float speed = train->cars().front().velocity; // towards the train front
         const auto front = train->front_end();
         const auto rear = train->rear_end();
-        if (rear) {
-            const auto under = look_ahead(network_, rear->node(), rear->offset(), rear->forward(), train->length(), is_crossing_item);
-            for (const auto& item : under.items) mark_occupied(item.item);
+        // Determine occupation from every car's actual track position, not
+        // from a single consist end. A long train, a backing move, or a car
+        // straddling a node boundary must still occupy the crossing.
+        const auto centres = train->car_centres();
+        for (std::size_t car = 0; car < centres.size() && car < train->cars().size(); ++car) {
+            const auto& centre = centres[car];
+            const auto* definition = train->cars()[car].definition;
+            const double half_length = definition ? static_cast<double>(definition->length) * 0.5 : 10.0;
+            const double extent = (std::max)(5.0, half_length + 5.0);
+            for (const bool forward : {centre.forward(), !centre.forward()}) {
+                const auto under = look_ahead(network_, centre.node(), centre.offset(), forward, extent, is_crossing_item);
+                for (const auto& item : under.items) mark_occupied(item.item);
+            }
         }
 
         // A train that has not moved since it appeared has no side to look
@@ -456,14 +466,24 @@ void CrossingSystem::update_rts(std::span<const Train* const> trains, const doub
                 mark_direction(item.item, traversal_forward);
             }
         }
-        if (rear) {
-            const auto under =
-                look_ahead(network_, rear->node(), rear->offset(), rear->forward(), train->length(), is_crossing_item);
-            for (const auto& item : under.items) {
-                mark_occupied(item.item);
-                if (way != 0.0f) {
-                    const bool traversal_forward = way > 0.0f && front ? front->forward() : !rear->forward();
-                    mark_direction(item.item, traversal_forward);
+        // Occupancy is measured at each car centre in both track directions.
+        // This is independent of signal/approach marks: a train physically on
+        // the crossing always demands closure, even if no protecting signal
+        // was matched or the consist is backing across a node boundary.
+        const auto centres = train->car_centres();
+        for (std::size_t car = 0; car < centres.size() && car < train->cars().size(); ++car) {
+            const auto& centre = centres[car];
+            const auto* definition = train->cars()[car].definition;
+            const double half_length = definition ? static_cast<double>(definition->length) * 0.5 : 10.0;
+            const double extent = (std::max)(5.0, half_length + 5.0);
+            for (const bool forward : {centre.forward(), !centre.forward()}) {
+                const auto under = look_ahead(network_, centre.node(), centre.offset(), forward, extent, is_crossing_item);
+                for (const auto& item : under.items) {
+                    mark_occupied(item.item);
+                    if (way != 0.0f) {
+                        const bool traversal_forward = way > 0.0f && front ? front->forward() : rear ? !rear->forward() : forward;
+                        mark_direction(item.item, traversal_forward);
+                    }
                 }
             }
         }
