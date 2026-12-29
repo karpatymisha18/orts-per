@@ -193,6 +193,9 @@ struct NabEditorApp {
     std::set<std::uint32_t> selected_crossings;
     std::array<char, 128> crossing_group_name{};
     int crossing_kind = 1;
+    std::int32_t selected_signal_unit = -1;
+    std::array<char, 192> signal_name{};
+    std::array<char, 96> signal_aspect{};
     bool changed = false;
     bool loaded = false;
 
@@ -449,13 +452,29 @@ struct NabEditorApp {
             const auto p = screen(node.x, node.z);
             dl->AddCircleFilled(p, 3.4f, IM_COL32(240, 220, 125, 255));
         }
+        const auto item_units = openrts::formats::rts_signal_units(network->database(), database);
         for (const auto& signal : track.signals) {
             if (signal.piece >= track.pieces.size()) continue;
             const auto point = track.point(signal.piece, signal.offset);
             const auto p = screen(point[0], point[1]);
-            dl->AddCircleFilled(p, 4.0f, IM_COL32(245, 95, 95, 255));
-            if (!signal.name.empty())
-                dl->AddText(ImVec2(p.x + 4.0f, p.y - 12.0f), IM_COL32(255, 225, 225, 255), signal.name.c_str());
+            std::int32_t unit_index = -1;
+            for (const auto item : signal.items)
+                if (item < item_units.size() && item_units[item] >= 0) { unit_index = item_units[item]; break; }
+            const bool selected = unit_index >= 0 && unit_index == selected_signal_unit;
+            if (selected) dl->AddCircle(p, 9.0f, IM_COL32(255, 235, 120, 255), 0, 2.0f);
+            dl->AddCircleFilled(p, 4.5f, IM_COL32(245, 95, 95, 255));
+            const auto& label = unit_index >= 0 && static_cast<std::size_t>(unit_index) < database.signal_units.size()
+                ? database.signal_units[static_cast<std::size_t>(unit_index)].name : signal.name;
+            if (!label.empty())
+                dl->AddText(ImVec2(p.x + 4.0f, p.y - 12.0f), IM_COL32(255, 225, 225, 255), label.c_str());
+            if (unit_index >= 0 && ImGui::IsMouseHoveringRect(ImVec2(p.x - 9.0f, p.y - 9.0f),
+                    ImVec2(p.x + 9.0f, p.y + 9.0f)) && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                selected_signal_unit = unit_index;
+                const auto& unit = database.signal_units[static_cast<std::size_t>(unit_index)];
+                std::snprintf(signal_name.data(), signal_name.size(), "%s", unit.name.c_str());
+                std::snprintf(signal_aspect.data(), signal_aspect.size(), "%s", unit.default_aspect.c_str());
+                ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+            }
         }
         // LevelCr objects are placed on the same TDB geometry as the server.
         // Click a marker to include/exclude its WORLD UID from the group edit.
@@ -491,6 +510,26 @@ struct NabEditorApp {
             ImGui::Text("Помаранчевий — ділянки TDB, які не потрапили до жодного розпізнаного перегону.");
             ImGui::Text("Жовті вузли — стрілки; червоні точки — сигнали.");
             ImGui::EndTooltip();
+        }
+        ImGui::Separator();
+        ImGui::Text("Редагування сигналу на схемі");
+        if (selected_signal_unit >= 0 && static_cast<std::size_t>(selected_signal_unit) < database.signal_units.size()) {
+            auto& unit = database.signal_units[static_cast<std::size_t>(selected_signal_unit)];
+            bool edited = false;
+            ImGui::SetNextItemWidth(220.0f);
+            edited |= ImGui::InputText("Літера сигналу", signal_name.data(), signal_name.size());
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(150.0f);
+            edited |= ImGui::InputText("DefaultAspect", signal_aspect.data(), signal_aspect.size());
+            if (edited) {
+                unit.name = signal_name.data();
+                unit.default_aspect = signal_aspect.data();
+                changed = true;
+            }
+            ImGui::SameLine();
+            ImGui::TextDisabled("RTSDB SignalUnit #%d", selected_signal_unit);
+        } else {
+            ImGui::TextDisabled("Клацніть червоний сигнал на схемі, щоб редагувати його RTSDB SignalUnit.");
         }
         ImGui::Separator();
         ImGui::Text("Редагування переїздів безпосередньо на схемі");
