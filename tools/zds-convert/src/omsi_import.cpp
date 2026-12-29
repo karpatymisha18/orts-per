@@ -1,6 +1,10 @@
 #include "omsi_import.hpp"
 
-#include <algorithm>\n#include <array>\n#include <bit>\n#include <cctype>\n#include <utility>
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cctype>
+#include <utility>
 #include <cmath>
 #include <cstdint>
 #include <fstream>
