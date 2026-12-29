@@ -1,8 +1,10 @@
 // OpenRTS Model Studio: first command-line export milestone.
-// Usage: openrts-model-studio <input.glb|input.gltf> [--out <folder>]
+// Usage: openrts-model-studio <input.o3d|input.sco|input.cfg|input.glb|input.gltf> [--out <folder>]
 //        [--name <shape-name>] [--scale <factor>]
 
-#include <algorithm>\n#include <cctype>\n#include <cstdlib>
+#include <algorithm>
+#include <cctype>
+#include <cstdlib>
 #include <iostream>
 #include <string>
 #include <utility>
@@ -27,7 +29,7 @@ int run(const std::vector<std::string>& args) {
         std::cout << "OpenRTS Model Studio (MVP)\n"
                      "Usage: openrts-model-studio <input.o3d|input.sco|input.cfg|input.glb|input.gltf> [--out <folder>] "
                      "[--name <shape-name>] [--scale <factor>]\n"
-                     "Exports static, applied-transform geometry to MSTS .S/.SD.\n";
+                     "Imports OMSI 2 O3D/SCO/CFG directly, or GLB/glTF, and exports MSTS .S/.SD.\n";
         return args.empty() ? 2 : 0;
     }
 
