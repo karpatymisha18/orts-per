@@ -7,6 +7,7 @@
 #include <fstream>
 #include <iterator>
 #include <string_view>
+#include <utility>
 
 #include <openrts/assets/gltf_import.hpp>
 #include <openrts/formats/zds_scenery.hpp>
