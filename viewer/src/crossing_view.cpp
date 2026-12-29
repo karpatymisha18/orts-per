@@ -263,7 +263,7 @@ void CrossingView::update(const float elapsed, const std::vector<renderer::Strea
 void CrossingView::draw_panel(bool* open, std::function<bool(std::uint32_t, net::CrossingCommandKind)> send_command) {
 #ifdef OPENRTS_HAS_IMGUI
     ImGui::SetNextWindowPos(ImVec2(18.0f, 58.0f), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(410.0f, 500.0f), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(690.0f, 650.0f), ImGuiCond_FirstUseEver);
     if (!ImGui::Begin(ui::tr("Crossing control###crossing_control"), open)) {
         ImGui::End();
         return;
@@ -332,54 +332,81 @@ void CrossingView::draw_panel(bool* open, std::function<bool(std::uint32_t, net:
     ImGui::SameLine();
     ImGui::TextDisabled("%s", info->manual ? ui::tr("MANUAL") : ui::tr("AUTO"));
 
-    // Live plan-view: tracks, road, warning lamps, approach detectors and
-    // barrier arms. The arm angle follows the same animated gate position
-    // that drives the 3-D model.
+    // Industrial ЩПС-2000 style mimic panel. The left and right approach
+    // detectors are independent: only the side from which the train approaches
+    // is illuminated. The centre occupancy lamp is driven by the train body.
     const ImVec2 origin = ImGui::GetCursorScreenPos();
-    constexpr float width = 360.0f;
-    constexpr float height = 116.0f;
+    constexpr float width = 640.0f;
+    constexpr float height = 218.0f;
     ImDrawList* draw = ImGui::GetWindowDrawList();
-    const float road_x = origin.x + width * 0.52f;
-    const auto tracks = (std::max)(object.crossing_tracks, 1u);
-    for (std::uint32_t i = 0; i < tracks; ++i) {
-        const float y = origin.y + 22.0f + static_cast<float>(i) * (tracks > 2 ? 15.0f : 22.0f);
-        draw->AddLine(ImVec2(origin.x + 10.0f, y), ImVec2(origin.x + width - 10.0f, y),
-                      IM_COL32(185, 195, 205, 255), 3.0f);
-        draw->AddLine(ImVec2(origin.x + 10.0f, y + 4.0f), ImVec2(origin.x + width - 10.0f, y + 4.0f),
-                      IM_COL32(105, 115, 125, 255), 1.0f);
-    }
-    draw->AddLine(ImVec2(road_x, origin.y + 5.0f), ImVec2(road_x, origin.y + height - 5.0f),
-                  IM_COL32(205, 165, 95, 255), 12.0f);
-    draw->AddLine(ImVec2(road_x - 5.0f, origin.y + 5.0f), ImVec2(road_x - 5.0f, origin.y + height - 5.0f),
-                  IM_COL32(245, 245, 245, 180), 1.0f);
-    draw->AddLine(ImVec2(road_x + 5.0f, origin.y + 5.0f), ImVec2(road_x + 5.0f, origin.y + height - 5.0f),
-                  IM_COL32(245, 245, 245, 180), 1.0f);
+    const float mid_x = origin.x + width * 0.5f;
+    const float track_y = origin.y + 104.0f;
+    const float road_y = origin.y + 104.0f;
     const bool warning = info->warned || info->closed || crossing.gates > 0.001f;
-    const ImU32 lamp_on = warning ? IM_COL32(255, 35, 30, 255) : IM_COL32(65, 20, 20, 255);
-    draw->AddCircleFilled(ImVec2(road_x - 20.0f, origin.y + 12.0f), 6.0f,
-                          warning && crossing.lights >= 0.5f ? lamp_on : IM_COL32(65, 20, 20, 255));
-    draw->AddCircleFilled(ImVec2(road_x + 20.0f, origin.y + 12.0f), 6.0f,
-                          warning && crossing.lights < 0.5f ? lamp_on : IM_COL32(65, 20, 20, 255));
-    const float gate_y = origin.y + height - 18.0f;
-    const float gate_dx = 70.0f * (1.0f - crossing.gates);
-    draw->AddCircleFilled(ImVec2(road_x - 30.0f, gate_y), 4.0f, IM_COL32(230, 230, 230, 255));
-    draw->AddLine(ImVec2(road_x - 30.0f, gate_y), ImVec2(road_x - 30.0f - gate_dx, gate_y - 24.0f * crossing.gates),
-                  IM_COL32(245, 220, 180, 255), 4.0f);
-    draw->AddCircleFilled(ImVec2(road_x + 30.0f, gate_y), 4.0f, IM_COL32(230, 230, 230, 255));
-    draw->AddLine(ImVec2(road_x + 30.0f, gate_y), ImVec2(road_x + 30.0f + gate_dx, gate_y - 24.0f * crossing.gates),
-                  IM_COL32(245, 220, 180, 255), 4.0f);
-    const ImU32 detector_colour = info->train_approaching ? IM_COL32(255, 175, 35, 255) : IM_COL32(65, 115, 155, 255);
-    draw->AddRectFilled(ImVec2(origin.x + 12.0f, origin.y + height - 13.0f),
-                        ImVec2(origin.x + 28.0f, origin.y + height - 3.0f), detector_colour);
-    draw->AddRectFilled(ImVec2(origin.x + width - 28.0f, origin.y + height - 13.0f),
-                        ImVec2(origin.x + width - 12.0f, origin.y + height - 3.0f), detector_colour);
+    const ImU32 panel_bg = IM_COL32(24, 31, 36, 255);
+    draw->AddRectFilled(origin, ImVec2(origin.x + width, origin.y + height), panel_bg, 5.0f);
+    draw->AddRect(origin, ImVec2(origin.x + width, origin.y + height), IM_COL32(95, 112, 119, 255), 1.0f, 0, 1.0f);
+    draw->AddText(ImVec2(origin.x + 14.0f, origin.y + 10.0f), IM_COL32(220, 225, 225, 255), "ЩПС-2000  /  ПЕРЕЇЗДНА СИГНАЛІЗАЦІЯ");
+    draw->AddLine(ImVec2(origin.x + 22.0f, track_y - 5.0f), ImVec2(origin.x + width - 22.0f, track_y - 5.0f),
+                  IM_COL32(185, 193, 198, 255), 4.0f);
+    draw->AddLine(ImVec2(origin.x + 22.0f, track_y + 5.0f), ImVec2(origin.x + width - 22.0f, track_y + 5.0f),
+                  IM_COL32(185, 193, 198, 255), 4.0f);
+    // Road crosses the railway at right angles.
+    draw->AddLine(ImVec2(mid_x, origin.y + 48.0f), ImVec2(mid_x, origin.y + 180.0f),
+                  IM_COL32(174, 145, 102, 255), 22.0f);
+    draw->AddLine(ImVec2(mid_x - 8.0f, origin.y + 48.0f), ImVec2(mid_x - 8.0f, origin.y + 180.0f),
+                  IM_COL32(235, 225, 205, 170), 1.0f);
+    draw->AddLine(ImVec2(mid_x + 8.0f, origin.y + 48.0f), ImVec2(mid_x + 8.0f, origin.y + 180.0f),
+                  IM_COL32(235, 225, 205, 170), 1.0f);
+    // Approach section rails and two directional sensor lamps.
+    const auto sensor = [&](float x, const char* caption, bool active, bool toward_centre) {
+        const ImU32 colour = active ? IM_COL32(255, 174, 38, 255) : IM_COL32(48, 62, 69, 255);
+        const float y = origin.y + 69.0f;
+        draw->AddCircleFilled(ImVec2(x, y), 10.0f, colour);
+        draw->AddCircle(ImVec2(x, y), 10.0f, IM_COL32(180, 190, 194, 255), 0, 1.5f);
+        draw->AddText(ImVec2(x - 34.0f, y - 25.0f), IM_COL32(215, 222, 224, 255), caption);
+        const float end_x = toward_centre ? mid_x - 28.0f : mid_x + 28.0f;
+        draw->AddLine(ImVec2(x, track_y), ImVec2(end_x, track_y),
+                      active ? IM_COL32(255, 174, 38, 255) : IM_COL32(83, 96, 102, 255), 5.0f);
+    };
+    sensor(origin.x + 112.0f, "ДАТЧИК А", info->approach_even, true);
+    sensor(origin.x + width - 112.0f, "ДАТЧИК Б", info->approach_odd, false);
+    // Train marker is only placed on the side whose detector is active; when
+    // occupied, it is drawn directly over the crossing.
+    const float train_x = info->occupied ? mid_x : info->approach_even ? origin.x + 270.0f
+                              : info->approach_odd ? origin.x + width - 270.0f : -1.0f;
+    if (train_x >= 0.0f) {
+        const ImU32 train_colour = IM_COL32(255, 210, 72, 255);
+        draw->AddRectFilled(ImVec2(train_x - 22.0f, track_y - 12.0f), ImVec2(train_x + 22.0f, track_y + 12.0f),
+                            train_colour, 3.0f);
+        draw->AddRect(ImVec2(train_x - 22.0f, track_y - 12.0f), ImVec2(train_x + 22.0f, track_y + 12.0f),
+                      IM_COL32(35, 40, 42, 255), 0, 0, 1.5f);
+        draw->AddLine(ImVec2(train_x - 12.0f, track_y - 8.0f), ImVec2(train_x - 12.0f, track_y + 8.0f),
+                      IM_COL32(45, 55, 60, 255), 2.0f);
+        draw->AddLine(ImVec2(train_x + 12.0f, track_y - 8.0f), ImVec2(train_x + 12.0f, track_y + 8.0f),
+                      IM_COL32(45, 55, 60, 255), 2.0f);
+    }
+    const ImU32 red_on = warning ? IM_COL32(255, 35, 28, 255) : IM_COL32(55, 24, 24, 255);
+    draw->AddCircleFilled(ImVec2(mid_x - 26.0f, origin.y + 42.0f), 7.0f,
+                          warning && crossing.lights >= 0.5f ? red_on : IM_COL32(55, 24, 24, 255));
+    draw->AddCircleFilled(ImVec2(mid_x + 26.0f, origin.y + 42.0f), 7.0f,
+                          warning && crossing.lights < 0.5f ? red_on : IM_COL32(55, 24, 24, 255));
+    const float gate_y = origin.y + 151.0f;
+    const float gate_dx = 64.0f * (1.0f - crossing.gates);
+    draw->AddCircleFilled(ImVec2(mid_x - 40.0f, gate_y), 5.0f, IM_COL32(225, 225, 225, 255));
+    draw->AddLine(ImVec2(mid_x - 40.0f, gate_y), ImVec2(mid_x - 40.0f - gate_dx, gate_y - 18.0f * crossing.gates),
+                  IM_COL32(235, 220, 185, 255), 5.0f);
+    draw->AddCircleFilled(ImVec2(mid_x + 40.0f, gate_y), 5.0f, IM_COL32(225, 225, 225, 255));
+    draw->AddLine(ImVec2(mid_x + 40.0f, gate_y), ImVec2(mid_x + 40.0f + gate_dx, gate_y - 18.0f * crossing.gates),
+                  IM_COL32(235, 220, 185, 255), 5.0f);
+    draw->AddText(ImVec2(origin.x + 18.0f, origin.y + 188.0f), IM_COL32(200, 210, 214, 255),
+                  info->occupied ? "ПОЇЗД НА ПЕРЕЇЗДІ" : info->approach_even ? "ПОЇЗД: НАБЛИЖЕННЯ З БОКУ А"
+                  : info->approach_odd ? "ПОЇЗД: НАБЛИЖЕННЯ З БОКУ Б" : "КОЛІЯ ВІЛЬНА");
     ImGui::Dummy(ImVec2(width, height));
-    ImGui::TextDisabled("%s: %s    %s: %s", ui::tr("Approach sensors"),
-                        info->train_approaching ? ui::tr("ACTIVE") : ui::tr("clear"),
-                        ui::tr("Train on crossing"), info->occupied ? ui::tr("YES") : ui::tr("NO"));
-    ImGui::TextDisabled("%s: %s    %s: %s", ui::tr("Even direction"),
-                        info->approach_even ? ui::tr("ACTIVE") : ui::tr("clear"),
-                        ui::tr("Odd direction"), info->approach_odd ? ui::tr("ACTIVE") : ui::tr("clear"));
+    ImGui::TextDisabled("Датчик А: %s    Датчик Б: %s    Поїзд на переїзді: %s",
+                        info->approach_even ? "СПРАЦЮВАВ" : "ВІЛЬНИЙ",
+                        info->approach_odd ? "СПРАЦЮВАВ" : "ВІЛЬНИЙ",
+                        info->occupied ? "ТАК" : "НІ");
     ImGui::TextDisabled("%s: %.0f%%    %s: %.1f s", ui::tr("Barrier position"),
                         crossing.gates * 100.0f, ui::tr("Close timer"), info->close_remaining);
     if (info->route_reserved || info->train_in_signal_zone || info->protected_by_train)
