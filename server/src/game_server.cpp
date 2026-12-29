@@ -5250,9 +5250,16 @@ void GameServer::set_content(const core::Vfs* vfs, core::VirtualPath route, cons
                 if (object.kind != formats::WorldObjectKind::level_crossing) continue;
                 // Trust the parsed world-object type, not the shape filename:
                 // routes may use different crossing model names.
-                if (std::any_of(object.rail_items.begin(), object.rail_items.end(),
-                                [&](const std::uint32_t item) { return station_crossing_items.contains(item); }))
-                    impl_->station_crossings.insert(object.uid);
+                bool station_crossing = std::any_of(object.rail_items.begin(), object.rail_items.end(),
+                    [&](const std::uint32_t item) { return station_crossing_items.contains(item); });
+                // Explicit editor classification overrides the platform-based
+                // default, so an operator can mark an exceptional location.
+                if (database) {
+                    const auto setting = std::find_if(database->crossing_settings.begin(), database->crossing_settings.end(),
+                        [&](const auto& value) { return value.uid == object.uid; });
+                    if (setting != database->crossing_settings.end()) station_crossing = setting->kind == 0;
+                }
+                if (station_crossing) impl_->station_crossings.insert(object.uid);
                 impl_->crossings->add(object);
                 ++crossing_objects;
             }
