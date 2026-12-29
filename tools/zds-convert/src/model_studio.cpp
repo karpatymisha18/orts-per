@@ -74,12 +74,18 @@ ModelStudioResult export_gltf_shape(const fs::path& source, const fs::path& outp
     // the hierarchy-aware writer; fail instead of flattening it incorrectly.
     for (const auto& draw : model.draws) {
         if (draw.level != 0) continue;
-        if (draw.node >= 0 && static_cast<std::size_t>(draw.node) < model.nodes.size()
-            && !identity(model.nodes[static_cast<std::size_t>(draw.node)])) {
-            result.error = "this first exporter accepts applied transforms only; node '" +
-                           model.nodes[static_cast<std::size_t>(draw.node)].name +
-                           "' has a transform. Apply transforms in Blender/3ds Max and export again.";
-            return result;
+        for (std::int32_t node = draw.node; node >= 0;) {
+            if (static_cast<std::size_t>(node) >= model.nodes.size() || static_cast<std::size_t>(node) >= model.parents.size()) {
+                result.error = "the model contains an invalid node hierarchy";
+                return result;
+            }
+            const auto& current = model.nodes[static_cast<std::size_t>(node)];
+            if (!identity(current)) {
+                result.error = "this first exporter accepts applied transforms only; node '" + current.name +
+                               "' or one of its parents has a transform. Apply transforms in Blender/3ds Max and export again.";
+                return result;
+            }
+            node = model.parents[static_cast<std::size_t>(node)];
         }
     }
 
