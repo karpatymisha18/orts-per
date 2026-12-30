@@ -30,6 +30,7 @@
 #include <openrts/net/packages.hpp>
 #include <openrts/net/play.hpp>
 #include <openrts/net/world.hpp>
+#include <openrts/simulation/joint_items.hpp>
 #include <openrts/simulation/track_traveller.hpp>
 #include <openrts/simulation/ponab.hpp>
 #include <openrts/simulation/signals.hpp>
@@ -94,6 +95,11 @@ constexpr std::uint16_t kind_loose = 3;
 constexpr double look_range = 3000.0;
 // Without a place for this long a train's extrapolation stops (rts1.exe: 5 s).
 constexpr double place_timeout = 5.0;
+// A player's train stopped for the others when his connection was lost:
+// back with its speed then when he comes back within this many seconds
+// (request 2026-12-23-8, testers: a game ended by a crash, the train back
+// standing), later standing.
+constexpr double owner_back_reach = 300.0;
 // The fast motion of a train the server runs: 10 times a second, as an
 // openRTS player sends his own by TCP (net_session.cpp).
 constexpr double motion_every = 0.1;
@@ -472,11 +478,25 @@ struct GameServer::Train {
         net::Bytes doors;
     } looks;
     double next_values = 0.0, next_view = 0.0, next_view_whole = 0.0, next_cars = 0.0;
+    // A coupling's items that take time, on a train the server runs: an end
+    // cock opened for its test shut again (joint_item::cocks_shut), a
+    // coupling fixed (joint_item::repair), at `at` on the server's clock.
+    struct JointTimer {
+        std::uint32_t car{};
+        bool front = false;
+        int item{};
+        double at{};
+    };
+    std::vector<JointTimer> joint_timers;
     std::uint32_t owner{};                  // user id, 0 none
     std::uint32_t number{};
     bool category_by_hand = false;          // record.subtype set by hand (set_category), not by its number and cars
     double placed_at = -1.0;                // when record.pos last came (server clock)
     double stood_at = -1.0;                 // when it last came to a stand
+    // Its owner's connection lost while it ran: its speed then and when
+    // (owner_back_reach), -1 none; any position after it ends that.
+    float left_speed = 0.0f;
+    double left_at = -1.0;
     bool count_warned = false;              // a position with another car count noted
     std::u16string waiting_owner;           // given to this nick when he logs in (a placement put back)
     net::Bytes own_state;                   // its owner's openRTS's state of it (0x45FB), kept and given back
@@ -2476,6 +2496,8 @@ void GameServer::closed(const ConnectionId connection) {
     // Its trains stand where they are for the others (nobody drives them now).
     for (auto& [id, t] : impl.trains) {
         if (t.owner != user->id || t.record.stands || !t.record.pos) continue;
+        t.left_speed = t.record.pos->speed;
+        t.left_at = impl.now;
         t.record.stands = true;
         t.record.pos->speed = 0.0f;
         t.record.pos->acceleration = 0.0f;
@@ -2927,6 +2949,11 @@ void GameServer::send_world(User& user_ref) {
         auto record = t.record;
         record.assign.reset();
         if (t.owner == user->id) record.assign = net::TrainAssign{.mine = 1, .number = t.number, .subtype = record.subtype, .kind = record.kind};
+        // His train stopped when his connection was lost, he back soon: its
+        // speed then, his game puts it running (the others see it stand
+        // till its positions come).
+        if (t.owner == user->id && t.left_at >= 0.0 && impl.now - t.left_at <= owner_back_reach && record.pos && record.stands)
+            record.pos->speed = t.left_speed;
         s.trains.push_back(std::move(record));
     }
     for (const auto& [uid, other] : impl.users) {
@@ -3425,6 +3452,31 @@ void GameServer::handle_package(const ConnectionId connection, const std::uint16
                     car.handbrake = value;
                     if (run) run->set_handbrake(a->car, value);
                 }
+            }
+        }
+        // A coupling's items (the hoses, the EP cable, the end cocks, the
+        // cables, the coupler's lock; simulation::apply_joint_item) on a
+        // train the server runs, as the player's menu did them at his
+        // (testers 2026-12-23: in a network game the hoses and the EP cable
+        // joined came apart again within a second or two, the menu's labels
+        // at a coupling did not change: the server's car views carried its
+        // own run's ends, which nothing changed). The test and the repair
+        // take their time here too.
+        if (const auto a = net::decode_openrts_car_action(body); a && a->coupling) {
+            auto* t = impl.train(a->train);
+            auto* run = t && t->by_server && t->run.train && a->car < t->run.train->cars().size() ? t->run.train.get() : nullptr;
+            const auto item = static_cast<int>(a->item);
+            namespace ji = simulation::joint_item;
+            const bool free_end = run && (a->front ? a->car == 0 : a->car + 1 == run->cars().size());
+            if (run && item == ji::cock_test && free_end) {
+                (void)simulation::apply_joint_item(*run, a->car, a->front, ji::cocks_open);
+                std::erase_if(t->joint_timers, [&](const auto& j) { return j.car == a->car && j.front == a->front && j.item == ji::cocks_shut; });
+                t->joint_timers.push_back({.car = a->car, .front = a->front, .item = ji::cocks_shut, .at = impl.now + simulation::end_cock_test_seconds});
+            } else if (run && item == ji::repair && free_end) {
+                if (std::none_of(t->joint_timers.begin(), t->joint_timers.end(), [&](const auto& j) { return j.item == ji::repair; }))
+                    t->joint_timers.push_back({.car = a->car, .front = a->front, .item = ji::repair, .at = impl.now + simulation::coupling_repair_seconds});
+            } else if (run) {
+                (void)simulation::apply_joint_item(*run, a->car, a->front, item);
             }
         }
         const auto bytes = framed(id, body);
@@ -4180,6 +4232,7 @@ void GameServer::handle_package(const ConnectionId connection, const std::uint16
             t->record.state = 2;
             t->stood_at = -1.0;
         }
+        t->left_at = -1.0;
         t->placed_at = impl.now;
         impl.place_sim(*t);
         relay(user->id);
@@ -4195,6 +4248,7 @@ void GameServer::handle_package(const ConnectionId connection, const std::uint16
             t->record.pos->acceleration = 0.0f;
         }
         t->stood_at = impl.now;
+        t->left_at = -1.0;
         if (t->run.train) t->run.train->add_velocity(-static_cast<float>(t->run.train->speed()));
         to_playing(framed(id, body), user->id);
         if (t->record.pos) to_playing(pos_package(t->record), user->id);
@@ -5531,6 +5585,10 @@ void GameServer::make_route_data() {
     // The station routes as the session laid them (the same database).
     impl.electronic_map =
         std::make_unique<simulation::ElectronicMap>(impl.network, *impl.route_database, std::move(signals), impl.station_routes);
+    // The route's ЭК corrections (GLOBAL/OPENRTS/EK/<route>.json5).
+    if (impl.vfs)
+        for (const auto& line : simulation::load_ek_corrections(*impl.electronic_map, *impl.vfs, impl.route.str()))
+            impl.note(trf("KLUB electronic map: %s", line.c_str()));
     impl.note(trf("KLUB electronic map for the trains the server runs: %zu station tracks, %zu station route ways (the table's %zu routes)",
                   impl.electronic_map->tracks().size(), impl.electronic_map->routes().size(), impl.electronic_map->table_routes()));
 }
@@ -6208,6 +6266,21 @@ void GameServer::step_own_trains(const double dt) {
             for (auto& [uid, user] : impl.users)
                 if (user.playing && user.connection) transport_.send(user.connection, bytes);
         }
+    }
+    // A coupling's items that took their time (JointTimer): the end cock
+    // shut again unless shut by hand meanwhile, the coupling fixed.
+    for (auto& [id, t] : impl.trains) {
+        std::erase_if(t.joint_timers, [&](const auto& j) {
+            if (impl.now < j.at) return false;
+            auto* run = t.by_server && t.run.train && j.car < t.run.train->cars().size() ? t.run.train.get() : nullptr;
+            if (run && j.item == simulation::joint_item::cocks_shut &&
+                !(run->cars()[j.car].pipe_ends & (j.front ? simulation::pipe_cock_front : simulation::pipe_cock_rear)))
+                (void)simulation::apply_joint_item(*run, j.car, j.front, j.item);
+            if (run && j.item == simulation::joint_item::repair)
+                run->set_car_flags(j.car, simulation::Train::CarFlags::coupler_open,
+                                   simulation::coupler_broken_front | simulation::coupler_broken_rear, false);
+            return true;
+        });
     }
     send_own_cabs();
     send_own_looks();
@@ -7354,7 +7427,7 @@ void GameServer::recategorise(const std::uint32_t train, const bool tell) {
         bool passenger = false, freight = false;
         for (const auto& car : t->run.train->cars()) {
             if (!car.definition) continue;
-            passenger = passenger || car.definition->kind == formats::WagonKind::passenger;
+            passenger = passenger || formats::carries_passengers(*car.definition);
             freight = freight || car.definition->kind == formats::WagonKind::freight;
         }
         subtype = category_by_cars(passenger, freight);
