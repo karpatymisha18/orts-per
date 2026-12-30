@@ -5301,7 +5301,7 @@ void GameServer::set_content(const core::Vfs* vfs, core::VirtualPath route, cons
             }
             ++crossing_tiles;
             for (const auto& object : tile.objects) {
-                if (object.kind != formats::WorldObjectKind::level_crossing) continue;
+                if (!formats::is_railway_level_crossing(object)) continue;
                 // Trust the parsed world-object type, not the shape filename:
                 // routes may use different crossing model names.
                 bool station_crossing = std::any_of(object.rail_items.begin(), object.rail_items.end(),
