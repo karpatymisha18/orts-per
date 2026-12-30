@@ -89,7 +89,7 @@ struct Release {
     std::optional<Point> at; // the timer's place in grid units; none: the section's middle
 };
 
-enum class PickKind : std::uint8_t { signal, switch_, section, train };
+enum class PickKind : std::uint8_t { signal, switch_, section, train, crossing };
 
 struct Pick {
     PickKind kind = PickKind::signal;
