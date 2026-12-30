@@ -93,6 +93,9 @@ struct StreamedModelAsset {
     // `description` and the normal maps' tangents in its `tangents`.
     assets::Model model;
     std::vector<StreamedTextureAsset> textures;
+    // Decoded images embedded in a GLB, keyed by their model-relative VFS path;
+    // PBR maps (normal/ORM/emissive) use the same images as base colour.
+    std::unordered_map<std::string, std::shared_ptr<const formats::AceDecodeResult>> embedded_images;
     // The folders the alternative textures gave for the variant it was loaded with.
     std::vector<std::string> texture_folders;
     std::vector<std::string> texture_key; // texture_variant_key it was loaded with
