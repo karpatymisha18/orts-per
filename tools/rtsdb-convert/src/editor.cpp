@@ -10,7 +10,7 @@
 #include <openrts/formats/route_database.hpp>
 #include <openrts/formats/route_world.hpp>
 #include <openrts/formats/track_database.hpp>
-#include "../common/diagram_canvas.hpp"
+#include "../../common/diagram_canvas.hpp"
 
 #include <algorithm>
 #include <array>
