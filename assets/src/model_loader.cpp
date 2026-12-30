@@ -136,6 +136,7 @@ LoadedModel load_msts_shape(const core::Vfs& vfs, const core::VirtualPath& shape
             return vfs.read(*path);
         });
         result.model = std::move(imported.model);
+        result.embedded_images = std::move(imported.embedded);
         result.model.origin.source = shape.key();
         return result;
     }
