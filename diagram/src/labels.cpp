@@ -476,7 +476,7 @@ LabelCount count_labels(const Layout& layout, const LabelView& view) {
         }
     }
     for (const auto& l : layout.track_labels) {
-        const double f = l.small ? picked(std::clamp(U * 0.58, 13.0, 17.0) * arial, true) : f_track;
+        const double f = l.compact_label ? picked(std::clamp(U * 0.58, 13.0, 17.0) * arial, true) : f_track;
         const auto p = G(l.at);
         const Box b = ink(l.text, f, true, p[0], p[1] - LW / 2 - 3, "mb");
         if (inside(b)) {
