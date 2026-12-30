@@ -10,5 +10,6 @@ if(WIN32 AND TARGET openrts_imgui_gl AND TARGET glfw)
     set_target_properties(openrts_rtsdb_editor PROPERTIES OUTPUT_NAME openrts-rtsdb-editor)
     openrts_configure_target(openrts_rtsdb_editor)
     target_link_libraries(openrts_rtsdb_editor PRIVATE
-        openrts_formats openrts_core openrts_imgui_gl glfw opengl32 shell32 ole32)
+        openrts_formats openrts_core openrts_simulation openrts_signalling_route
+        openrts_diagram_ui openrts_text openrts_imgui_gl glfw opengl32 shell32 ole32)
 endif()
