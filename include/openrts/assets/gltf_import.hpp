@@ -37,8 +37,8 @@ struct GltfImportOptions {
     std::vector<float> lod_distances;  // the levels' distances, m (nearest first)
 };
 
-// An image the file carries itself (a .glb's, a data URI's): the build
-// writes it beside the model as `name` (Model::images names it so).
+// An image the file carries itself (a .glb's, a data URI's): retained
+// as bytes for direct runtime decoding; a build may also write it beside the model.
 struct GltfImage {
     std::string name;
     std::string bytes;

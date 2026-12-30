@@ -14,6 +14,7 @@
 #include <openrts/assets/texture.hpp>
 #include <openrts/core/core.hpp>
 #include <openrts/formats/cab_description.hpp>
+#include <openrts/formats/png_file.hpp>
 #include <openrts/formats/shape_file.hpp>
 
 #include "car_box_shape.hpp"
@@ -459,10 +460,54 @@ StreamedModelAsset load_model_asset_unguarded(const core::Vfs& vfs,
 
     result.texture_key = texture_variant_key(result.model.description.alternative_texture, variant);
 
+    // Decode every image carried by the GLB, not only the base-colour images
+    // listed in Model::images: normal, ORM/AO and emissive maps are referenced
+    // by MaterialPatch paths and may never be drawn as the primary texture.
+    for (const auto& embedded : loaded.embedded_images) {
+        const auto extension = core::fold_case(embedded.extension);
+        const auto decoded = (extension == ".jpg" || extension == ".jpeg")
+                                ? formats::decode_jpeg(embedded.bytes)
+                                : formats::decode_png(embedded.bytes);
+        if (!decoded.ok()) {
+            continue;
+        }
+        auto image = std::make_shared<formats::AceDecodeResult>();
+        formats::AceRgbaImage rgba;
+        rgba.width = decoded.image->width;
+        rgba.height = decoded.image->height;
+        rgba.pixels = decoded.image->pixels;
+        rgba.mips = formats::build_rgba_mipmaps(rgba.width, rgba.height, rgba.pixels);
+        image->image = std::move(rgba);
+        if (const auto image_path = result.source_path.parent().resolve(embedded.name))
+            result.embedded_images.emplace(image_path->key(), std::move(image));
+    }
+
     result.textures.reserve(result.model.images.size());
     for (std::size_t index = 0; index < result.model.images.size(); ++index) {
         const auto& name = result.model.images[index];
         const auto& folders = result.texture_folders;
+
+        // A GLB/data-URI image is part of the model, not a VFS sidecar.
+        // Decode it here into the same RGBA+mipmap representation used by
+        // ordinary textures; keep the model's image index/order unchanged.
+        const auto embedded = std::find_if(loaded.embedded_images.begin(), loaded.embedded_images.end(),
+                                           [&](const auto& image) { return image.name == name; });
+        if (embedded != loaded.embedded_images.end()) {
+            StreamedTextureAsset texture{.image_name = name};
+            if (const auto image_path = result.source_path.parent().resolve(name)) {
+                if (const auto image = result.embedded_images.find(image_path->key());
+                    image != result.embedded_images.end() && image->second && image->second->ok()) {
+                    texture.image = *image->second->image;
+                } else {
+                    texture.error = "Embedded texture could not be decoded: " + name;
+                }
+            } else {
+                texture.error = "Embedded texture path is invalid: " + name;
+            }
+            result.textures.push_back(std::move(texture));
+            continue;
+        }
+
         if (repaint.ok()) {
             // A replaced image: its new file beside the repaint, then beside
             // the shape; the others as the shape has them.
