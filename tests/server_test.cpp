@@ -613,9 +613,14 @@ void game() {
         if (!player_place->body.empty()) player_place_detail += ", id=" + std::to_string(player_place->body[0]);
         if (player_place->body.size() > 44) player_place_detail += ", nick0=" + std::to_string(player_place->body[44]);
     }
-    check(player_places == 1 && player_place != got.end() && player_place->body.size() == 128 && player_place->body[0] == 1 &&
-              player_place->body[44] == 'A',
-          "Bob gets exactly one Alice player_pos record (" + player_place_detail + ")");
+    std::uint32_t alice_user_id = 0;
+    for (const auto& user : game.users())
+        if (user.nick == "Alice") alice_user_id = user.id;
+    net::WireReader player_place_reader(player_place == got.end() ? net::ByteView{} : net::ByteView(player_place->body));
+    const auto relayed_user_id = player_place_reader.u32();
+    check(alice_user_id != 0 && player_places == 1 && player_place != got.end() && player_place->body.size() == 128 &&
+              relayed_user_id == alice_user_id && player_place->body[44] == 'A',
+          "Bob gets exactly one Alice player_pos record (" + player_place_detail + ", Alice user id=" + std::to_string(alice_user_id) + ")");
 
     // A car's light: to the players near the train (Bob has no place yet: he gets it).
     {
