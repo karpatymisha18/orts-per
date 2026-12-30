@@ -57,7 +57,8 @@ const std::string engine_text = R"(Wagon ( loco Type ( Engine ) Mass ( 80t ) Siz
 Engine ( loco Type ( Electric ) MaxPower ( 2000kW ) MaxForce ( 200kN ) MaxVelocity ( 100km/h ) AirBrakesMainResVolume ( 30 ) ))";
 
 formats::WorldObjectPlacement crossing_object() {
-    formats::WorldObjectPlacement object{.kind = formats::WorldObjectKind::level_crossing, .uid = 42};
+    formats::WorldObjectPlacement object{.kind = formats::WorldObjectKind::level_crossing, .uid = 42,
+        .shape_file = "R-rrcros_1track_no_bar.s"};
     object.rail_items = {0};
     object.road_items = {7};
     object.crossing_parameters = {25.0f, 50.0f};
