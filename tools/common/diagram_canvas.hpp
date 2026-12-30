@@ -12,6 +12,19 @@ struct DiagramCanvasView {
     float zoom = 1.0f;
     ImVec2 pan{0.0f, 0.0f};
 
+    // Small explicit controls shared by every standalone infrastructure editor.
+    void draw_controls(const char* id) {
+        ImGui::PushID(id);
+        if (ImGui::SmallButton("−")) zoom = std::clamp(zoom / 1.2f, 0.20f, 10.0f);
+        ImGui::SameLine();
+        if (ImGui::SmallButton("100%")) { zoom = 1.0f; pan = ImVec2(0.0f, 0.0f); }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("+")) zoom = std::clamp(zoom * 1.2f, 0.20f, 10.0f);
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Центрувати")) pan = ImVec2(0.0f, 0.0f);
+        ImGui::PopID();
+    }
+
     // Returns true while the canvas is hovered. Wheel zooms, middle-drag pans,
     // and a double left click resets the view. Keep one instance per diagram.
     bool begin(const char* id, ImVec2 size) {
