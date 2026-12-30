@@ -91,6 +91,26 @@ as an English note ("Other programs on the video card: 25 % on average,
 (`services/bench-site/src/i18n.js`; the site is to be deployed again for
 it, the validator takes the note as it is).
 
+### Vertical sync from the video card's settings (2026-12-23)
+
+The benchmark asks for no vertical sync and no FPS limit (`--no-vsync
+--fps-limit 0`), but the video card's settings win over the game: NVIDIA's
+"Vertical sync: On", AMD's "Wait for vertical refresh: Always on", a
+driver's frame cap. The FPS then stays at the monitor's refresh rate (or
+half, a third of it). A part is marked when its mean FPS and its median
+frame both sit at the refresh rate of the monitor the window was on, or a
+whole part of it (0.9 to 1.02 of it: a variable refresh's cap is a little
+below), while neither the processor nor the video card was busy for more
+than 0.8 of the frame (`vsync_capped`, `benchmark_vsync_busy_share`); not
+without the video card's timers. The mark: the note «FPS упёрся в частоту
+монитора: в настройках видеокарты (NVIDIA, AMD) включена вертикальная
+синхронизация или ограничение кадров. Для бенчмарка выключите их там.»
+with «Монитор: 240 Гц.», « · упёрся в 240 Гц» on the part's line in the
+full and the A/B messages, a warning under the result in the launcher
+naming the parts. The refresh rate is kept as `refresh_hz` (the text
+file, the JSON's computer) and sent with the note; the site shows the
+note in Russian and the rate in the computer's card.
+
 ### The window out of focus
 
 Windows may slow a program whose window is in the background (behind
@@ -421,6 +441,94 @@ pre-pass costs 2.5-6.5 % for the bloom's sources and the light shafts;
 whether they could do without it was not measured. Not tried either:
 drawing the cut-outs front to back (they go by pipeline and buffers now).
 
+**Done** (2026-12-23). The cut-outs' depth first is the new renderer's
+way, on (`renderer::cutout_depth_first`): every opaque alpha-tested model
+the models' renderer draws (the scenery's, the trains'; not the cab's, not
+the blended ones; the grass apart) has its depth drawn first in the main
+pass (`fs_prepass`, its own group in the split: "the cut-outs' depth
+first"), then its shading with the depth EQUAL. Its pipelines are made
+with the others at the start. The clip position is `@invariant` in the
+models' vertex stage. The shading after the depth is a cut-out's for the
+light (`cut_before`: `alpha_test` kept, nothing discarded): as a plain
+opaque one, as the study's EQUAL pass had it, foliage was lit as a wall
+(`lit_as_opaque`: its crown darker; 3 % of a capture's pixels by more than
+8 of 255). Now a capture with it and one without differ by at most 10 of
+255 on Vulkan and 7 on Direct3D 12, in the clouds alone.
+`OPENRTS_CUTOUT_DEPTH_FIRST=off` draws them as before for a whole run; the
+study's parts measure without it but in its own part. The full benchmark,
+10 s parts, 2560x1440, the developer's PC (RTX 4070 Ti SUPER), before and
+after:
+
+| part | FPS before | FPS after | cut-outs ms before | after (shading + depth) |
+|---|---|---|---|---|
+| Low | 204 | 285 (+40 %) | 2.44 | 0.81 + 0.25 |
+| Medium | 169 | 224 (+32 %) | 2.62 | 0.82 + 0.24 |
+| High | 154 | 201 (+30 %) | 2.63 | 0.86 + 0.22 |
+| Ultra | 130 | 167 (+28 %) | 2.89 | 0.90 + 0.24 |
+| Watt-burning | 65 | 76 (+17 %) | 3.47 | 1.09 + 0.23 |
+
+## The cab (2026-12-24)
+
+Players: on a Radeon RX 580 (Vulkan, MSAA 4x, HDR) the main pass took
+53-65 ms in the ЧС4з's cab against 8.5-10.7 ms outside (15-20 FPS against
+50-70); the RTS renderer has nothing of the kind there. Measured on the
+developer's PC (RTX 4070 Ti SUPER, and the Radeon graphics of its Ryzen 7
+9800X3D by `OPENRTS_GPU=amd`) with the players' settings (their preset
+code), noon, Test_Route, the ЧС4з's cab against `--spawn car`: the video
+card's frame, the median of `--frame-log` over a capture's last 11 s, the
+shaders changed through `--shader-dir`. On the RTX the same run gives
+5.5-7.3 ms from one start to the next (two levels): a difference smaller
+than that is not shown by one start.
+
+| | RTX 4070 Ti SUPER, 5120x1400 | Radeon graphics (RDNA2), 1280x720 |
+|---|---|---|
+| outside | 5.2 ms (main pass 2.7) | 69-78 ms |
+| the cab | 5.9-7.3 ms (main pass 3.4-4.8) | 93-98 ms |
+| the cab unlit (its texture alone) | 5.5 ms (main pass 2.9) | 65 ms |
+| the cab, MSAA 1x | 5.2 ms (main pass 2.7) | 82 ms |
+| the cab without ray queries (`OPENRTS_NO_RAY_QUERY=1`) | - | 72.5-76 ms |
+| the cab, the rays' nine pixels read where wanted (below) | 5.5-6.3 ms (main pass 3.0-3.7) | 73.5-75.4 ms |
+| the cab, hidden fragments not lit (its depth first imitated), rays on | 9.0 ms against 9.5 | 130.5 ms against 154 |
+
+- The cab's lighting is the difference: with the cab unlit its frame is
+  about the outside's.
+- The rays' nine pixels: where the video card has ray queries, the models'
+  shader read the ray mask's nine pixels round the fragment once and kept
+  them for the sun and every lamp (a private array), through all the
+  lighting and with the rays off too. The clustered lamps' loop alone
+  taken out (no lamp in it) gave the same as no ray queries (74.7-75.7
+  ms); the cab's own lamps' loop taken out, nothing.
+- The cab is drawn last, over the world already lit, with nothing of its
+  own in the depth: the world behind it and its own hidden layers were lit
+  in full. Imitated by a fragment behind the camera pre-pass's depth
+  returning at once (the cab's, or before a surface nearer than 6 m),
+  which still draws it: -0.43 ms of the RTX's main pass, -15 % of the
+  Radeon graphics' frame.
+
+Done:
+
+- **The cab's depth first** (`renderer::cab_depth_first`, on):
+  `ModelRenderer::render_cab_depth` draws the depth of the cab's opaque
+  primitives (`fs_prepass` without the alpha test) and of its alpha-tested
+  ones (with it, as the cut-outs' depth first) at the main pass's start,
+  before the sky and the ground. The cab's alpha-tested primitives are then
+  shaded with the depth EQUAL (no alpha test), its opaque ones with their
+  own pipelines (the depth test leaves the hidden ones out), its blended
+  ones (glass) after them as before. The final depth is the same, so is
+  the picture. In the split it is the cab's group.
+  `OPENRTS_CAB_DEPTH_FIRST=off` draws the cab as before for a whole run.
+- **The rays' nine pixels read where wanted** (`common/ray_shadow.wgsl`,
+  `effects_ray_around_at`): the same texels, the same picture; the Radeon
+  graphics' cab frame -22 ms (-23 %), as without ray queries; on the RTX
+  within its spread.
+
+Not reproduced: the RX 580's five times. It has no ray queries (its log),
+so the nine pixels were not its trouble, and the Radeon graphics without
+them drew the cab 5-10 % slower than outside. Left open: GCN's register
+file (wave64, 256 registers a lane, the heaviest shader over most of the
+screen in a cab), its alpha-to-coverage with MSAA (the cab's 56
+alpha-tested materials, now shaded with the depth EQUAL), the resolution.
+
 ## The scene
 
 | key | route | what |
@@ -470,7 +578,8 @@ The JSON:
 ```
 {"format": "openrts-bench/2", "kind": "normal" | "full", "scene", "version", "date", "route_version", "measure_s",
  "computer": {"cpu", "processors", "ram_mb", "os", "gpu", "api", "driver", "vram_mb", "vram_budget_mb",
-              "integrated", "shared_mb", "power"},
+              "integrated", "shared_mb", "power", "refresh_hz",
+              "cpu_vendor", "cpu_family", "cpu_model", "cpu_stepping", "gpu_vendor_id", "gpu_device_id"},
  "segments": [{"segment",
    "settings": {"width", "height", "window", "renderer", "preset", "aa", "hdr", "grass", "draw_distance"},
    "settle": {"seconds", "timed_out"}, "notes": [...],
@@ -491,6 +600,7 @@ changes the number; a reader takes the formats it knows. `route_version`,
 `integrated` with `shared_mb`, `power` and `paused_s` (2026-12-21) are
 there only when known (`integrated` on an integrated card, `power` on a
 laptop, `paused_s` after a pause); a reader takes them as absent before.
+So are `refresh_hz` and the processor's and the card's ids (2026-12-23).
 
 ## What is measured
 
@@ -519,7 +629,14 @@ laptop, `paused_s` after a pause); a reader takes them as absent before.
 | `settle_s`, `settle_timed_out` | (full) the part's wait before its measure, and whether it was cut at 20 s |
 | `notes` | (full) what the part could not use, `; ` between |
 
-And the computer and the settings: `cpu`, `processors` (the logical ones the
+And the computer and the settings: `cpu` (the processor's own name, its
+CPUID brand string; Windows's name for it where it has none),
+`cpu_vendor`, `cpu_family`, `cpu_model`, `cpu_stepping` (CPUID's, the
+family and model with their extended fields added as Intel's and AMD's
+manuals reckon them: "AuthenticAMD", 25, 33, 2), `gpu_vendor_id` and
+`gpu_device_id` (the card's PCI ids: 0x10DE NVIDIA, 0x1002 AMD, 0x8086
+Intel), `refresh_hz` (the monitor's: [above](#vertical-sync-from-the-video-cards-settings-2026-12-23)),
+`processors` (the logical ones the
 game may use), `ram_mb`, `os`, `gpu`, `api`, `driver` (as the graphics API
 gives it where that holds a number, as NVIDIA's Vulkan "616.56"; else
 Windows's version of the driver, DXGI's user-mode driver version as
@@ -549,7 +666,8 @@ is also timed by what it draws, as passes of their own named
 | `water` | the water layers |
 | `signals' lamps, track lines` | the signals' lamps, the track's and the wires' lines, the occlusion probe |
 | `transparent (glass, smoke, rain)` | the blended models (glass), the smoke, snow dust, precipitation, glows |
-| `the cab and its screens` | the cab, drawn last, its screens and digits |
+| `the cab and its screens` | the cab, drawn last (its depth first at the pass's start, [the cab](#the-cab-2026-12-24)), its screens and digits |
+| `the cut-outs' depth first` | the cut-out models' depth, drawn before the first of them is shaded ([the cut-outs' study](#the-cut-outs-study)) |
 | `start and end (clear, MSAA resolve)` | the pass's start to its first group and its last group to its end (the clears, the MSAA resolve, the menu's panels without HDR) |
 
 It works by timestamps written inside the pass where a group starts
@@ -721,6 +839,31 @@ graph is these bins; the summary's numbers (FPS, the lows, P50-P99, the
 worst frame, the means) are the game's, counted over every frame
 (viewer/src/benchmark_site.cpp).
 
+**More since 2026-12-23** (each optional: results of before lack them).
+The computer's `refresh_hz`, the processor's CPUID fields (`cpu_vendor`,
+`cpu_family`, `cpu_model`, `cpu_stepping`, the four together) and the
+card's PCI ids (`gpu_vendor_id`, `gpu_device_id`, the two together): the
+site shows them in the computer's card («Процессор по CPUID: AuthenticAMD,
+семейство 25, модель 33, степпинг 2», «PCI ID видеокарты: 10DE:2882»,
+«Монитор: 240 Гц»). A part's `cpu_stages`: the processor's frame by its
+stages, each one's mean in ms by the viewer's names (`update`, `panel`,
+`wait`, `begin`, `backgr`, `cull`, `prepare`, `effects`, `models`,
+`foregr`, `end`, `post`, `encode`, `join`, `submit`); the site lists those
+of 0.05 ms and more, the longest first, under the processor's time.
+
+**The processor and the video card by turns** (the site, 2026-12-23). A
+part whose mean frame is about their two times added up (within 15 %) and
+half as long again as the longer of them: they did not overlap, the
+processor waited for the video card each frame (a result with an RTX 4060
+in a window, every part so: 24.6 ms frames of 13.0 + 12.7). The part's
+line says «Процессор и видеокарта работают по очереди: кадр 24,6 мс ≈
+процессор 13,0 + видеокарта 12,7 мс, обычно они перекрываются.» in place
+of the bound's; with most of the timed parts so the page's top says what
+to check (NVIDIA's low latency mode, its Vulkan present method, full
+screen and DirectX 12). Counted from the summary's numbers when the page
+is drawn, so it marks the results sent before too
+(`services/bench-site/src/render.js`: `byTurns`).
+
 **The nick.** Letters, digits, spaces, `-` and `_`, at most 32 characters;
 the rest is dropped (no markdown, no mentions, no links). The tab shows the
 nick as the page will.
@@ -790,7 +933,13 @@ An id is the day and five letters or digits: `2026-12-20-k7x2q`.
   "busy", for checking the question and the refusal.
 - `OPENRTS_CUTOUT_STUDY=opaque|early|prepass|count`: the cut-outs' study's
   experiment for a whole viewer run, or only its count
-  ([the cut-outs' study](#the-cut-outs-study)).
+  ([the cut-outs' study](#the-cut-outs-study)); any but `prepass` draws
+  the cut-outs without their depth first.
+- `OPENRTS_CUTOUT_DEPTH_FIRST=off`: the cut-outs drawn as before 2026-12-23
+  for a whole viewer run, their depth not drawn first (a check of what it
+  saves, or of a picture it might spoil).
+- `OPENRTS_CAB_DEPTH_FIRST=off`: the cab drawn as before 2026-12-24 for a
+  whole viewer run, its depth not drawn first ([the cab](#the-cab-2026-12-24)).
 - `OPENRTS_GPU_SPLIT=off` keeps the main pass whole in a benchmark (no
   timestamps inside it, the models in their usual order): a check of what
   the split costs.

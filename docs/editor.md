@@ -3518,6 +3518,23 @@ splines.
   - Luau tools;
   - the ZDS converter writing openRTS projects.
 - **Network games and saves** on openRTS routes, beyond the hash check.
+- **Track tools** (players' suggestion, 2026-12-22). Built already: drawing
+  through clicked corners, each with its radius and transitions, the legs
+  trimmed to the curve; heights from the ends with vertical curves; lines
+  of 2-4 tracks on one axis at a given spacing (`TrackBundle`). Wanted:
+  - laid track edited by its points: its ends moved, its length changed,
+    a point added mid-track (cut there, for a turnout), a point's height
+    (the profile);
+  - a ruler: the distance between two points (a curve's corner to its
+    start, say);
+  - a curve between two laid straights: transitions and arc from a radius
+    and lengths given, the straights shortened or lengthened to it;
+  - a track beside a laid one at a given spacing, left or right of its
+    axis.
+- **Editing together** (players' suggestion, 2026-12-11): several
+  people on one map over a local network or the internet. The hard part
+  is keeping copies in sync and settling conflicting edits (who holds a
+  tile or an object, what is merged, what is undone).
 
 ## Main files
 

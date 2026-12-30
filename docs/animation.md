@@ -56,6 +56,20 @@ rigid node animation (below), glTF import (`assets.md`), the editor
     +z; the ВЛ82м's `ryk.s` parts sit near z 0 and only the name tells.
     The flags go by the train's front, so a turned car's A is its end
     towards the train's rear.
+  - **A keyed node nothing moves stands at frame 0** (2026-12-22): not
+    wheels, bogies, pantographs, doors, chocks or a state object's, and
+    no cargo opening it. Its rest matrix is the pose it was exported in,
+    which can be any frame. The 2ВЛ60К's `EPTA` / `EPTOA` (the cables
+    between its sections and their caps, under `RYKA`) are keyed out and
+    in at frames 0 and 1 and named by no `WagonObject`: RTS shows the caps
+    at every end, the rest pose showed the cables hanging at the outer cabs.
+  - **An end's cables without a `WagonObject`** (2026-12-22): the keyed
+    nodes nothing else moves under the parent node of an end's hoses and
+    cocks (the 2ВЛ60К's `RYKA`, holding `BrakePipeA`, `ChargingPipeA`,
+    `EndValveA`), on a car with `SMECable` at that end, show its SME cables
+    as an `SMECableA` / `B` would: frame 0 apart, the last joined. Between
+    the 2ВЛ60К's sections the cables hang joined, the outer cabs keep their
+    caps (RTS shows the caps there too).
   - **Not done:** a transition between frames of a node the state hides
     (it goes at once), and `NumKeyFrames` (the nodes' own last key frame
     is used).
