@@ -193,6 +193,10 @@ struct EngineInputs {
     // Its distributor's ТЦ channel and additional discharge (CarState's).
     float distributor_channel{};
     bool distributor_discharge = false;
+    // Realistic air: its ЭВР 305's working chamber (CarState::ep_pressure),
+    // the ЭПТ's own air at this car, whatever its cylinder is let off to
+    // (the ОТ button, the 254's I); < 0: no ЭВР (RTS's air, no 305).
+    float ep_chamber = -1.0f;
     // Another section of this locomotive (the engines coupled to it) has
     // its 418 tripped (CarState::sensor418): the sections' 418s light the
     // one lamp ТМ in the working cab.
@@ -289,6 +293,11 @@ struct CompressorRange {
     float off = 9.0f;
 };
 [[nodiscard]] CompressorRange compressor_range(const formats::EngineDefinition* engine) noexcept;
+// A car's running resistance at `speed` (m/s), N: its Friction as the
+// train's step takes it (rts1.exe's law), without the curves' and an
+// engine's overspeed. The САВПЭ's timetables use it for a loco-hauled
+// train (savpe_timetable.hpp).
+[[nodiscard]] float running_resistance(const formats::WagonDefinition& wagon, float speed);
 // What takes air from an engine's main reservoir besides its brakes, under
 // the realistic air: its horn, its whistle, its blowdown valves held open.
 struct AirUse {

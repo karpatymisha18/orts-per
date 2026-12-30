@@ -70,7 +70,8 @@ public:
     static constexpr float boot_seconds = 9.5f;  // its name shown after power on
     static constexpr float blink_seconds = 0.5f; // the block's blink: shown, then not, each so long
     static constexpr std::size_t lines = 16;      // the screen's objects (the ЭД2Т's 15)
-    static constexpr double passed_beyond = 50.0; // m past a stop's far end: gone from it
+    static constexpr double passed_beyond = 200.0; // m past a stop's far end: gone from it (SavpeDevice::passed_beyond)
+    static constexpr double passed_least = 50.0;
     static constexpr double start_reach = 1000.0; // m before the first stop still at it (SavpeDevice::start_reach)
     enum class Page : std::uint8_t { off, boot, run, staff, date, time, route, train, stretch, menu };
 
@@ -125,6 +126,8 @@ private:
     void show(const SavpePanelInputs& in);
     // At stop `i` (by its platform, as the device takes it: SavpeDevice).
     [[nodiscard]] bool at_stop(std::size_t i, double at) const noexcept;
+    // How far past stop i's far end it is still at it (SavpeDevice::beyond).
+    [[nodiscard]] double beyond(std::size_t i) const noexcept;
 
     std::u16string series_;
     Page page_ = Page::off;
