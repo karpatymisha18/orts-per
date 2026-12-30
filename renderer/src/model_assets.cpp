@@ -14,6 +14,7 @@
 #include <openrts/assets/texture.hpp>
 #include <openrts/core/core.hpp>
 #include <openrts/formats/cab_description.hpp>
+#include <openrts/formats/png_file.hpp>
 #include <openrts/formats/shape_file.hpp>
 
 #include "car_box_shape.hpp"
@@ -463,6 +464,32 @@ StreamedModelAsset load_model_asset_unguarded(const core::Vfs& vfs,
     for (std::size_t index = 0; index < result.model.images.size(); ++index) {
         const auto& name = result.model.images[index];
         const auto& folders = result.texture_folders;
+
+        // A GLB/data-URI image is part of the model, not a VFS sidecar.
+        // Decode it here into the same RGBA+mipmap representation used by
+        // ordinary textures; keep the model's image index/order unchanged.
+        const auto embedded = std::find_if(loaded.embedded_images.begin(), loaded.embedded_images.end(),
+                                           [&](const auto& image) { return image.name == name; });
+        if (embedded != loaded.embedded_images.end()) {
+            StreamedTextureAsset texture{.image_name = name};
+            const auto extension = core::fold_case(embedded->extension);
+            const auto decoded = (extension == ".jpg" || extension == ".jpeg")
+                                    ? formats::decode_jpeg(embedded->bytes)
+                                    : formats::decode_png(embedded->bytes);
+            if (decoded.ok()) {
+                formats::AceRgbaImage image;
+                image.width = decoded.image->width;
+                image.height = decoded.image->height;
+                image.pixels = decoded.image->pixels;
+                image.mips = formats::build_rgba_mipmaps(image.width, image.height, image.pixels);
+                texture.image = std::move(image);
+            } else {
+                texture.error = "Embedded texture " + name + ": " + decoded.error;
+            }
+            result.textures.push_back(std::move(texture));
+            continue;
+        }
+
         if (repaint.ok()) {
             // A replaced image: its new file beside the repaint, then beside
             // the shape; the others as the shape has them.
