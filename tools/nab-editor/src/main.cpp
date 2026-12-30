@@ -7,7 +7,7 @@
 #include <openrts/signalling/derive_stations.hpp>
 #include <openrts/simulation/track_network.hpp>
 #include <openrts/ui/text.hpp>
-#include "../common/diagram_canvas.hpp"
+#include "../../common/diagram_canvas.hpp"
 
 #include <algorithm>
 #include <array>
