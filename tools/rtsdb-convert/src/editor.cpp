@@ -260,6 +260,7 @@ struct Editor {
     }
 
     void draw_tdb_scheme() {
+        scheme_view.draw_controls("rtsdb_tdb");
         ImGui::TextDisabled("Колесо — масштаб · середня кнопка миші — переміщення · подвійне клацання — скинути вид.");
         const float width = std::max(520.0f, ImGui::GetContentRegionAvail().x);
         const float height = 300.0f;
