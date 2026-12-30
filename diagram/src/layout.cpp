@@ -297,7 +297,7 @@ LoadResult parse_layout(const std::string_view text) {
             l.section = Reader::text(o, "section");
             if (l.text.empty()) l.text = l.section;
             if (!r.point_of(o, "at", l.at)) return;
-            l.small = Reader::flag(o, "small");
+            l.compact_label = Reader::flag(o, "small");
             out.push_back(std::move(l));
         });
     };

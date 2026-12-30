@@ -3,6 +3,8 @@
 #include <openrts/project/build.hpp>
 #include <openrts/project/project.hpp>
 #include <openrts/core/installation.hpp>
+#include <openrts/formats/track_database.hpp>
+#include "../../common/diagram_canvas.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -10,6 +12,8 @@
 #include <cwchar>
 #include <optional>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -60,6 +64,9 @@ struct App {
     char project_text[2048]{};
     std::vector<std::string> routes;
     std::string route;
+    openrts::formats::TrackDatabase preview_tdb;
+    openrts::tools::DiagramCanvasView preview_view;
+    bool preview_loaded = false;
     bool with_mods = false;
     bool native_terrain = false;
     bool build_after = true;
@@ -89,11 +96,92 @@ struct App {
         if (route.empty() && !routes.empty()) route = routes.front();
         if (!route.empty() && std::find(routes.begin(), routes.end(), route) == routes.end())
             routes.insert(routes.begin(), route);
+        load_preview();
         if (!project_was_chosen && !route.empty()) {
             const auto suggested = openrts::project::default_projects_folder() / (route + "_openrts");
             const auto value = utf8(suggested);
             std::snprintf(project_text, sizeof(project_text), "%s", value.c_str());
         }
+    }
+
+    void load_preview() {
+        preview_loaded = false;
+        preview_tdb = {};
+        if (root_text[0] == '\0' || route.empty()) return;
+        const auto folder = root() / "ROUTES" / route;
+        std::error_code ec;
+        fs::path file = folder / (route + ".tdb");
+        if (!fs::is_regular_file(file, ec)) {
+            for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
+                if (it->is_regular_file(ec) && it->path().extension() == ".tdb") {
+                    if (!file.empty() && file != folder / (route + ".tdb")) { file.clear(); break; }
+                    file = it->path();
+                }
+            }
+        }
+        if (file.empty() || !fs::is_regular_file(file, ec)) return;
+        std::ifstream in(file, std::ios::binary);
+        if (!in) return;
+        const std::string bytes{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+        if (bytes.empty()) return;
+        preview_tdb = openrts::formats::parse_track_database(bytes);
+        preview_loaded = preview_tdb.ok();
+        preview_view.zoom = 1.0f;
+        preview_view.pan = ImVec2(0, 0);
+    }
+
+    void draw_preview() {
+        if (!preview_loaded) {
+            ImGui::TextDisabled("Схема TDB з'явиться після вибору маршруту, якщо поруч є однозначний .tdb.");
+            return;
+        }
+        preview_view.draw_controls("route_converter_tdb");
+        ImGui::TextDisabled("Схема вихідної інфраструктури TDB · колесо — масштаб · середня кнопка — переміщення · подвійне клацання — скинути вид.");
+        const float width = std::max(500.0f, ImGui::GetContentRegionAvail().x);
+        const float height = 270.0f;
+        const ImVec2 origin = ImGui::GetCursorScreenPos();
+        const bool hovered = preview_view.begin("##route_converter_tdb_scheme", ImVec2(width, height));
+        auto* dl = ImGui::GetWindowDrawList();
+        const ImVec2 lo = origin, hi(origin.x + width, origin.y + height);
+        dl->AddRectFilled(lo, hi, IM_COL32(18, 25, 34, 255), 5.0f);
+        dl->PushClipRect(lo, hi, true);
+        const auto coord = [](std::int32_t tile, float local) {
+            return static_cast<double>(tile) * 2048.0 + local;
+        };
+        struct Point { double x, z; };
+        std::vector<std::vector<Point>> lines;
+        double min_x=0, max_x=0, min_z=0, max_z=0;
+        bool have=false;
+        const auto add=[&](Point p) {
+            if(!have){min_x=max_x=p.x;min_z=max_z=p.z;have=true;}
+            else{min_x=std::min(min_x,p.x);max_x=std::max(max_x,p.x);min_z=std::min(min_z,p.z);max_z=std::max(max_z,p.z);}
+        };
+        for(const auto& node:preview_tdb.nodes) if(node.kind==openrts::formats::TrackNodeKind::vector && !node.sections.empty()){
+            std::vector<Point> line;
+            for(const auto& sec:node.sections){Point p{coord(sec.tile_x,sec.x),coord(sec.tile_z,sec.z)};line.push_back(p);add(p);}
+            lines.push_back(std::move(line));
+        }
+        for(const auto& item:preview_tdb.items) if(item.has_position &&
+            (item.kind==openrts::formats::TrackItemKind::signal || item.kind==openrts::formats::TrackItemKind::level_crossing))
+            add({coord(item.tile_x,item.x),coord(item.tile_z,item.z)});
+        if(have){
+            if(max_x-min_x<1){min_x-=.5;max_x+=.5;} if(max_z-min_z<1){min_z-=.5;max_z+=.5;}
+            const double fit=std::min((width-32.0)/(max_x-min_x),(height-32.0)/(max_z-min_z));
+            const double scale=fit*preview_view.zoom;
+            const double left=origin.x+(width-(max_x-min_x)*scale)*.5+preview_view.pan.x;
+            const double top=origin.y+(height-(max_z-min_z)*scale)*.5+preview_view.pan.y;
+            const auto screen=[&](Point p){return ImVec2(static_cast<float>(left+(p.x-min_x)*scale),static_cast<float>(top+(max_z-p.z)*scale));};
+            for(const auto& line:lines) for(std::size_t i=1;i<line.size();++i)
+                dl->AddLine(screen(line[i-1]),screen(line[i]),IM_COL32(105,180,220,220),1.8f);
+            for(const auto& item:preview_tdb.items) if(item.has_position &&
+                (item.kind==openrts::formats::TrackItemKind::signal || item.kind==openrts::formats::TrackItemKind::level_crossing)){
+                const auto p=screen({coord(item.tile_x,item.x),coord(item.tile_z,item.z)});
+                dl->AddCircleFilled(p,item.kind==openrts::formats::TrackItemKind::signal?4.0f:5.0f,
+                    item.kind==openrts::formats::TrackItemKind::signal?IM_COL32(245,95,95,255):IM_COL32(245,175,65,255));
+            }
+        } else dl->AddText(ImVec2(origin.x+12,origin.y+12),IM_COL32(235,190,110,255),"TDB не містить координат колійних векторів.");
+        dl->PopClipRect();
+        if(hovered){ImGui::BeginTooltip();ImGui::TextUnformatted("Блакитні лінії — колійні вектори · червоні точки — сигнали · помаранчеві — переїзди.");ImGui::EndTooltip();}
     }
 
     void start() {
@@ -168,6 +256,7 @@ struct App {
                 const bool selected = route == name;
                 if (ImGui::Selectable(name.c_str(), selected)) {
                     route = name;
+                    load_preview();
                     if (!project_was_chosen) {
                         const auto suggested = utf8(openrts::project::default_projects_folder() / (route + "_openrts"));
                         std::snprintf(project_text, sizeof(project_text), "%s", suggested.c_str());
@@ -197,6 +286,8 @@ struct App {
         ImGui::Checkbox("Після конвертації зібрати маршрут для гри", &build_after);
         ImGui::TextWrapped("Якщо в джерелі є .rtsdb, він переноситься без змін. Якщо його немає, створюється коректний порожній .rtsdb; назви сигналів і маршрути станцій не вгадуються з TDB або назв моделей.");
 
+        ImGui::Separator();
+        if (ImGui::CollapsingHeader("Графічна схема вихідного маршруту", ImGuiTreeNodeFlags_DefaultOpen)) draw_preview();
         ImGui::Separator();
         ImGui::BeginDisabled(running || root_text[0] == '\0' || route.empty() || project_text[0] == '\0');
         if (ImGui::Button("Почати конвертацію", ImVec2(240, 38))) start();

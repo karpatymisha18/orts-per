@@ -107,7 +107,7 @@ std::string write_layout(const Layout& layout, const LayoutSource* source, const
         o += std::string("  ") + key + ": [\n";
         for (const auto& l : list) {
             o += "    {text: " + str(l.text) + ", at: " + pt(l.at) + ", section: " + str(l.section);
-            if (l.small) o += ", small: true";
+            if (l.compact_label) o += ", small: true";
             o += "},\n";
         }
         o += "  ],\n";

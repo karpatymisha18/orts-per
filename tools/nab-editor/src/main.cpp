@@ -7,6 +7,7 @@
 #include <openrts/signalling/derive_stations.hpp>
 #include <openrts/simulation/track_network.hpp>
 #include <openrts/ui/text.hpp>
+#include "../../common/diagram_canvas.hpp"
 
 #include <algorithm>
 #include <array>
@@ -327,32 +328,49 @@ struct NabEditorApp {
     void draw_graph() {
         const auto& in = *infra();
         ImGui::Text("Граф перегонів · %zu перегонів · %zu станцій", in.stretches.size(), in.stations.size());
-        const float width = std::max(500.0f, ImGui::GetContentRegionAvail().x);
+        ImGui::TextDisabled("Горизонтальна смуга прокручування внизу схеми; Shift + колесо миші також рухає схему вліво/вправо.");
+
+        const float viewport_width = std::max(320.0f, ImGui::GetContentRegionAvail().x);
         const float height = std::max(260.0f, 75.0f + static_cast<float>(in.stretches.size()) * 58.0f);
+        // Keep stations separated even when the route contains many stations.
+        // The child window exposes ImGui's native horizontal scrollbar instead
+        // of squeezing the entire route into the visible viewport.
+        const float canvas_width = std::max(viewport_width,
+            std::max(500.0f, 180.0f * static_cast<float>(std::max<std::size_t>(in.stations.size(), 2))));
+        ImGui::BeginChild("##route_graph_horizontal_scroll", ImVec2(0.0f, height), true,
+                          ImGuiWindowFlags_HorizontalScrollbar);
         const ImVec2 origin = ImGui::GetCursorScreenPos();
-        ImGui::InvisibleButton("##route_graph_canvas", ImVec2(width, height));
+        ImGui::InvisibleButton("##route_graph_canvas", ImVec2(canvas_width, height - 8.0f));
         ImDrawList* dl = ImGui::GetWindowDrawList();
-        dl->AddRectFilled(origin, ImVec2(origin.x + width, origin.y + height), IM_COL32(25, 31, 40, 255), 5.0f);
+        dl->AddRectFilled(origin, ImVec2(origin.x + canvas_width, origin.y + height - 8.0f),
+                          IM_COL32(25, 31, 40, 255), 5.0f);
         if (in.stretches.empty()) {
-            dl->AddText(ImVec2(origin.x + 18, origin.y + 18), IM_COL32(240,240,240,255), "Перегони не визначені");
+            dl->AddText(ImVec2(origin.x + 18, origin.y + 18), IM_COL32(240,240,240,255),
+                        "Перегони не визначені");
+            ImGui::EndChild();
             return;
         }
         std::int64_t min_at = 0, max_at = 1;
         if (!in.stations.empty()) {
             min_at = max_at = in.stations.front().at_mm;
-            for (const auto& st : in.stations) { min_at = std::min(min_at, st.at_mm); max_at = std::max(max_at, st.at_mm); }
+            for (const auto& st : in.stations) {
+                min_at = std::min(min_at, st.at_mm);
+                max_at = std::max(max_at, st.at_mm);
+            }
             if (max_at <= min_at) max_at = min_at + static_cast<std::int64_t>(in.stations.size());
         }
         auto x_of = [&](sg::StationId id, bool left_end) {
             if (id == sg::StationId::none || sg::ix(id) >= in.stations.size())
-                return origin.x + (left_end ? 28.0f : width - 28.0f);
-            const double f = static_cast<double>(in.at(id).at_mm - min_at) / static_cast<double>(max_at - min_at);
-            return origin.x + 28.0f + static_cast<float>(f) * (width - 56.0f);
+                return origin.x + (left_end ? 28.0f : canvas_width - 28.0f);
+            const double f = static_cast<double>(in.at(id).at_mm - min_at) /
+                             static_cast<double>(max_at - min_at);
+            return origin.x + 28.0f + static_cast<float>(f) * (canvas_width - 56.0f);
         };
         for (std::size_t i = 0; i < in.stations.size(); ++i) {
             const auto& st = in.stations[i];
             const float x = x_of(static_cast<sg::StationId>(i), false);
-            dl->AddLine(ImVec2(x, origin.y + 12), ImVec2(x, origin.y + height - 12), IM_COL32(80, 92, 108, 100), 1.0f);
+            dl->AddLine(ImVec2(x, origin.y + 12), ImVec2(x, origin.y + height - 20),
+                        IM_COL32(80, 92, 108, 100), 1.0f);
             dl->AddText(ImVec2(x + 4, origin.y + 8), IM_COL32(215, 224, 235, 255), st.name.c_str());
         }
         for (std::size_t si = 0; si < in.stretches.size(); ++si) {
@@ -371,9 +389,10 @@ struct NabEditorApp {
                     : derived == sg::StretchBlockSystem::automatic ? IM_COL32(80, 205, 130, 255)
                     : derived == sg::StretchBlockSystem::semi_automatic ? IM_COL32(245, 185, 65, 255)
                     : IM_COL32(145, 155, 170, 255);
-                const ImVec2 a(left, y), b(right, y);
-                dl->AddLine(a, b, col, (selected_stretch == si && selected_track == ti) ? 5.0f : 3.0f);
-                std::string label = t.name + " · " + (mode == 1 ? "АБ*" : mode == 2 ? "НАБ*" : system_name(derived));
+                dl->AddLine(ImVec2(left, y), ImVec2(right, y), col,
+                            (selected_stretch == si && selected_track == ti) ? 5.0f : 3.0f);
+                std::string label = t.name + " · " +
+                    (mode == 1 ? "АБ*" : mode == 2 ? "НАБ*" : system_name(derived));
                 label += " · СВ: ";
                 bool first_signal = true;
                 for (const auto& signal : in.signals) {
@@ -385,12 +404,15 @@ struct NabEditorApp {
                 if (first_signal) label += "—";
                 dl->AddText(ImVec2(left + 5, y + 3), IM_COL32(235, 239, 245, 255), label.c_str());
                 const ImVec2 hit_min(left, y - 9), hit_max(right, y + 12);
-                if (ImGui::IsMouseHoveringRect(hit_min, hit_max) && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-                    selected_stretch = si; selected_track = ti;
+                if (ImGui::IsMouseHoveringRect(hit_min, hit_max) &&
+                    ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                    selected_stretch = si;
+                    selected_track = ti;
                 }
             }
         }
         if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        ImGui::EndChild();
     }
 
     void draw_full_track_map() {
@@ -399,12 +421,15 @@ struct NabEditorApp {
         std::size_t unbound = 0;
         for (const auto& piece : track.pieces)
             if (!binding.pieces.contains(piece.tdb)) ++unbound;
+        static openrts::tools::DiagramCanvasView map_view;
+        map_view.draw_controls("nab_full_tdb");
+        ImGui::TextDisabled("Колесо — масштаб · середня кнопка миші — переміщення · подвійне клацання — скинути вид.");
         ImGui::Text("Уся колійна мережа TDB: %zu векторних ділянок · %zu вузлів · %zu сигналів · %zu не прив\x27язані до станційних перегонів",
                     track.pieces.size(), track.nodes.size(), track.signals.size(), unbound);
         const float width = std::max(600.0f, ImGui::GetContentRegionAvail().x);
         const float height = 470.0f;
         const ImVec2 origin = ImGui::GetCursorScreenPos();
-        ImGui::InvisibleButton("##full_tdb_map", ImVec2(width, height));
+        const bool map_hovered = map_view.begin("##full_tdb_map", ImVec2(width, height));
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const ImVec2 clip_min(origin.x, origin.y);
         const ImVec2 clip_max(origin.x + width, origin.y + height);
@@ -430,11 +455,11 @@ struct NabEditorApp {
         if (max_z - min_z < 1.0) { min_z -= 0.5; max_z += 0.5; }
         const double sx = (width - 44.0) / (max_x - min_x);
         const double sy = (height - 44.0) / (max_z - min_z);
-        const double scale = std::min(sx, sy);
+        const double scale = std::min(sx, sy) * map_view.zoom;
         const double used_w = (max_x - min_x) * scale;
         const double used_h = (max_z - min_z) * scale;
-        const double left = origin.x + (width - used_w) * 0.5;
-        const double top = origin.y + (height - used_h) * 0.5;
+        const double left = origin.x + (width - used_w) * 0.5 + map_view.pan.x;
+        const double top = origin.y + (height - used_h) * 0.5 + map_view.pan.y;
         const auto screen = [&](double x, double z) {
             return ImVec2(static_cast<float>(left + (x - min_x) * scale),
                           static_cast<float>(top + (max_z - z) * scale));
@@ -525,7 +550,7 @@ struct NabEditorApp {
             }
         }
         dl->PopClipRect();
-        if (ImGui::IsItemHovered()) {
+        if (map_hovered) {
             ImGui::BeginTooltip();
             ImGui::Text("Блакитний — ділянки, прив\x27язані до міжстанційного графа.");
             ImGui::Text("Помаранчевий — ділянки TDB, які не потрапили до жодного розпізнаного перегону.");
