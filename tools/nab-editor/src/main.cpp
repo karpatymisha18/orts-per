@@ -7,6 +7,7 @@
 #include <openrts/signalling/derive_stations.hpp>
 #include <openrts/simulation/track_network.hpp>
 #include <openrts/ui/text.hpp>
+#include "../common/diagram_canvas.hpp"
 
 #include <algorithm>
 #include <array>
@@ -420,23 +421,14 @@ struct NabEditorApp {
         std::size_t unbound = 0;
         for (const auto& piece : track.pieces)
             if (!binding.pieces.contains(piece.tdb)) ++unbound;
+        ImGui::TextDisabled("Колесо — масштаб · середня кнопка миші — переміщення · подвійне клацання — скинути вид.");
         ImGui::Text("Уся колійна мережа TDB: %zu векторних ділянок · %zu вузлів · %zu сигналів · %zu не прив\x27язані до станційних перегонів",
                     track.pieces.size(), track.nodes.size(), track.signals.size(), unbound);
-        static float map_zoom = 1.0f;
-        static ImVec2 map_pan{0.0f, 0.0f};
+        static openrts::tools::DiagramCanvasView map_view;
         const float width = std::max(600.0f, ImGui::GetContentRegionAvail().x);
         const float height = 470.0f;
         const ImVec2 origin = ImGui::GetCursorScreenPos();
-        ImGui::InvisibleButton("##full_tdb_map", ImVec2(width, height));
-        const bool map_hovered = ImGui::IsItemHovered();
-        if (map_hovered && ImGui::GetIO().MouseWheel != 0.0f) {
-            const float factor = ImGui::GetIO().MouseWheel > 0.0f ? 1.12f : 1.0f / 1.12f;
-            map_zoom = std::clamp(map_zoom * factor, 0.25f, 8.0f);
-        }
-        if (map_hovered && ImGui::IsMouseDragging(ImGuiMouseButton_Middle, 0.0f)) {
-            map_pan.x += ImGui::GetIO().MouseDelta.x;
-            map_pan.y += ImGui::GetIO().MouseDelta.y;
-        }
+        const bool map_hovered = map_view.begin("##full_tdb_map", ImVec2(width, height));
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const ImVec2 clip_min(origin.x, origin.y);
         const ImVec2 clip_max(origin.x + width, origin.y + height);
@@ -462,11 +454,11 @@ struct NabEditorApp {
         if (max_z - min_z < 1.0) { min_z -= 0.5; max_z += 0.5; }
         const double sx = (width - 44.0) / (max_x - min_x);
         const double sy = (height - 44.0) / (max_z - min_z);
-        const double scale = std::min(sx, sy) * map_zoom;
+        const double scale = std::min(sx, sy) * map_view.zoom;
         const double used_w = (max_x - min_x) * scale;
         const double used_h = (max_z - min_z) * scale;
-        const double left = origin.x + (width - used_w) * 0.5 + map_pan.x;
-        const double top = origin.y + (height - used_h) * 0.5 + map_pan.y;
+        const double left = origin.x + (width - used_w) * 0.5 + map_view.pan.x;
+        const double top = origin.y + (height - used_h) * 0.5 + map_view.pan.y;
         const auto screen = [&](double x, double z) {
             return ImVec2(static_cast<float>(left + (x - min_x) * scale),
                           static_cast<float>(top + (max_z - z) * scale));
