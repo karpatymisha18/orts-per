@@ -667,7 +667,14 @@ every openRTS computer and console. A bogie's chocks and handbrake (items
 `0x100` / `0x200`, its handbrake) and in its run when it runs the train,
 so one who joins later, comes back or gets the train from a placement
 sees them as they are (2026-12-12: chocks its owner had taken away stood
-on another player's screen, and the console could not tell).
+on another player's screen, and the console could not tell). A coupling's
+items (the hoses, the EP cable, the end cocks, the cables, the coupler's
+lock; `simulation::apply_joint_item`, the game's menu does them alike) the
+server carries out on a train it runs, the end cock's test (item 18) shut
+again after its 10 s and a coupling's repair (17) done after its 120 s
+there too (2026-12-23: the hoses and the EP cable joined came apart again
+within a second or two and the menu's labels at a coupling did not
+change, as the server's car views carried its run's ends untouched).
 
 ## Fast positions (openRTS's own, 2026-11-26)
 
@@ -1444,10 +1451,11 @@ list:
   the rule refuses only what another program might send.
 
 **Every motion on the server (step 3, 2026-12-14).** The server program
-runs the trains it gives openRTS players by default (`--client-runs-trains`
-or the start form's checkbox for the old way; `ServerOptions::
-server_runs_trains` stays off for those who embed the server); its TRAFFIC
-it ran already. Nobody's cars (STATIC, LOOSE, left, cut off) are its own
+runs the trains it gives openRTS players with `--server-runs-trains` or the
+start form's checkbox (on by default from v0.74.0 to v0.76.1, off again
+since 2026-12-23: the trains' DLLs on the server gave many bugs;
+`ServerOptions::server_runs_trains` off for those who embed the server);
+its TRAFFIC it ran already. Nobody's cars (STATIC, LOOSE, left, cut off) are its own
 bodies too: standing asleep at no cost, woken and moved by a train running
 into them (coupled when the locks catch, else shoved by the buffers) or a
 player's push (`openrts_push`, set on its copy as for its own trains), their
@@ -1636,6 +1644,16 @@ the old rules kicked them as silent or as flooding, often both.
   logged in elsewhere, a wrong password or another version: no way back,
   the game says why and goes to the menu. After a minute without luck: to
   the menu with the reason.
+- *The train's speed on the way back* (2026-12-23, testers: a game ended by
+  a crash, the train back where it was but standing). When a player's
+  connection is lost his trains stand for the others (`train_stands`, the
+  record's speed 0); the server keeps each one's speed then. Back within
+  5 minutes (`owner_back_reach`), by the way back or a new start of the
+  game, the world he gets has his train with that speed, and the game puts
+  it running (`NetSession::resume_speed`, its controls as the server keeps
+  them, `0x45FB`); for the others it stands till its positions come. Later,
+  standing, as before; a position or a `train_stands` of it in between ends
+  the speed kept.
 - *Mixed versions.* A client of revision 4 and an older server (v0.75.1)
   agree on revision 3: the packages a car as before, the client's own
   silence limit, no welcome field. An older client and a new server: the

@@ -338,6 +338,32 @@ station's topology:
   across, of switches along, compacted to a grid); the author or the
   dispatcher may move a track up or down or a switch along, kept as a
   difference in the signalling file, so a rebuilt diagram keeps it.
+- **Lengths at the station's scale** (dispatchers, 2026-12-24: «лучше пусть
+  станция не влезает, чем будет каша»): every numbered track is drawn
+  about as long as it is on the ground beside the others, a sorting park
+  as long as the tracks beside it, never squeezed to a stub so that the
+  station fits the window; a big station is wider than the screen and
+  scrolls. No crossing is drawn for it that the track does not have.
+  Every platform in a station's area is drawn on its console, whatever it
+  is named (a stop's «о.п.» platforms are not the station's). A platform is drawn its whole length on the side of its track where it
+  stands on the ground, in the gaps the rows leave (no empty row for it),
+  its bar close by its track's line so that it reads as that track's: an
+  island as one narrow bar between its two tracks, its sections end to end,
+  the two tracks one row apart where that holds (the bar a small margin from
+  each), else two rows apart with the bar in the middle; a side platform as a
+  bar of one thickness at that margin from its track; a platform's track and the next track on its
+  side two rows apart at most (where more is left, the tracks beside it
+  move a row closer, with no empty row opened along a platform); the
+  track's signals and number go to the side of
+  the line without a bar near them where that side has room (two tracks
+  one row apart never both into the gap between them, and no view of the
+  station or a park gets an overlap from it), and a signal or a name that
+  still stands over a bar has a backing. A line of
+  tracks may step a row at a dead end's tail or a branch that curves
+  away, so a group of short tracks at one end of the station no longer
+  holds empty rows across the whole of it; kept only where no crossing,
+  overlap or bad switch is added (on a console, no label over another
+  either).
 - **What it shows**, as a workstation's diagram (a dispatcher among the
   testers, 2026-12-13): a train route set green, a shunting route yellow,
   a track or section occupied red, free grey, an occupancy shown within

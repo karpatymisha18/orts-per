@@ -2050,6 +2050,26 @@ decide; nothing is drawn before his photos of ДУ-61 and ДУ-50 come.
     `graph.hover:<number>` (the card as if the pointer were on the
     thread, for a capture).
 
+    **The card's window** (testers 2026-12-22, after a photo of a real
+    ГИД's card: «по ЛКМ открывается карточка», none under the pointer).
+    A click on a thread or its number opens the train's card in a window
+    of its own (`dispatch::train_sheet`, `GraphDesk::draw_sheet`); the
+    pointer over a thread only shows the hand, a script's pointer
+    (`graph.hover`) still shows the small card. Its head, as the real
+    one's: the number, signs, index; the latest operation (arrival,
+    departure, passing) with its station, time and track, in red; the
+    normative graph's time of it and the deviation, the source (the
+    plan's first station → where the train is → the plan's last), in
+    green; the mass, the length in conventional cars and metres, the cars
+    without locomotives, the passenger cars, the axles, tonnes per axle;
+    the locomotive, the vehicles with traction, the driver, the speed,
+    the stretch's track. Its tabs: «Расписание» (the block above, scrolled
+    sideways), «Локомотив», «Назначение вагонов», «Натурный лист», «Груз».
+    What the server does not tell is «—»: the signs, the index, the park,
+    the head and tail cars, the cars' destinations, the cargo and the
+    list car by car (the rows of message 74 carry the train's totals
+    only). A script: `graph.card:<number>`.
+
     **The card's «Расписание» block** (2026-12-19; the columns are the
     dispatchers' among the testers, in their order and under their
     titles; `signalling/schedule.hpp`, `schedule_rows`;
@@ -2441,7 +2461,23 @@ game and the consoles behave as before.
   signals say; odd is +1. Where a wye or a loop makes that impossible, one
   diverging way is cut for the routes (a twist: trains on it still occupy
   their section) and the report names the switch. Kuban: one, at switch 42
-  of Староминская-Тимашевская.
+  of Староминская-Тимашевская. The cut first falls where the ties close the
+  loop, by their order alone; then, loop by loop, it moves to the tie round
+  the same loop that leaves the most «Н» and «Ч» signals agreeing (entry
+  and exit signals weigh 3, the rest 1), where that cuts no more ties, gains
+  at least 6, makes no station's signals agree less, and leaves no entry
+  signal without a way onto a station's track and no exit signal without a
+  way out onto a stretch that had one (`twists_by_names` in the report).
+  Dispatchers found the first cut wrong at Pavlovsk's Ильичёвск-I
+  (2026-12-24): a triangle of the two throats and the park В, track 1Б from
+  the Бараново throat to the park, 2Б from the park back to the far throat.
+  The cut fell on switch 9's minus, 1Б's way to Бараново: Ч1Б took the odd
+  way and had no departure, the park and the lines past it ran against
+  their names. The names put the turn at switches 55/57 (ЧМ2Б and ЧМ2В face
+  each other), so the cut is now on switch 55's plus, 2Б's way into the
+  park. On Novokuznetsk cuts move at Новокузнецк-Восточный and from
+  Новокузнецк-Сортировочный to one at Заводская-Сортировочная; Kuban,
+  Uspensk, Kievskij hod and Chernyshevsk keep theirs.
 - *Joints.* At every named signal with a function (signals within 3 m are
   one joint), at a station's border, and 50 m from a switch's point where
   nothing nearer says (a quarter of the piece between two switches, half of
@@ -3091,6 +3127,11 @@ in `signalling/derive_stations.cpp`), `openrts-signalling --layout <station>
   Where to build: on the server when a line starts (0.1 s for Краснодар-1)
   and sent to the consoles, or ahead as files. The author's edits file per
   route.
+- *Planned (the user, 2026-12-22; no date):* the console writes the
+  diagram it built for each station into a file of its own, to look over
+  one station apart and correct it by hand (through the edits file above,
+  so the builder's later fixes still reach it). The general algorithm
+  comes first: a station's layout is fixed there, not by hand.
 
 **State (2026-12-20): double slips, lines kept whole.** From the testers'
 pictures of Uspensk: at Усть-Богородск a double slip (switch 11 at М9)
@@ -3615,6 +3656,493 @@ its own «Н» with block signal «1», so track I made no stretch.
   junction; «А — Б» has I (3 blocks) and II (2 blocks). Without the rule
   the area check and both stretch checks fail.
 
+**State (2026-12-24): tracks at the station's scale.** Built, not yet
+released. Dispatchers on Kuban's ДСП console of Краснодар-1: the sorting
+tracks 19–24, 800–900 m on site, were drawn as if 10–100 m long, while the
+arrival and departure parks looked right. Their wish for every console:
+«Чтобы не было каши. Лучше пусть станция не влезает, чем будет каша и
+какие-то несуществующие пересечения путей». The drawing only: names,
+numbers and the infrastructure hash stay as they were.
+
+- *Why short.* The columns give each piece its least length (its
+  diagonals and a level column or so), and the descent pulls every piece
+  to it. A track was longer only by the labels' room along it and by two
+  rules: a dead end at least its length / 90 m columns (1 to 5), and a
+  track for trains (an exit or route signal at each end) at 0.75 of the
+  station's median columns per metre between its signals. Tracks 19–24
+  have no train signal (a sorting park between two ladders): 1–2.5
+  columns for 325–710 m, 0.15–0.38 columns per 100 m, beside 9–16's
+  1.3–1.65 and the main tracks' 2.1–2.3. The dead-end fans 25–32 and
+  41–43 stopped at 5 columns; Тимашевская-1's 5, 7 and 9 (1140–1230 m)
+  had 5 columns beside 3's 10; Брюховецкая's I 3 columns for 1160 m.
+- *The rule* (`columns.cpp`, after the tracks for trains). Every
+  numbered track between two switches, or a switch and an end (not a
+  piece to a stretch's cut), is along its level line (its ends' columns
+  apart, less its diagonals and a bend's lead there) at least
+  round(scale × metres) columns: metres its length on the ground (its
+  pieces' metres, since the third try; along the station's s a track at
+  an angle to the station or curving away is shorter: measured so,
+  Успенская's quartile came out at 3.3 columns per 100 m, its yard's
+  tracks about 0.6–0.8 of their length in s, and the station 368 columns
+  wide, 247 before),
+  scale the upper quartile of the columns per metre of the station's
+  tracks of 200 m and more as drawn so far (the station's typical
+  scale), never under a column to 120 m (0.75 of the dead ends' 90 m).
+  The first try took 0.75 of that quartile, rounded down: Краснодар-1's
+  19–24 came out at 0.92–1.5 columns per 100 m beside 9–16's 1.33–1.65,
+  and the dispatchers asked «можно чуть длиннее». An access track whose far end lies past a cut stays by
+  its switch (Краснодар-2's 17–27 past «ЧД», as decided on 2026-12-22).
+  The constraints are of the weakest kind; all are kept unless the
+  drawing then has more extra crossings, more bad switches or more
+  overlaps than before, any one of them, or one of them contradicts
+  another constraint; else each half is tried on its own, six tries at
+  most. The tracks for trains' step, when taken back, takes its
+  constraints with it, so no later solution (an edit's, the rule's)
+  brings them back.
+  *Third try* (all routes against v0.77.0, extra crossings / overlaps /
+  bad switches 154/117/17 → 154/114/19; worse: Сухиничи-Главные,
+  Новокузнецк-Восточный, ИВЦЖТ, Успенская). The rule ran in every
+  solution, the quick tries included, so the branches' drawing, the
+  labels' order along the rows and the blocks' choice were made on other
+  drawings than v0.77.0's, and what those steps added was outside the
+  rule's own test (comparing its steps in order did not help:
+  Сухиничи-Главные's rows were the same, its new crossing came from the
+  later steps). Now the rule runs only in the finished drawing's last
+  solution (`length_rule`, set by `build.cpp`), with the same order along
+  the rows: everything before it is v0.77.0's drawing, and the rule takes
+  back whatever adds a fault of any kind, so no station has more extra
+  crossings, bad switches or overlaps than with v0.77.0 (the second way
+  of the rows is kept only where no worse than the first, see below). The
+  tracks for trains' step is accepted on v0.77.0's weighted score again
+  (extra crossings 4, bad switches 3, overlaps 1).
+- *What it asks for* (from the v0.77.0 consoles, before the solution, at
+  the first try's 0.75):
+  Краснодар-1's 19–24 3–7 columns (were 1–2.5), 25–32 and 28, 29 6–7
+  (4.5), 51 and 58 7 (5); Тимашевская-1's 5, 7, 9 9–10 (5);
+  Брюховецкая's I, II, 3, 4 8–12 (3–6); Витаминкомбинат's 3 and 4 9 and
+  11 (5 and 7); Титаровка's 5 and 7 8 (5); Староминская-Тимашевская's 9
+  and 10 9–10 (6), IV 12 (9). At the full scale (estimated from the first
+  try's console, quartile 1.5 columns per 100 m): Краснодар-1's 19–24
+  5–11 columns, 1.4–1.55 per 100 m; 25–32 9–10; 41–43 6; 1 and 2 20.
+  The stations are wider: they scroll, the consoles pan them. Up to six
+  more solutions in the last pass make a big station's build slower.
+- *The spacing between rows* (the same dispatchers, «Что происходит с
+  междупутьем?»: on Краснодар-1's right throat 2 → 1 one row, 1 → 4 three,
+  4 → 28 four; after the first try «с междупутьем не заметил изменений»).
+  A line of tracks (a unit) kept one row across the whole station, so a
+  group of short tracks at one end held its rows over the whole width: 42
+  and 43 (off switch 12, at the east end) between 1 and 4, 25–27 (the fan
+  past switches 18 and 14) between 4 and 28; elsewhere those rows were
+  empty. Now the rows are found two ways (`rows.cpp`, `build.cpp`). The
+  first as before. In the second a line is not joined through a dead
+  end's tail (a body that ends at a stop) or a piece that curves away
+  (in line over its first 60 m only: its far end off the line, seen from
+  either side), nor at a double slip's switches. The tail or the curve is
+  a unit of its own, pulled to its line's row (weight 2, against
+  1/(1 + d/6)² for a neighbour d metres across) where its own neighbours
+  allow; the line no longer takes the tail's neighbours and may step a
+  row at that switch. These rows are seeded from the bottom and from the
+  top (a group under a line then hangs from it instead of holding it up),
+  the one with less energy kept where it is no taller. The second way is
+  laid out only where its rows have less energy than the first's in at
+  most one row more; it is kept only where its finished drawing has no
+  more extra crossings, no more bad switches and no more overlaps than
+  the first. Where it is tried a station's build takes up to twice as
+  long.
+  *Second try.* The rows did not change (Краснодар-1: 2, 1, 4 and 28 on
+  rows 28, 27, 24, 20). The guards could not be seen from outside, and two
+  were wrong for this case. The measure was linear (the empty rows ×
+  1/(1 + d/6)²): rows spread evenly and one wide gap score the same, so
+  the second way could not win where the station's height is fixed by its
+  tallest stack (here the yard of 25–32 and 41–43, eleven tracks beside
+  four lines in the throat). And a line could step at most 4 rows, while
+  the line of 5 has to step past the fan 25–27 to reach 28. The descent
+  also moves one unit at a time: a line held by a group that stands on
+  the floor under it stays where it is. Now:
+  - *Energy*, as the descent weighs the rows (`row_energy`): over the
+    relations, (the empty rows between the two)² × 1/(1 + d/6)². It is
+    used to pick the seed and to choose between the two ways.
+  - *Blocks* (`rows.cpp`, second way only): a unit and every unit tight
+    over it (moving up) or under it (moving down) move one row together
+    where the descent's measure falls. The measure is the relations'
+    (rows apart − 1)², the main tracks' distance from the middle², and a
+    tail's or a curve's distance from its line's row² (the line itself is
+    not drawn toward it). Then the descent runs again, at most 4 times;
+    each pass is at most 8 rounds over every unit and both ways.
+  - *Steps*: a tail or curve whose line steps more than 6 rows is joined
+    to its line again and the rows are found again (twice at most), so
+    one far step no longer throws the whole second way out.
+  - *Height*: one row more than the first way is allowed.
+  - *What decided it* is in the report (`Report::soft_rows`): the
+    tails and curves left unjoined, those joined again, the largest
+    step, both ways' rows and energy, the seed, the block moves, both
+    drawings' faults and the result (no tail or curve, taller, rows not
+    closer, more faults, kept). The content test prints it for
+    Краснодар-1 and for each of Kuban's consoles, with the rows of 2, 1,
+    4, 5Б and 28.
+  *Third try.* Краснодар-1's second way came out 7 rows lower (40 of 47)
+  with less energy, but with one overlap, so it was not kept; most
+  stations were «rows not closer». Two changes:
+  - *One measure for both ways*: the second way has more units, so more
+    relations, each adding its empty rows; the first way's energy over
+    its own fewer relations was lower even where its rows were farther
+    apart. Both are now measured on the second way's relations, the
+    first way's rows taken unit by unit through their runs
+    (`row_energy`'s `rows_from`).
+  - *Where an overlap is*: the report lists each overlap (at most 8) by
+    the two lines' ends and the point where they touch
+    (`Report::overlap_places`, and the second way's in
+    `Report::soft_rows`); the content test and `openrts-signalling`
+    print them. The overlap is to be fixed where it comes from; the
+    guard stays as it is.
+- *Platforms* («платформа по всей длине пути, а на схеме отображается
+  маленькая»; after the first try «платформы короткие»; after the second
+  «сделаны криво»). Their extent is
+  right: a platform's metres are mapped onto its track's drawn line as
+  the sections are (Краснодар-1's 1А: 77–356 m of 74–361 m, 97 % of the
+  track). They looked short for two reasons: the track itself drawn short
+  (Тимашевская-1's 5, its п.5 with it, now asked for twice the columns),
+  and a signal's head and name inside the bar's band at the track's ends,
+  where the bar gave way (testers 2026-12-21): Краснодар-1's 2А kept 40 %
+  of its line, 3А and 4А 44 %, 1Б 42 %, 5А 63 %. Now a bar is cut only
+  where a line crosses it (`build.cpp`, `clear_platforms`: the labels
+  still choose its side and strip, an island between two tracks or a bar
+  beside one, but no longer cut it), and the console draws the bars
+  first, then a backing under each text and signal that lies over a bar
+  (the background mixed 25 % with the platform's colour, only where it
+  meets the bar), then the texts and signals (`draw.cpp`): the text stays
+  readable, the bar keeps its whole length and shows faintly behind it.
+  Moving the labels clear was not taken: an exit signal's head stands at
+  each end of a track, on the platform's side at one of them whatever is
+  done, and moved labels would change every layout. A thinner bar beside
+  a label has no room: the names fill 0.18–0.48 of the band, a side bar
+  0.12–0.36.
+  *Second try.* The bars ran full length but sat crooked: at Краснодар-1
+  1А and 1Б lay toward 2 and 4А toward 3, and one island covered 5 and 6,
+  which are 5 m apart. They had three thicknesses at three offsets. The
+  islands were narrowed between the labels and so lay under НМ2АП and
+  НМ5АП. The side came from where lines run, the strip from the labels.
+  Now:
+  - *The side from the ground* (`rows.cpp`, `platform_sides`). The TDB's
+    items do not say it: Kuban's carry the same flags on every one. At
+    every 20 m of the platform the builder finds the nearest track to
+    its left and to its right: lines within 35° of its own, their
+    nearest point within 15 m along it and 2.5–40 m across. A platform
+    stands on the side whose median room is 7 m or more while the
+    other's is less (an island 4 m wide with its clearances; a side
+    platform's edge), or the side roomier by half a metre where both
+    have room. Left of the way s grows is above on the diagram, as in
+    the rows' relations. At Краснодар-1: 1 on its outer side, 2 and 3
+    an island (12.4 m apart), 4 and 5 one (14–15 m), 6 toward 7
+    (14.6 m); 1 and 2, 3 and 4, 5 and 6 are 5 m apart.
+  - *Cut by lines only* (`clear_platforms`). Labels no longer move,
+    narrow or cut a bar. A text over a bar, now the exception, keeps its
+    backing.
+  *Third try* (worse on the console: at Краснодар-1 the bars of one island, 2А's
+  and 3Б's, 4А's, 4Б-5Б's and 5А's, sat at different heights, overlapped
+  and floated in empty rows; the kept rows opened a wide band between 4
+  and 5; 6А and 6Б floated under 6). The wish: one island one bar line,
+  in the middle between its two tracks, its sections' bars on one height
+  end to end; a side platform at one fixed offset from its track; no
+  empty rows for a bar: in a gap of one row the bar is drawn in it, and
+  the labels of those tracks go to their outer sides. Now:
+  - *No row kept* for a bar (the relation's gap 2 is gone): the rows are
+    v0.77.0's again.
+  - *The bars placed after the rows* (`rows.cpp`, `place_platforms`),
+    along the platform's track's line (its unit's row). A side not known:
+    two such platforms on lines a row apart, overlapping along the
+    station, face each other; any other faces the side with no line a row
+    off along it, else the outer side. The next line that way: the
+    nearest unit overlapping the platform's stretch by 10 m or a third of
+    it. An island: platforms facing each other from two lines with no
+    line between, together with every platform on those two lines facing
+    the other within 30 m of them along the station; all its bars one
+    bar filling the gap between the two rows, two rows at most (before
+    *Bars by their lines*, below: one line 0.4 of a row thick in the
+    middle). Any other platform is a side one, its bar 0.4 of a row
+    thick, its near edge `platform_margin` (0.22 of a row) off its line
+    (was 0.3).
+  - *One bar where they meet* (`build.cpp`, `emit_platforms`). Each
+    platform is mapped along its track's line as before; bars with the
+    same lower and upper edge (an island's, a track's side) that overlap,
+    touch (0.35 of a column) or
+    whose platforms lie within 30 m of each other along the station are
+    drawn as one bar, end to end.
+  - *Labels to the side without a bar* (`labels.cpp`, `label_items`). A
+    signal's head and name or a track's number whose side of its line has
+    a bar with its middle less than a row off the line (a side bar, an
+    island's in a gap of one row; in a gap of two the island's bar fills
+    it and the labels keep their side, on its backing), within 60 m of the
+    bar's platform along the station, goes to the line's other side where
+    that side has none (`SignalGlyph::other_side`, `Label::below`; the
+    console and the labels' count draw them so, the layout file keeps them
+    as `other_side` and `below`). The finished drawing's last solution is
+    made so, with the length rule; it is kept where the drawing has no
+    more extra crossings, bad switches or overlaps and no more dropped
+    constraints than before; else the labels stay where they were and the
+    tracks' lengths alone are applied (a text over a bar then has its
+    backing).
+  - *Room on the other side* (`labels.cpp`, `label_items`; dispatchers
+    2026-12-24: Краснодар-1's tracks 5 and 6 lie one row apart, 5's bar
+    over it and 6's under it, and both put their labels into the gap
+    between them, the names on one another). A label goes to the other
+    side only where the gap there has room: where the next line on that
+    side is one row away beside the label (a unit of that row within 60 m
+    of it) and would move its own labels into the same gap at that place,
+    neither does, and each keeps its labels on its bar's side, on their
+    backing.
+  - *No overlap added in any view* (`build.cpp`, `keep_label_sides`). The
+    finished layout's views (the whole station at its window, each of its
+    parks) are counted twice: as drawn, and over the same columns with
+    every label on its own side. In a view with more pairs of labels over
+    one another as drawn, a moved label in a pair the other drawing has
+    not goes back to its bar's side (one label of each such pair), and
+    the views are counted again until none has more. The labels' count
+    names the labels of each pair for it (`overlapping_labels`: a signal
+    by its name and place, a track's number by its section, text and
+    row).
+  - *A signal's name in a clash in a park's view* (`build.cpp`,
+    `park_view`). After the track numbers slide along their lines, a
+    signal's name still in a clash goes to the other side of its line
+    where the park's view then has fewer overlaps and no more texts over
+    lamps. The rows lie closer between neighbours now, and a throat's
+    labels the columns give no room (only a park's tracks and the
+    throats next to them have it) may meet in a park's view: the failed
+    check of Краснодар-1's Парк прибытия was М74 over its line and М56
+    under the line one row above, not a label moved off a bar.
+  - *A platform's gap two rows at most* (`rows.cpp`,
+    `close_platform_gaps`; dispatchers 2026-12-24 on the console's
+    pictures: «сделано лучше, но между 2 и 3 путём междупутье всё ещё
+    большое»: Краснодар-1's island between 2 and 3 was three rows high,
+    its bar in the middle of an empty band). The rows come before the
+    labels and do not see them: the gap was the rows'. East of the
+    station four lines (1, 43, 42, 41) lie between 2's line and the row
+    of 5's, at the station only 3 and 4: two rows to spare there. 3 and
+    4, main lines drawn toward the middle, kept low on the station's
+    tracks, so the spare rows went into the island's gap, whose lines
+    are 12.4 m apart and weigh little in the rows' measure. Now, after
+    the rows, a platform's line and the next line on its side (as
+    `place_platforms` finds them) more than two rows apart are brought
+    together a row at a time: a block of units moved toward the gap's
+    other line (the platform's line toward the lines it faces, or they
+    toward it), with every unit it pushes the way it moves (no row to
+    spare) and every unit it would leave behind badly: a neighbour a
+    row off the other way overlapping it along a platform or within
+    30 m of one, a neighbour two rows off with a platform between, or
+    one this pass already put a row from it. A neighbour a row off
+    elsewhere may get one empty row. Of the blocks that keep the lowest
+    and the highest row and lower the platforms' rows over two (summed),
+    the one leaving the least length of such rows behind is moved, then
+    the smallest; again while one does. The way of the rows kept is
+    laid out again on its rows so moved, and that drawing kept where it
+    has no more extra crossings, bad switches or overlaps, on a console
+    no more labels over one another in its window, and a last pass no
+    less (`Report::platform_gaps`). At Краснодар-1 3 and 4 go up a row
+    together: 2, 3, 4, 5 on rows 25, 23, 22, 20, the bar of each island
+    on the empty row between its tracks, and 4's line east of the
+    platforms a row above 5's there. An island's labels that do not fit
+    its gap stay on its bar with their backing.
+  - *Bars by their lines* (dispatchers 2026-12-24 on that round's
+    pictures: «на схеме 3, 4 путь без платформ, проверь платформы
+    везде!». The platforms are real: the TDB's п.3АП, п.3БП, п.4АП and
+    п.4БП and their perrons in 3D, the islands 2/3 and 4/5; a bar 0.4 of
+    a row thick alone in the middle of a gap of two rows read as
+    nobody's). Now a bar's edge by its track's line is
+    `diagram::platform_margin`, 0.22 of a row, off it (at a console's 44
+    px a row, 10 px from the line's middle), so it reads as that track's
+    everywhere: an island's bar fills its gap to that margin of each line
+    (0.56 of a row thick in a gap of one row, 1.56 in a gap of two); a
+    side platform's bar is `platform_bar`, 0.4 of a row, thick, its near
+    edge that margin off its line; an island's in a gap of more than two
+    rows (one `close_platform_gaps` could not close) is a side bar by
+    each line, not a block many rows high. Where a level line runs
+    between an island's two lines over one of its platforms
+    (`emit_platforms`; the columns draw a line longer than its stretch on
+    the ground: at Марцево track 3 over the start of 4's platform), each
+    of the island's platforms is a side bar by its own line instead. The
+    labels' sides are decided as before: the bars near a label are the
+    same ones; only an island in a gap over two rows, now two side bars,
+    moves its tracks' labels to their other sides where there is room.
+    The rows, the lengths and the guards are unchanged. At Краснодар-1
+    (rows 1, 2, 3, 4, 5 at 26, 25, 23, 22, 20) the 2/3 bar runs from 23.22
+    to 24.78, the 4/5 bar from 20.22 to 21.78, 1's side bars from 26.22 to
+    26.62, 6's under it from 18.38 to 18.78.
+  - *Every platform checked* (`diagram::check_platforms`;
+    `openrts-signalling --root <game> --route <name> --platforms`, with
+    `--route "*"` every route in `ROUTES`). For each platform of each
+    station's console: its length on its track's level pieces (its
+    metres on each piece's own columns per metre), and of that the
+    columns a bar covers on the side the ground puts it
+    (`LayoutSource::platform_sides`; where the ground does not tell, the
+    side it is drawn on): the bar wholly on that side, no level line
+    between, its near edge within the margin (and 0.03). Drawn when that
+    covers 3/4 of its length; else missing, on the wrong side, off its
+    line or short. The tool also listed the stations' platforms in the
+    TDB (platform items naming the station, not a stop's «о.п.») that are
+    none of their tracks' platforms (now it sorts every platform item by
+    where it lies: *A platform where it lies*, below). Over the round-9 drawings of the
+    nine routes with stations (485 platforms of stations, counted by a
+    script from their layout files), with the old bars' near edge of 0.3
+    taken as the margin, 44 were not drawn so: 38 islands in gaps of two
+    rows or more, their bars 0.8 to 2.3 rows off; Междуреченск's I and
+    II, an island eleven rows high, its bar 5.3 rows off; Одинична's 21
+    and Iловайськ's 1Б, a line between in part of a three- and a four-row
+    gap; Марцево's 4, 3's line over its start; Березовский's, from the
+    data (below). From the route's data, not
+    drawable: Березовский's «7 п. (нет плтформ).» names no track; Lviv's
+    and Malohitovka's platforms («1», «2») name no track and their
+    stations have no track in their area; a stop's platforms («о.п.
+    Площадка» by Атамановский) are no station's.
+  - *A platform where it lies* (dispatchers 2026-12-24, «проверь
+    платформы везде»; `slice.cpp`). The check over every route showed
+    Kievskij_hod with three platforms on its consoles of some 290: its
+    tracks are named by the route database (4 track labels, 459 database
+    tracks), its platforms «Внуково 3 путь», «Москва-Пасс-Киевская 19
+    путь», «Ямполь I», and the slice took only a platform whose own text
+    «<станция> п.<путь>» had made one of the station's tracks. Now a
+    station's platforms are also every other platform item in its area
+    for half its length at least, whatever its name or its track's (a
+    label's, the database's, none); its track is the station's track it
+    overlaps most on their pieces (`Slice::Platform::track`, -1 none;
+    `Slice::Platform::mark`, its mark). Its side, bar and check as any
+    platform's. Not a stop's (`diagram::stop_platform`: «о.п.», the
+    Ukrainian «з.п.», «зп.»), even in a station's area (Краснодар-1's «о.п.
+    МЖК» stays off its console); not a mark shorter than 8 m
+    (`diagram::shortest_platform`: «Притомская» 2 m, «Путевой пост 912 км
+    [нет платформы]» name a place) unless it made a track, as before. A
+    text that only says the station and the track shows no text, in these
+    spellings too: the station's name (perhaps cut short, with a space for
+    a hyphen or a note in brackets) or none, then the track's number,
+    «путь» before or after it, a Roman numeral for its digit
+    («Брянск-Орловский 1 путь», «Нара (Наро-Фоминск) 9 путь», «Имшана путь
+    3б» by 3б, «Живодовка I» by 1), nor the station's name alone
+    («Аэропорт» at Аэропорт); another place's name stays
+    («Терминал 1» at Аэропорт). The tool's `--platforms` sorts every
+    platform item of a route: on consoles (and on two or more), a stop's
+    in a station's area or on a stretch, a place's name, at a place with
+    no console (a halt on a stretch, or a station none of whose tracks the
+    route names: Lviv's «ст.Мшана»), a station's outside its area, in an
+    area but on no console; and names a platform drawn at a station other
+    than its name says. By a script over the round-10 slices of the 11
+    routes: platforms on consoles 489 → about 690 (Kievskij_hod 3 → 184 at
+    51 stations, Chernyshevsk 90 → 99, Novokuznetsk 70 → 76, Stepy 106 →
+    107–109, TestRoute 4 → 6; Kuban, DZHD, Pavlovsk and Uspensk
+    unchanged). Of Kievskij_hod's 312 platform items 18 are stops' on
+    stretches and 109 at places with no console (halts: «Матвеевская 1»,
+    «Переделкино 2»); one, «Брянск-Восточный», lies 44–120 m outside the
+    station's entry signal ЧБО, beyond its area, from the route's data.
+    Two places of one station (Chernyshevsk's «Каспийск - Курорт» and
+    «Каспийск-Курорт», Novokuznetsk's «Водный» and «рзд. Водный») both
+    draw the platforms in both their areas: 14 platform items on two
+    consoles, from the stations' derivation, not from this rule.
+  - *Narrow islands* (testers 2026-12-24: «слишком широкие платформы
+    получились посередине, сделай их более узкими, это же схематичное
+    изображение»; `rows.cpp`, `build.cpp`). An island's bar is one
+    thickness whatever its gap, `diagram::island_bar` = 1 − 2 ×
+    `platform_margin` = 0.56 of a row, in the middle of the gap: in a gap of
+    one row its edges `platform_margin` off each line, in a gap of two 0.72
+    off each (it filled the gap before, 1.56 thick). To bring an island's two
+    lines a row apart, `close_platform_gaps` takes `island_most`: with 1 an
+    island's gap (a platform facing a platform on the line it faces, facing
+    back across the same gap within 30 m along the station) may have one row,
+    any other platform's two; a neighbour across such a gap counts as one
+    the move must not leave a row further off. `build()` makes both moves on
+    each way's rows; the two-row one is laid out and kept as before, then the
+    one-row one, kept where it leaves fewer islands over one row
+    (`wide_islands`) and its drawing has no more faults, no more labels
+    over one another and a last pass no less than the drawing kept so far
+    (so no worse than the way without a move either);
+    `Report::island_gaps` says what decided it (the tool prints it under
+    the platforms' gaps). Where the gap stays two rows the bar stands in
+    the middle; `check_platforms` counts a bar in the middle between the
+    line and the next level line on that side, two rows off at most (within
+    0.03), as by its line. Side bars stay 0.4 thick, 0.22 off their line.
+    The labels: a centred bar's middle is a row off each line, so the two
+    lines' labels keep their sides, now with room between the line and the
+    bar. A platform's own name is written inside its bar only where it fits,
+    so on a narrow island it is seldom written.
+  - *The plan's crossings once a build* (`crossings.cpp`, `build.cpp`).
+    The one-row move's extra layout made Краснодар-1's overview 1.9 s,
+    over the test's 1.5 s. A sampling profile of the test showed about
+    nine tenths of Краснодар-1's time, and four fifths of the other
+    stations', in `count_crossings` working out the crossings on site:
+    the edges' lines on the ground, many points each, segment against
+    segment, again on every count of a drawing (each try of the rows, of
+    the columns, of the length rule). Those lines and the edges' ends stay
+    as `prepare()` made them, so `build()` now works the pairs out once
+    (`real_crossing_edges`, kept in `Work::real_edge_pairs`, shared by the
+    work's copies), and every count reads them; the drawn lines are taken
+    once a count, not three times. The drawings are the same, only faster.
+- *Labels over one another on a console, as a fault* (all routes'
+  consoles against v0.77.0, `openrts-signalling --all --console`, the
+  window's overlapping labels: 15 → 17; worse Краснодар-1 0 → 1,
+  Междуреченск 1 → 3, Павловск-I 0 → 1). On a console's layout the
+  window's count of labels over one another (`Report::whole`, as
+  `build()` finishes the drawing: emitted, then `keep_label_sides`) is
+  taken before the last solution and for each way it tries. The labels
+  off the bars with the station's scale are kept only where the count
+  does not grow; else the station's scale alone, kept only where it does
+  not grow; else the drawing as it was (`Report::last_pass`,
+  `labels_before_last`, `labels_last`). *Second try* (that dropped the
+  whole length rule for one pair: Краснодар-1's console lost its scale,
+  19–24 back at 0.34–1.03 columns per 100 m beside 9–16's 1.40–1.54).
+  Now the count is part of the length rule's own search, as its faults
+  (`Work::label_pairs`, set for a console's last solution: the drawing
+  emitted on the columns as they stand): all its constraints are tried,
+  and where the count grows the halves are tried on their own, each kept
+  where it adds no pair; on a console up to 24 tries (6 elsewhere), so
+  only the tracks by a clash stay short. Where the labels off the bars
+  with a solution of their own add a pair, the lengths alone are laid
+  first and then the labels moved off the bars on those same columns
+  (`keep_label_sides` takes back only those in new pairs); kept where
+  the count does not grow. *Third try* (every track of Краснодар-1's
+  console at 1.6–2.0 columns per 100 m but 19–24, left at 0.34–1.03: the
+  search found them the tracks that brought switch 152's number over Г1's
+  name). A pair is now eased before it is counted (`build.cpp`,
+  `ease_label_pairs`): a switch's number in a pair goes to the other side
+  of its switch (`SwitchGlyph::other_side`, its place mirrored through the
+  point, the stroke staying; the layout file keeps it as `other_side`;
+  the console and the labels' count draw it so), else a signal's name in
+  it to the other side of its line, each kept where the window then has
+  fewer pairs and no more texts over lamps or over a line. The length
+  rule's count, the last pass's and the finished console layout all do
+  it, so the rule's try that brings such a pair sees it eased and keeps
+  its tracks long. The second way of the rows is
+  kept only where its finished drawing has no more of them than the first
+  way's (`SoftRows::labels`, `labels_whole`; the result «more labels over
+  one another»). An overview is not counted so: its labels hide by the
+  zoom, and its parks have views of their own. The pairs were none of
+  them a moved label: Краснодар-1's 152 / Г1 on the second way's rows
+  (the switch's plus way drawn up a diagonal there), Междуреченск's
+  190 / 174, 174 / М125, 170 / 164 and Павловск-I's Ч9Б / 9Б on the first
+  way's rows, from the last solution. Where a console's second way has
+  more, the console keeps the first way's rows.
+- *Checks.* `openrts.diagram_builder`: the hump's bowl, its six tracks
+  880–1100 m, each at least floor(0.75 × metres / 90) − 1 columns along
+  its level line in the overview and a console's layout, with no extra
+  crossing, overlap or bad switch; `openrts.content.diagram_builder`:
+  Краснодар-1's 19–24 each at least 0.7 of 9–16's median columns per metre
+  (0.17–0.61 of 1.27 before, 0.4 on the first try), the rows of 2, 1, 3,
+  4, 5Б and 28 printed with what decided the second way of the rows and its
+  overlaps, both ways' labels over one another and the last pass, the
+  platforms' gaps over two rows and what became of them, the
+  labels moved off the bars printed, and each park's overlapping labels
+  printed by name; on
+  Kuban's consoles every platform drawn along its track's level pieces
+  on its side by its line at least 0.75 of its length
+  (`check_platforms`), no line under a bar, every bar a side one's 0.4
+  of a row thick or an island's `island_bar`, none
+  nearer a line than `platform_margin`; Краснодар-1's platforms on their
+  sides on the ground (1, 3, 5 above their lines, 2, 4, 6 below), the
+  bars of the islands between 2 and 3 and between 4 and 5 each on one
+  line in the middle between the two tracks, `island_bar` thick, those
+  tracks at most two rows apart; Тимашевская-1's п.5 covered by the bars beside track 5 at
+  its place and length on 5's own columns per metre. Bounds raised for
+  the wider drawing: Краснодар-1's overview within 180 columns (was 150)
+  and 1.5 s (1 s), Староминская-Тимашевская's console within 140 columns
+  (120); Краснодар-1's overview within 46 rows again (50 while a row was
+  kept for the platforms).
+
 ### Stage 2: one read interface
 
 **Builds.** `SignallingView` with its four channels; `rts_view` over
@@ -4033,6 +4561,10 @@ and the login are what remains of this stage.
     11 (М7 → 11), leaves them there and goes back.
   - **New cars.** «Новый поезд» has «вагоны без локомотива (на выбранной
     секции)»: standing cars put on the section chosen on the diagram.
+  - **A new train's length** follows its kind as it is chosen: passenger
+    and freight 400 m, suburban 220, shunting 20 (a locomotive alone;
+    2026-12-23, testers: a shunting engine left with a freight train's
+    400 m stood at the end of a 277 m dead end over its switches).
   - **The files.** A recording has the actions `uncouple` and `couple`, a
     snapshot the trains' cars; a file with neither is byte for byte what
     it was, and the format's number is 2 so that an older program refuses
