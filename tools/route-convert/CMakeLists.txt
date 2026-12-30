@@ -10,7 +10,7 @@ if(WIN32)
     set_target_properties(openrts_route_convert_tool PROPERTIES OUTPUT_NAME openrts-route-convert)
     openrts_configure_target(openrts_route_convert_tool)
     target_compile_definitions(openrts_route_convert_tool PRIVATE OPENRTS_ROUTE_CONVERT_GUI=1)
-    target_link_libraries(openrts_route_convert_tool PRIVATE openrts_route_convert openrts_imgui_gl glfw opengl32 shell32 ole32)
+    target_link_libraries(openrts_route_convert_tool PRIVATE openrts_route_convert openrts_formats openrts_imgui_gl glfw opengl32 shell32 ole32)
 
     add_executable(openrts_route_convert_cli src/main.cpp)
     set_target_properties(openrts_route_convert_cli PROPERTIES OUTPUT_NAME openrts-route-convert-cli)
