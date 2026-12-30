@@ -984,14 +984,8 @@ Geometry draw(ImDrawList* list, const ImRect& rect, const Layout& layout, const 
         const auto state = st.crossings.find(crossing.uid);
         const bool known = state != st.crossings.end();
         const std::uint8_t value = known ? state->second : 0;
-        const ImU32 lamp = !known ? rgb(125, 132, 142)
-                                  : value == 2 ? rgb(235, 55, 55)
-                                  : value == 1 ? rgb(245, 190, 45)
-                                               : rgb(55, 205, 105);
-        const float radius = std::max(4.0f, U * 0.28f);
-        list->AddCircleFilled(p, radius + 2.0f, rgb(18, 20, 24), 20);
-        list->AddCircleFilled(p, radius, lamp, 20);
-        list->AddCircle(p, radius, rgb(235, 235, 235), 20, 1.2f);
+        const float radius = std::max(4.0f, U * 0.22f);
+        draw_crossing_glyph(list, p, radius * 1.8f, value, known);
         const std::string uid = std::to_string(crossing.uid);
         text(list, f_sec, {p.x + radius + 3.0f, p.y - radius - 2.0f}, "lt", rgb(235, 235, 235), uid);
     }
