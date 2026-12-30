@@ -654,6 +654,16 @@ void Desk::act(const std::string& action) {
         *c = static_cast<int>(std::strtol(end + 1, &end, 10));
         return end && *end == 0;
     };
+    if (const auto value = after("desk.crossing:")) {
+        const auto colon = value->find(':');
+        if (colon == std::string::npos || !crossing_command_sender_ || !client_.link) return;
+        try {
+            const auto uid = static_cast<std::uint32_t>(std::stoul(value->substr(0, colon)));
+            const auto command = static_cast<std::uint8_t>(std::stoul(value->substr(colon + 1)));
+            if (uid != 0 && command <= 2) crossing_command_sender_(uid, command);
+        } catch (...) { return; }
+        return;
+    }
     if (action == "desk.accept:1") return send(sg::AcceptControl{station_, true});
     if (action == "desk.accept:0") return send(sg::AcceptControl{station_, false});
     if (action == "desk.request:1") return send(sg::RequestControl{station_, true});
@@ -933,6 +943,28 @@ std::vector<Desk::Act> Desk::acts(const diagram::Pick& pick) const {
             else add(tr("Close the track for traffic"), "desk.close:" + k);
         }
         add(s.blocked ? tr("Unblock the section") : tr("Block the section"), "desk.block:section:" + k);
+        break;
+    }
+    case diagram::PickKind::crossing: {
+        std::uint32_t uid = 0;
+        try { uid = static_cast<std::uint32_t>(std::stoul(pick.key)); } catch (...) { break; }
+        if (uid == 0) break;
+        const auto it = crossing_states_.find(uid);
+        const bool known = it != crossing_states_.end();
+        const auto state = known ? it->second : std::uint8_t{0};
+        const std::string suffix = std::to_string(uid) + ":";
+        add(trf("Level crossing %u", uid), "", true);
+        add(known ? (state == 2 ? tr("State: closed") : state == 1 ? tr("State: warning / closing") : tr("State: open"))
+                  : tr("State: no data from server"), "", true);
+        line();
+        add(tr("ЗП — close / hold closed"), "desk.crossing:" + suffix + "1",
+            !crossing_command_sender_ || !client_.link || state == 2,
+            state == 2 ? tr("the crossing is already closed") : "");
+        add(tr("ОП — request opening"), "desk.crossing:" + suffix + "2",
+            !crossing_command_sender_ || !client_.link || state == 0,
+            state == 0 ? tr("the crossing is already open") : tr("the server checks train and route protection"));
+        add(tr("Automatic control"), "desk.crossing:" + suffix + "0",
+            !crossing_command_sender_ || !client_.link);
         break;
     }
     case diagram::PickKind::train: break;
@@ -1996,6 +2028,7 @@ void Desk::perform(const std::string& action) {
         else if (kind == "switch") pick.kind = diagram::PickKind::switch_;
         else if (kind == "section") pick.kind = diagram::PickKind::section;
         else if (kind == "train") pick.kind = diagram::PickKind::train;
+        else if (kind == "crossing") pick.kind = diagram::PickKind::crossing;
         else return std::nullopt;
         pick.key = text.substr(colon + 1);
         return pick;
