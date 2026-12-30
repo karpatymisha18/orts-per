@@ -221,15 +221,15 @@ void test_route_reservation_closes_crossing(simulation::TrackNetwork& network) {
     system.set_route_reserved_items(reserved_items);
     check(system.info(42) && system.info(42)->route_reserved,
           "a held route immediately marks its crossing as reserved");
-    system.update(no_trains, 9.0);
+    system.update(no_trains, 9.0, nullptr, nullptr);
     check(system.warned(7) && !system.closed(7),
           "a route reservation starts the crossing warning even with no train on the track");
-    system.update(no_trains, 1.0);
+    system.update(no_trains, 1.0, nullptr, nullptr);
     check(system.closed(7),
           "a crossing covered by a set route reaches the closed state after the warning");
 
     system.set_route_reserved_items({});
-    system.update(no_trains, 0.1);
+    system.update(no_trains, 0.1, nullptr, nullptr);
     check(!system.info(42)->route_reserved,
           "cancelling the route removes the crossing reservation on the next update");
 }
