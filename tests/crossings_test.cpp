@@ -75,6 +75,7 @@ void test_crossing_station_flag_roundtrip() {
         .barrier_position = 0.5f,
         .close_remaining = 2.0f,
         .approach_distance = 321.0f,
+        .glyph = net::CrossingGlyphKind::railway_crossing,
     };
     const auto decoded = net::decode_crossing_state(net::encode_crossing_state(source));
     check(decoded.has_value(), "station crossing state packet decodes");
@@ -85,6 +86,8 @@ void test_crossing_station_flag_roundtrip() {
               "direction indication survives with station classification");
         check(std::abs(decoded->approach_distance - 321.0f) < 1e-4f,
               "live train distance survives crossing state network serialization");
+        check(decoded->glyph == net::CrossingGlyphKind::railway_crossing,
+              "crossing glyph identity survives network serialization");
     }
 }
 
