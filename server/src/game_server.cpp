@@ -5247,6 +5247,7 @@ void GameServer::tick(const double now) {
                     .barrier_position = static_cast<float>(std::clamp(info->barrier_position, 0.0, 1.0)),
                     .close_remaining = static_cast<float>((std::max)(0.0, info->close_remaining)),
                     .approach_distance = static_cast<float>(info->approach_distance),
+                    .glyph = net::CrossingGlyphKind::railway_crossing,
                 });
                 const auto bytes = framed(P(Package::crossing_state), state);
                 for (const auto& [_, user] : impl.users)
