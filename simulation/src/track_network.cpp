@@ -151,7 +151,7 @@ std::unique_ptr<TrackNetwork> TrackNetwork::load(const core::Vfs& vfs, const cor
             auto tile = formats::load_world_tile(vfs, entry.path);
             if (!tile.ok()) continue;
             for (const auto& object : tile.objects) {
-                if (object.kind != formats::WorldObjectKind::level_crossing || object.rail_items.empty()) continue;
+                if (!formats::is_railway_level_crossing(object) || object.rail_items.empty()) continue;
                 crossings.push_back({object.uid, object.rail_items});
             }
         }
