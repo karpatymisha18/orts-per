@@ -212,6 +212,28 @@ void test_recoil_does_not_reverse_heading(const formats::WagonDefinition& engine
     check(system.warned(7), "confirmed reverse movement activates the crossing approach");
 }
 
+void test_route_reservation_closes_crossing(simulation::TrackNetwork& network) {
+    simulation::CrossingSystem system(network);
+    system.add(crossing_object());
+    const simulation::Train* no_trains[] = {nullptr};
+    const std::uint32_t reserved_items[] = {0};
+
+    system.set_route_reserved_items(reserved_items);
+    check(system.info(42) && system.info(42)->route_reserved,
+          "a held route immediately marks its crossing as reserved");
+    system.update(no_trains, 9.0);
+    check(system.warned(7) && !system.closed(7),
+          "a route reservation starts the crossing warning even with no train on the track");
+    system.update(no_trains, 1.0);
+    check(system.closed(7),
+          "a crossing covered by a set route reaches the closed state after the warning");
+
+    system.set_route_reserved_items({});
+    system.update(no_trains, 0.1);
+    check(!system.info(42)->route_reserved,
+          "cancelling the route removes the crossing reservation on the next update");
+}
+
 void test_custom_controls(const formats::WagonDefinition& engine, simulation::TrackNetwork& network) {
     simulation::CrossingSystem system(network);
     system.add(crossing_object());
@@ -259,6 +281,7 @@ int main() {
     test_approach(engine, *network);
     test_rts(engine, *network);
     test_recoil_does_not_reverse_heading(engine, *network);
+    test_route_reservation_closes_crossing(*network);
     test_custom_controls(engine, *network);
 
     if (failures == 0) std::cout << "crossings: all checks passed\n";
