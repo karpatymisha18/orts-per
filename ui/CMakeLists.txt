@@ -1,6 +1,7 @@
 # openrts_ui: the interface's fonts (its text in its languages, tr: openrts_text),
 # shared by the viewer, the game, Track map and the server's window.
 add_library(openrts_ui STATIC
+    src/collapsed_windows.cpp
     src/fonts.cpp
     src/game_view.cpp
     src/layout.cpp

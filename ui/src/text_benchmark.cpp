@@ -83,6 +83,13 @@ constexpr TextPair texts[] = {
     {"!: other programs loaded the video card in this part, or its window was out of focus: the measure may have been distorted.",
      "!: в этой части видеокарту нагружали другие программы или окно было без фокуса: замер мог быть искажён."},
     {"The parts out of focus: %s", "Части без фокуса: %s"},
+    // The frames held to the monitor (benchmark.hpp: vsync_note, vsync_capped).
+    {"The FPS was held at the monitor's refresh rate: vertical sync or a frame cap is on in the video card's settings (NVIDIA, AMD). Turn them off there for the benchmark.",
+     "FPS упёрся в частоту монитора: в настройках видеокарты (NVIDIA, AMD) включена вертикальная синхронизация или ограничение кадров. Для бенчмарка выключите их там."},
+    {"The monitor: %d Hz.", "Монитор: %d Гц."},
+    {"held at %d Hz", "упёрся в %d Гц"},
+    {"The parts held: %s", "Упёрлись: %s"},
+    {"benchmark: %s: the FPS held at the monitor's %d Hz", "бенчмарк: %s: FPS упёрся в частоту монитора %d Гц"},
     {" %.0f s", " %.0f с"},
     // The game: its options, the measure on the screen, the log (main.cpp, window_viewer.cpp).
     {"unknown benchmark scene: %s", "неизвестная сцена бенчмарка: %s"},
@@ -302,7 +309,7 @@ constexpr TextPair texts[] = {
     {"main pass - transparent (glass, smoke, rain)", "основной проход - прозрачное (стёкла, дым, дождь)"},
     {"main pass - the cab and its screens", "основной проход - кабина и её экраны"},
     {"main pass - start and end (clear, MSAA resolve)", "основной проход - начало и конец (очистка, сведение MSAA)"},
-    {"main pass - the cut-outs' depth first (the study)", "основной проход - сначала глубина вырезаемых (исследование)"},
+    {"main pass - the cut-outs' depth first", "основной проход - сначала глубина вырезаемых"},
     {"Of the main pass, ms: %s", "Из основного прохода, мс: %s"},
     {"**openRTS %s · A/B run on \"High\" \"%s\"**", "**openRTS %s · A/B-прогон на «Высоких» «%s»**"},
     {"%d parts of %d s · %dx%d %s · each one change from High (MSAA 4x, HDR, no TAA or DLSS) · for finding where the time goes", "%d частей по %d с · %dx%d %s · в каждой одно изменение от «Высоких» (MSAA 4x, HDR, без TAA и DLSS) · чтобы найти, куда уходит время"},
