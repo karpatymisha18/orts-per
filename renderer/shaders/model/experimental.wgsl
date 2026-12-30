@@ -174,11 +174,16 @@ override early_alpha_test: bool = false;
 
 // The study's cut-outs' depth alone, with the alpha test as fs_main has it
 // (its coverage the alpha-to-coverage's), before they are shaded with the
-// depth test EQUAL (StudyPipeline::prepass; no colour written).
+// depth test EQUAL (StudyPipeline::prepass; no colour written). Without the
+// alpha test (the cab's opaque primitives' depth first, render_cab_depth)
+// all of the primitive, as fs_main draws an opaque one.
 @fragment
 fn fs_prepass(input: VertexOut) -> @location(0) vec4<f32> {
     if (!portal_keeps(input.portal, input.world.xyz)) {
         discard;
+    }
+    if (!alpha_test) {
+        return vec4<f32>(0.0, 0.0, 0.0, 1.0);
     }
     draw = draws[input.draw_slot];
     draw.lod_bias = draw.lod_bias + frame.temporal.z;
@@ -313,15 +318,15 @@ fn shade_model(input: VertexOut) -> vec4<f32> {
         let cutoff = draw.extent.w;
         if (alpha_to_coverage) {
             coverage = coverage_alpha(texel.w, cutoff, alpha_width, alpha_mip);
-            if (coverage <= 0.0) {
+            if (coverage <= 0.0 && !cut_before) {
                 discard;
             }
         } else if (stochastic_alpha(input.alpha_cut)) {
-            if (!stochastic_keep(coverage_alpha(texel.w, cutoff, alpha_width, alpha_mip), input.clip.xy)) {
+            if (!cut_before && !stochastic_keep(coverage_alpha(texel.w, cutoff, alpha_width, alpha_mip), input.clip.xy)) {
                 discard;
             }
             coverage = 1.0;
-        } else if (!(mip_cut_alpha(texel.w, cutoff, alpha_mip) > cutoff)) {
+        } else if (!cut_before && !(mip_cut_alpha(texel.w, cutoff, alpha_mip) > cutoff)) {
             discard;
         }
     }

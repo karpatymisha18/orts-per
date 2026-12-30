@@ -47,8 +47,24 @@ inline bool& benchmark_early_alpha_test() {
 // The cut-outs drawn twice in the main pass: first their depth alone with
 // the alpha test, then shaded with the depth test EQUAL, no alpha test and
 // no depth writes (the classic depth pre-pass for alpha-tested surfaces).
-inline bool& benchmark_cutout_prepass() {
-    static bool on = false;
+// The new renderer's way since 2026-12-23 (the cut-outs' study,
+// docs/benchmark.md: a quarter of the video card's frame): not a benchmark
+// switch but the renderer's own, on. The study's parts set it off but in
+// its own part; OPENRTS_CUTOUT_DEPTH_FIRST=off for a whole run.
+inline bool& cutout_depth_first() {
+    static bool on = true;
+    return on;
+}
+// The cab's (RTS's last pass) opaque and alpha-tested primitives' depth
+// drawn first in the main pass, before the sky and the ground
+// (ModelRenderer::render_cab_depth): the world behind the cab and the
+// cab's own hidden layers then not shaded; its alpha-tested ones shaded
+// with the depth test EQUAL as the cut-outs above. The new renderer's way
+// since 2026-12-24 (players: the cab 2-3 times slower than outside on
+// Radeon RX 580, docs/benchmark.md), on; OPENRTS_CAB_DEPTH_FIRST=off for a
+// whole run.
+inline bool& cab_depth_first() {
+    static bool on = true;
     return on;
 }
 // The fragments the main pass shades counted by its groups (pipeline

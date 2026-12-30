@@ -638,6 +638,15 @@ public:
     // Each is called at the end when there is nothing after its place.
     void render(WGPURenderPassEncoder pass, const std::function<void()>& before_translucent = {},
                 const std::function<void()>& before_last = {});
+    // The new renderer's cab depth first (cab_depth_first(),
+    // benchmark_overrides.hpp): the depth of the cab's opaque and
+    // alpha-tested primitives (RTS's last pass; its alpha test the same as
+    // their shading's), no colour, in `pass` before anything else is drawn
+    // in it. render() in the same pass then shades the cab's alpha-tested
+    // primitives with the depth test EQUAL, no alpha test; the world and the
+    // cab's own layers behind them fail the depth test before their
+    // shading. Nothing without a cab or on the RTS path.
+    void render_cab_depth(WGPURenderPassEncoder pass);
     // Builds the frame's draws and uploads its data once a frame (render()
     // and render_depth() call it when it was not called).
     void prepare();

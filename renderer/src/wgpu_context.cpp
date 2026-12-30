@@ -745,6 +745,8 @@ std::uint32_t supported_sample_count(const WgpuDeviceContext& context, const std
 
 bool device_lost() noexcept { return lost_flag.load(); }
 
+void forget_device_lost() noexcept { lost_flag = false; }
+
 std::string device_lost_reason() {
     std::lock_guard lock(lost_mutex);
     return lost_reason;

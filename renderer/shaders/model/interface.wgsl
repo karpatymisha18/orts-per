@@ -378,6 +378,11 @@ struct Local {
 
 // Alpha test is a pipeline variant: RTS toggles it between primitives.
 override alpha_test: bool = false;
+// The cut-outs' depth drawn first (cutout_depth_first): their shading after
+// it, with the depth EQUAL, keeps alpha_test (a cut-out's light,
+// lit_as_opaque; its coverage as the alpha) but cuts nothing: the depth did.
+// As a plain opaque shading, foliage was lit as a wall (its crown darker).
+override cut_before: bool = false;
 
 // Whether the drawn surface takes the scene's light as an opaque one does:
 // the sky seen by rays and the light thrown back (effects/ray_sky). Not
@@ -661,7 +666,10 @@ struct VertexIn {
 };
 
 struct VertexOut {
-    @builtin(position) clip: vec4<f32>,
+    // Invariant: the cut-outs' depth drawn first and their shading with the
+    // depth EQUAL (cutout_depth_first) are two pipelines; their depths
+    // must come out to the bit.
+    @builtin(position) @invariant clip: vec4<f32>,
     @location(0) world: vec4<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) uv: vec2<f32>,

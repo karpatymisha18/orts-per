@@ -86,8 +86,8 @@ enum class GpuGroup : std::uint8_t {
     water,       // openRTS's water
     lines,       // the signals' lamps, the track lines, the labels' tests
     transparent, // the blended models (glass) back to front, the smoke, the rain and snow, the glows
-    cab,         // the cab (RTS's last pass), its screens, the posts' digits
-    cutout_depth, // the benchmark's study of the cut-outs: their depth drawn first (benchmark_cutout_prepass)
+    cab,         // the cab (RTS's last pass), its depth drawn first, its screens, the posts' digits
+    cutout_depth, // the cut-outs' depth drawn first (cutout_depth_first)
     rest,        // the pass's start and end: its clears, the MSAA resolve
     count
 };

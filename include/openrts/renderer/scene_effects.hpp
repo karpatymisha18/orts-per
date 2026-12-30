@@ -73,6 +73,10 @@ struct SceneEffectSettings {
     // Their denoiser's filter (effects/ray_sky_denoise, SVGF's edge-aware
     // à-trous after the frames averaged); off: the frames' average alone.
     bool ray_sky_denoise = true;
+    // The sky's rays, their frames and their denoiser on every second pixel
+    // of each axis (2026-12-23): a quarter of the work, brought to the
+    // frame's pixels by their surfaces (effects/ray_sky_upsample).
+    bool ray_sky_half = true;
     // A check (--effects history<N>): the frames averaged at most N (0: as
     // the frame rate asks), so a still view looks as a pixel N frames after
     // it came into view (a fast turn).

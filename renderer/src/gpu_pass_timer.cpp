@@ -66,7 +66,7 @@ const char* gpu_group_name(const GpuGroup group) noexcept {
     case GpuGroup::lines: return "main pass - signals' lamps, track lines";
     case GpuGroup::transparent: return "main pass - transparent (glass, smoke, rain)";
     case GpuGroup::cab: return "main pass - the cab and its screens";
-    case GpuGroup::cutout_depth: return "main pass - the cut-outs' depth first (the study)";
+    case GpuGroup::cutout_depth: return "main pass - the cut-outs' depth first";
     case GpuGroup::rest: return "main pass - start and end (clear, MSAA resolve)";
     case GpuGroup::count: break;
     }
