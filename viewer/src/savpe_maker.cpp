@@ -48,11 +48,21 @@ void SavpeMaker::open(Source source, const simulation::SavpeTimetable* current) 
     draft_ = simulation::savpe_new_timetable(source_.stops);
     // The clock's next whole minute.
     draft_.start = std::fmod(std::ceil(source_.clock / 60.0) * 60.0, 86400.0);
+    // A passenger train's traction (2026-12-23): the driven train's when it
+    // is loco-hauled, else the saved timetable's; a passenger train by
+    // default when it is loco-hauled.
+    draft_.hauled = source_.hauled;
+    draft_.kind = source_.hauled ? simulation::SavpeTrainKind::passenger : simulation::SavpeTrainKind::multiple_unit;
     // The one it goes by now, on this path: its number, start, ticks.
     if (current && current->path == source_.path) {
         draft_.number = current->number;
         draft_.strict = current->strict;
+        draft_.express = current->express;
         draft_.start = current->start;
+        draft_.kind = current->kind;
+        // The force typed over for the same locomotive kept.
+        if (current->hauled && !draft_.hauled) draft_.hauled = current->hauled;
+        else if (current->hauled && draft_.hauled->locomotive == current->hauled->locomotive) draft_.hauled->force = current->hauled->force;
         const auto matched = simulation::savpe_match_stops(*current, source_.stops);
         for (std::size_t i = 0; i < matched.size() && i < draft_.stops.size(); ++i) {
             if (matched[i] < 0) continue;
@@ -62,6 +72,7 @@ void SavpeMaker::open(Source source, const simulation::SavpeTimetable* current) 
             draft_.stops[i].set_arrival = was.set_arrival;
         }
     }
+    if (!draft_.hauled) draft_.kind = simulation::SavpeTrainKind::multiple_unit;
     draft_.path = source_.path;
     number_.fill(0);
     if (draft_.number) std::snprintf(number_.data(), number_.size(), "%u", draft_.number);
@@ -82,6 +93,7 @@ void SavpeMaker::recompute() {
 }
 
 std::optional<simulation::SavpeTimetable> SavpeMaker::save(const bool replace) {
+    if (!simulation::savpe_express_allowed(draft_)) draft_.express = false;
     auto all = load_savpe_timetables(source_.file);
     const auto same = std::find_if(all.begin(), all.end(), [&](const auto& t) { return t.number == draft_.number; });
     if (same != all.end() && !replace) {
@@ -148,6 +160,16 @@ std::optional<simulation::SavpeTimetable> SavpeMaker::draw() {
     }
     if (check == simulation::SavpeNumberCheck::fits) ImGui::TextDisabled("%s", check_text.c_str());
     else ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", check_text.c_str());
+    // An express (testers 2026-12-22): its welcome "с остановками" and the
+    // stops it makes; only with more passed than made.
+    const bool express_allowed = simulation::savpe_express_allowed(draft_);
+    bool express = draft_.express && express_allowed;
+    ImGui::BeginDisabled(!express_allowed);
+    if (ImGui::Checkbox(express_allowed ? tr("Express: «с остановками» and its stops##savpe_express")
+                                        : tr("Express: more stops passed than made needed##savpe_express"),
+                        &express))
+        draft_.express = express;
+    ImGui::EndDisabled();
 
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.0f);
     if (ImGui::InputText(tr("Leaves the first stop at (hh:mm)##savpe_start"), start_.data(), start_.size())) {
@@ -160,20 +182,66 @@ std::optional<simulation::SavpeTimetable> SavpeMaker::draw() {
     const bool start_ok = simulation::savpe_parse_clock(start_.data()) >= 0.0;
     if (!start_ok) ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", tr("The time as hh:mm, for example 12:05."));
 
+    // The train (2026-12-23, testers): a multiple unit speeds up at one
+    // rate, a loco-hauled passenger train by its traction; it needs the
+    // driven train loco-hauled, or this timetable saved as one.
+    int train = draft_.kind == simulation::SavpeTrainKind::passenger && draft_.hauled ? 1 : 0;
+    bool kind_changed = ImGui::RadioButton(tr("Multiple unit##savpe_kind"), &train, 0);
+    ImGui::BeginDisabled(!draft_.hauled);
+    const std::string passenger =
+        draft_.hauled ? trf("Passenger: %s + %d cars, %.0f t###savpe_passenger", draft_.hauled->locomotive.c_str(), draft_.hauled->cars,
+                            draft_.hauled->mass / 1000.0f)
+                      : std::string(tr("Passenger: a loco-hauled train needed###savpe_passenger"));
+    kind_changed = ImGui::RadioButton(passenger.c_str(), &train, 1) || kind_changed;
+    ImGui::EndDisabled();
+    if (kind_changed) {
+        draft_.kind = train == 1 ? simulation::SavpeTrainKind::passenger : simulation::SavpeTrainKind::multiple_unit;
+        dirty_ = true;
+    }
+    const bool by_traction = train == 1 && draft_.hauled;
+    if (by_traction) {
+        // The .eng's MaxForce, typed over: a DLL engine's is often far
+        // above what it pulls.
+        float force = draft_.hauled->force / 1000.0f;
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.0f);
+        if (ImGui::InputFloat(tr("Traction force, kN##savpe_force"), &force, 0.0f, 0.0f, "%.0f") && force >= 1.0f) {
+            draft_.hauled->force = force * 1000.0f;
+            dirty_ = true;
+        }
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", trf("%.0f kW", draft_.hauled->power / 1000.0f).c_str());
+    }
+
     int mode = draft_.strict ? 0 : 1;
-    bool mode_changed = ImGui::RadioButton(tr("strict: 10 km/h under the limits, 0.6 m/s²"), &mode, 0);
-    mode_changed = ImGui::RadioButton(tr("easy: 20 km/h under the limits, 0.45 m/s²"), &mode, 1) || mode_changed;
+    bool mode_changed = ImGui::RadioButton(by_traction ? tr("strict: 10 km/h under the limits, 0.15 m/s² up, 0.4 down")
+                                                       : tr("strict: 10 km/h under the limits, 0.6 m/s²"),
+                                           &mode, 0);
+    mode_changed = ImGui::RadioButton(by_traction ? tr("easy: 20 km/h under the limits, 0.1 m/s² up, 0.25 down")
+                                                  : tr("easy: 20 km/h under the limits, 0.45 m/s²"),
+                                      &mode, 1) ||
+                   mode_changed;
     if (mode_changed) {
         draft_.strict = mode == 0;
         dirty_ = true;
     }
     ImGui::TextWrapped("%s", tr("Tick the stops the train makes; the standing goes in steps of 30 s. The times come from the path's "
-                                "permanent limits and switches, speeding up and slowing down alike for every train."));
+                                "permanent limits and switches."));
     ImGui::TextWrapped("%s", tr("An arrival may be typed in (hh:mm or hh:mm:ss, then Enter): the departure follows by the standing, the "
                                 "times after it from there; «by the limits» gives the worked-out one back."));
     if (source_.stations_by_base)
         ImGui::TextWrapped("%s", tr("Stations are the route's station base's (its .rtsdb); every other platform is a halt (о.п.), and so is "
                                     "one named «о.п.», «пл.» or «... км»."));
+
+    // Every stop ticked, or none but the first and the last (testers 2026-12-24: an express).
+    if (ImGui::Button(tr("Tick all##savpe_stops"))) {
+        for (auto& s : draft_.stops) s.stops = true;
+        dirty_ = true;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button(tr("Untick all##savpe_stops"))) {
+        for (std::size_t i = 0; i < draft_.stops.size(); ++i) draft_.stops[i].stops = i == 0 || i + 1 == draft_.stops.size();
+        dirty_ = true;
+    }
 
     // The stops.
     std::size_t ticked = 0;

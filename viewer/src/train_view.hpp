@@ -31,6 +31,7 @@
 #include <openrts/core/vfs.hpp>
 #include <openrts/formats/rolling_stock.hpp>
 #include <openrts/mods/train_spawn.hpp>
+#include <openrts/simulation/joint_items.hpp>
 #include <openrts/simulation/train_run.hpp>
 #include <openrts/simulation/cargo.hpp>
 #include <openrts/simulation/electronic_map.hpp>
@@ -1707,7 +1708,6 @@ private:
         bool loaded = false;
         bool dragging = false;
     };
-    HudPanel car_info_place_{.key = "hud_car_info"};
     HudPanel limits_place_{.key = "hud_limits", .pivot_x = 1.0f};
     HudPanel drive_card_place_{.key = "hud_drive_card", .pivot_x = 1.0f};
     HudPanel stations_place_{.key = "hud_stations", .pivot_x = 1.0f};
@@ -1715,6 +1715,13 @@ private:
     // Starts a panel window at its place; false when it is not drawn.
     bool begin_panel(const char* id, HudPanel& place, float default_x, float default_y);
     void end_panel(HudPanel& place);
+    // F5's cars as a window of its own (testers 2026-12-22): resized by hand,
+    // collapsed by its title to a strip as wide as the title and opened again
+    // at its size (ui::narrow_collapsed_windows); ImGui keeps both. False:
+    // collapsed, nothing to draw. Its close button hides it.
+    bool begin_cars_window(float default_x, float default_y);
+    void end_cars_window();
+    bool cars_window_kept_ = true;
     std::shared_ptr<simulation::DriverHandles> driver_;
     // The player's train runs locomotive DLLs (legacy_cab.hpp).
     std::unique_ptr<LegacyCab> legacy_;
@@ -2064,7 +2071,7 @@ private:
         bool front = true;
         float left{};
     };
-    static constexpr float end_cock_test_time = 10.0f; // s (the norm 8-10; testers 2026-12-05: at 7 the head's fall did not show, 0.1 of 0.22)
+    static constexpr float end_cock_test_time = simulation::end_cock_test_seconds; // s (the server's too)
     std::vector<EndCockTest> end_cock_tests_;
     void step_end_cock_tests(float elapsed);
     // The free end's cock opened for the continuity check (the car menu's item 18
@@ -2169,14 +2176,19 @@ private:
     std::unique_ptr<SavpeVoice> savpe_;
     std::uint64_t savpe_no_route_told_{}; // the train "no path: no stops" was told for
     bool savpe_place_lost_ = false;       // "the train's place on its path not known" told, not yet found again
-    std::optional<double> savpe_beside_;  // off its path's track: its place found beside it (update_savpe)
-    float savpe_beside_wait_ = 0.0f;      // s till that is looked for again
+    // Off its path's track: its place counted on, found beside it (update_savpe).
+    simulation::SavpeReckoning savpe_reckoning_;
+    float savpe_beside_wait_ = 0.0f; // s till a place beside it is looked for again
     simulation::MilepostState savpe_milepost_; // the САВПЭ's own picket coordinate (without the DLLs')
     std::uint64_t savpe_milepost_train_{};     // the train it is for
     // The route of the path the driven train was put on (place_on_path):
     // the dispatcher follows no route for it, the САВПЭ does.
     std::unique_ptr<simulation::TrainRoute> placed_route_;
     std::string placed_path_; // its file
+    // The route of the path a САВПЭ timetable taken by its number was made
+    // on, for a train with no other (a network game: the server sends none).
+    std::unique_ptr<simulation::TrainRoute> savpe_timetable_route_;
+    std::string savpe_timetable_route_path_; // that path
     // Stage 3: its screen, lamp and keys on the cab car (savpe_car_) of the
     // driven train, from the cab's switches (their states' edges), drawn
     // over the unloaded Usavp.dll's (cab_state).

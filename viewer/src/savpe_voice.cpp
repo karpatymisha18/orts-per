@@ -205,8 +205,10 @@ void SavpeVoice::make(const Setup& setup, const simulation::TrackNetwork& networ
     // A timetable made in the game: its ticked stops, its times; a stop it
     // has and the path no longer has, or the other way, told.
     std::vector<simulation::SavpeStop> left_out;
+    bool express = false;
     if (!recording_log.empty()) log += "\n" + recording_log;
     if (timetable) {
+        express = timetable->express;
         left_out = simulation::savpe_left_out(*timetable, stops, matched);
         std::vector<simulation::SavpeStop> kept;
         std::vector<double> kept_along;
@@ -230,14 +232,26 @@ void SavpeVoice::make(const Setup& setup, const simulation::TrackNetwork& networ
         log += "\n" + ui::trf("САВПЭ: train %u by its timetable, %zu stops of %zu", timetable->number, kept.size(), count);
         stops = std::move(kept);
         along = std::move(kept_along);
-        // The stops it passes: "со всеми остановками, кроме" them, or what
-        // is missing for it (the train's own welcome says what it says).
+        // The stops it passes: "со всеми остановками, кроме" them; more
+        // passed than made, "без остановок, кроме" those made (an express
+        // "с остановками" and them); or what is missing for it (the train's
+        // own welcome says what it says).
         if (recorded_) left_out.clear();
         if (!left_out.empty()) {
             std::string names;
             for (const auto& s : left_out) names += (names.empty() ? "" : ", ") + s.name;
-            const auto said = simulation::savpe_all_stops_files(voicing.phrases, left_out);
-            if (said.files.empty()) {
+            std::vector<simulation::SavpeStop> made;
+            if (stops.size() > 2) made.assign(stops.begin() + 1, stops.end() - 1);
+            const auto said = simulation::savpe_stops_files(voicing.phrases, left_out, made, express);
+            if (said.form == simulation::SavpeStopsForm::with_stops) {
+                log += "\n" + ui::trf("САВПЭ: train %u, an express, passes stops (%zu): %s; the welcome says «с остановками» and names the stops it makes",
+                                      timetable->number, left_out.size(), names.c_str());
+            } else if (said.form == simulation::SavpeStopsForm::no_stops) {
+                log += "\n" + (made.empty() ? ui::trf("САВПЭ: train %u passes stops (%zu): %s; the welcome says «без остановок»", timetable->number,
+                                                      left_out.size(), names.c_str())
+                                            : ui::trf("САВПЭ: train %u passes stops (%zu): %s; the welcome says «без остановок, кроме» and names the stops it makes",
+                                                      timetable->number, left_out.size(), names.c_str()));
+            } else if (said.files.empty()) {
                 log += "\n" + ui::trf("САВПЭ: train %u passes stops (%zu): %s; no «со всеми остановками» file, nothing said of them",
                                       timetable->number, left_out.size(), names.c_str());
             } else if (!said.said_alone()) {
@@ -254,6 +268,25 @@ void SavpeVoice::make(const Setup& setup, const simulation::TrackNetwork& networ
                 }
                 log += "\n" + ui::trf("САВПЭ: train %u passes stops (%zu): %s; the welcome says «со всеми остановками» alone, missing: %s",
                                       timetable->number, left_out.size(), names.c_str(), what.c_str());
+            }
+            // What kept it from «без остановок» or «с остановками».
+            if (said.with_stops_missing && said.form != simulation::SavpeStopsForm::with_stops)
+                log += "\n" + ui::trf("САВПЭ: train %u is an express, but there is no file с остановками.wav (or with_stops.wav, із зупинками.wav) in %s",
+                                      timetable->number, own_folder.c_str());
+            if (said.form == simulation::SavpeStopsForm::all_stops && left_out.size() > made.size()) {
+                std::string what;
+                if (said.no_stops_missing)
+                    what = ui::trf("the file без остановок.wav (or no_stops.wav, без зупинок.wav) in %s", own_folder.c_str());
+                if (!made.empty() && voicing.phrases.except.empty())
+                    what += (what.empty() ? "" : "; ") + ui::trf("the file кроме.wav (or except.wav, крім.wav) in %s", own_folder.c_str());
+                if (!said.silent_made.empty()) {
+                    std::string silent_names;
+                    for (const auto& name : said.silent_made) silent_names += (silent_names.empty() ? "" : ", ") + name;
+                    what += (what.empty() ? "" : "; ") + ui::trf("the voices of %s", silent_names.c_str());
+                }
+                if (!what.empty())
+                    log += "\n" + ui::trf("САВПЭ: train %u passes more stops than it makes; «без остановок» needs: %s", timetable->number,
+                                          what.c_str());
             }
         }
     }
@@ -295,6 +328,7 @@ void SavpeVoice::make(const Setup& setup, const simulation::TrackNetwork& networ
     }
     device_ = simulation::SavpeDevice(std::move(stops), std::move(along), phrases);
     device_.set_left_out(std::move(left_out));
+    device_.set_express(express);
     device_.set_keyed(keyed_);
     device_.set_power(powered);
     // The timetable's departures: "следующая" 15 s before each (none: 15 s

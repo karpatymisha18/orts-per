@@ -16,10 +16,11 @@ namespace openrts::viewer {
 [[nodiscard]] std::vector<simulation::SavpeTimetable> load_savpe_timetables(const std::filesystem::path& file);
 [[nodiscard]] bool save_savpe_timetables(const std::filesystem::path& file, const std::vector<simulation::SavpeTimetable>& timetables);
 
-// The timetable maker's window: the train's number, its start, strict or
-// easy driving, the path's stops with ticks and their standing; the times
-// follow at once. «Составить» saves it in the route's file and gives it to
-// the game, which takes it at once (no restart).
+// The timetable maker's window: the train's number, its start, a multiple
+// unit or a passenger train (its locomotive's traction force typed over),
+// strict or easy driving, the path's stops with ticks and their standing;
+// the times follow at once. «Составить» saves it in the route's file and
+// gives it to the game, which takes it at once (no restart).
 class SavpeMaker {
 public:
     struct Source {
@@ -29,6 +30,9 @@ public:
         simulation::SavpeLimits limits;
         double train_length{};
         float max_speed{};                        // m/s, 0: none of its own
+        // The driven train when loco-hauled (not a multiple unit): its
+        // traction for a passenger train's times (2026-12-23); none else.
+        std::optional<simulation::SavpeHauled> hauled;
         double clock{};                           // the game's time of day, s
         int line = -1;                            // the voices' line, -1 none
         int odd_direction = 0;                    // that line's odd trains' way (1 the km rising, -1 falling), 0 not known
