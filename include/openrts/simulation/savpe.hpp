@@ -88,6 +88,10 @@ struct SavpeVoiceLine {
     std::string welcome;   // "добро пожаловать, поезд следует до"
     std::string all_stops; // "со всеми остановками"
     std::string terminus;  // "конечная"
+    // "Со всеми остановками, кроме" in one recording (2026-12-22, testers:
+    // Pavlovsk's welcomeExcept.wav): a welcome naming, after it, stops its
+    // train does not stop at.
+    std::string all_stops_except;
     std::vector<SavpeVoicePoint> points; // by km
     // Its odd trains' way by its own timetables (2026-12-21: Pavlovsk's
     // line runs them with the kilometres falling, MDD's own наряды as the
@@ -150,6 +154,12 @@ struct SavpePhrases {
     std::string all_stops; // "со всеми остановками"
     std::string terminus;  // "конечная"
     std::string except;    // "кроме" (own voices only: the installed lines have none)
+    std::string all_stops_except; // "со всеми остановками, кроме" in one recording (SavpeVoiceLine)
+    // A train passing more stops than it makes (own voices only; testers
+    // 2026-12-22): "без остановок" ("кроме" and the stops it makes), an
+    // express's "с остановками" (and them).
+    std::string no_stops;
+    std::string with_stops;
     // At the last stop (own voices only; testers 2026-12-21): before its
     // name ("уважаемые пассажиры, наш поезд прибывает на конечную
     // станцию") and after everything ("не забывайте свои вещи").
@@ -163,15 +173,32 @@ struct SavpePhrases {
 
 // "Со всеми остановками" as the welcome says it (testers 2026-12-20): a
 // timetable leaving stops out (savpe_left_out), "кроме" and their names
-// after it. A stop left out without a voice, or no "кроме" file: said
-// alone, what is missing told.
+// after it ("со всеми остановками, кроме" in one recording, if there is no
+// "кроме" of its own). A stop left out without a voice, or no "кроме"
+// file: said alone, what is missing told.
+enum class SavpeStopsForm : std::uint8_t { all_stops, no_stops, with_stops };
 struct SavpeAllStops {
     std::vector<std::string> files;  // empty: no "со всеми остановками" file
     bool except_missing = false;     // stops left out and no "кроме" file
     std::vector<std::string> silent; // the stops left out without a voice (names)
+    // savpe_stops_files: the form said, and what kept it from the one
+    // wanted ("с остановками" falls back to "без остановок", that to "со
+    // всеми остановками, кроме").
+    SavpeStopsForm form = SavpeStopsForm::all_stops;
+    bool no_stops_missing = false;        // more passed than made, no "без остановок" file
+    bool with_stops_missing = false;      // an express, no "с остановками" file
+    std::vector<std::string> silent_made; // the stops made without a voice (names)
     [[nodiscard]] bool said_alone() const noexcept { return except_missing || !silent.empty(); }
 };
 [[nodiscard]] SavpeAllStops savpe_all_stops_files(const SavpePhrases& phrases, const std::vector<SavpeStop>& left_out);
+// The welcome's stops (testers 2026-12-22), `made` the stops the train
+// makes between its first and its last: no more passed than made, as
+// savpe_all_stops_files; more, "без остановок", "кроме" and the stops made
+// (none made: "без остановок" alone); an express (SavpeTimetable::express)
+// "с остановками" and the stops made. A file or a stop's voice missing:
+// the form before it.
+[[nodiscard]] SavpeAllStops savpe_stops_files(const SavpePhrases& phrases, const std::vector<SavpeStop>& left_out,
+                                              const std::vector<SavpeStop>& made, bool express);
 
 // Own voices (docs/savpe.md, "Own voices"): sound files named by the stops
 // in a folder of a route's (the route's ROUTES/<route>/SOUND/SAVPE, the
@@ -180,9 +207,9 @@ struct SavpeAllStops {
 // "сл<stop>.wav" a whole "следующая <stop>, двери закрываются" said
 // leaving the stop before, and the common phrases by their names
 // ("следующая", "двери закрываются", "конечная", "добро пожаловать", "со
-// всеми остановками", "кроме", "перед конечной", "вещи"; or next, doors,
-// terminus, welcome, all_stops, except, before_terminus, belongings;
-// Ukrainian too).
+// всеми остановками", "кроме", "без остановок", "с остановками", "перед
+// конечной", "вещи"; or next, doors, terminus, welcome, all_stops, except,
+// no_stops, with_stops, before_terminus, belongings; Ukrainian too).
 // .wav, .ogg, .mp3 or .flac.
 struct SavpeOwnVoices {
     SavpePhrases phrases;
@@ -190,7 +217,7 @@ struct SavpeOwnVoices {
     [[nodiscard]] bool empty() const noexcept {
         return files.empty() && phrases.next.empty() && phrases.doors.empty() && phrases.welcome.empty() &&
                phrases.all_stops.empty() && phrases.terminus.empty() && phrases.except.empty() && phrases.before_terminus.empty() &&
-               phrases.belongings.empty();
+               phrases.belongings.empty() && phrases.no_stops.empty() && phrases.with_stops.empty();
     }
 };
 // The folders of a route's own voices, in order (a later one's file of the
@@ -299,7 +326,11 @@ public:
     static constexpr double departure_lead = 15.0;   // s before the timetable's departure
     static constexpr float welcome_after = 3.0f;     // s standing at the first stop
     static constexpr float standing_speed = 0.3f;    // m/s
-    static constexpr double passed_beyond = 50.0;    // m past the far end: gone by without stopping
+    // m past the far end: still at the stop, then gone by without stopping
+    // (2026-12-22, testers: another track's platform ends elsewhere, up to
+    // 200 m on); never into the next stop's own reach, at least 50 m (beyond).
+    static constexpr double passed_beyond = 200.0;
+    static constexpr double passed_least = 50.0;
     // m before the first stop's platform still at it: the starting station
     // (testers 2026-12-21, Kuban's Краснодар-1: a train standing at its
     // platform, its head short of the stop's mark, was taken as not there
@@ -362,11 +393,15 @@ public:
     // The path's stops its timetable leaves out (savpe_left_out): the
     // welcome's "со всеми остановками, кроме" them.
     void set_left_out(std::vector<SavpeStop> stops) { left_out_ = std::move(stops); }
+    // An express (SavpeTimetable::express): its welcome "с остановками".
+    void set_express(bool express) noexcept { express_ = express; }
     [[nodiscard]] const std::vector<SavpeStop>& left_out() const noexcept { return left_out_; }
 
     // Off the route: metres along from the train's coordinate (km) by the
     // stops' own (between the two around it, or on from the nearest pair).
     [[nodiscard]] std::optional<double> along_by_km(float km) const;
+    // How far past stop i's far end it is still at it (passed_beyond).
+    [[nodiscard]] double beyond(std::size_t i) const noexcept;
 
     [[nodiscard]] const std::vector<SavpeStop>& stops() const noexcept { return stops_; }
     [[nodiscard]] const std::vector<double>& along() const noexcept { return along_; }
@@ -386,6 +421,7 @@ private:
     std::vector<double> along_;
     SavpePhrases phrases_;
     std::vector<SavpeStop> left_out_;    // the timetable's stops passed: "кроме" them
+    bool express_ = false;
     std::vector<std::uint8_t> arrived_;  // arrival said
     std::vector<std::uint8_t> departed_; // the departure towards it said
     std::vector<std::uint8_t> stood_;    // the train stood at it
@@ -411,5 +447,45 @@ private:
     // far end; the first one from start_reach more before it).
     [[nodiscard]] bool at_stop(std::size_t i, double at) const noexcept;
 };
+
+// A place of its route found beside the train (route_crossings): its
+// metres along, how far from the end it was looked for at, which end.
+struct SavpeBeside {
+    double along{};
+    double off{};
+    bool front = true;
+};
+
+// The train's place off its path's own track (2026-12-22, testers: a train
+// taken on a track 100–150 m from the timetable's, its platform not heard
+// of): counted on from its last place on the path by the way it goes, as
+// the real device counts by its wheel; a place of the route beside its
+// leading end (up to beside_reach) taken only when it agrees with that
+// count (another line near has other metres). Not on its path yet: a place
+// right beside it (near), as before.
+class SavpeReckoning {
+public:
+    static constexpr double near = 20.0;           // m: beside it, without a count
+    static constexpr double beside_reach = 200.0;  // m: beside it, agreeing with the count
+    static constexpr double agrees_within = 200.0; // m between the count and that place
+    static constexpr double lost_after = 5000.0;   // m off its path, nothing beside agreeing: not counted on
+
+    void reset() noexcept { *this = {}; }
+    // On its path: its place there (its leading end); moved, the way since
+    // the last step (the train's speed by the step, signed as its speed).
+    void on_path(double along, double moved) noexcept;
+    // Off it: the count, or a place beside agreeing with it (none looked
+    // for this step: empty).
+    std::optional<double> off_path(double moved, const std::vector<SavpeBeside>& beside);
+    // Its front leads along the route (going forward the metres grow).
+    [[nodiscard]] bool front_leads() const noexcept { return sign_ > 0; }
+    [[nodiscard]] std::optional<double> place() const noexcept { return at_; }
+
+private:
+    std::optional<double> at_;
+    double off_ = 0.0; // m gone since its last sure place
+    int sign_ = 1;
+};
+
 
 } // namespace openrts::simulation

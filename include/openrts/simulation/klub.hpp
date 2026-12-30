@@ -350,6 +350,10 @@ struct KlubState {
     // Tracks entered (with their sign): a new one, the same number too,
     // starts the ЭК afresh (EkState). openRTS's own.
     std::uint32_t track_entries{};
+    // К1 entered (the ЭК onto the next line at a fork, testers 2026-12-23):
+    // the map takes or refuses each (EkState::branch_requests). The screen
+    // shows nothing of it. openRTS's own.
+    std::uint32_t branch_entries{};
     // How long the track's sign (ПР / НП) has not been the one of the
     // train's direction (s): put right at klub_sign_delay. openRTS's own.
     float sign_wrong{};
