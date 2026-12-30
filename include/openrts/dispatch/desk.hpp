@@ -83,7 +83,7 @@ public:
     // state, a test.
     void perform(const std::string& action);
     // Esc has something to drop: a pick begun, a responsible command's window, an invitation held, a notice.
-    [[nodiscard]] bool escapable() const { return !pending_.empty() || confirm_.open || hold_.has_value() || notice_.has_value(); }
+    [[nodiscard]] bool escapable() const { return !pending_.empty() || confirm_.open || hold_.has_value() || pending_crossing_open_.has_value() || notice_.has_value(); }
 
     Console console;
     bool hint_ends = true; // «Подсказывать концы маршрута» (the view's setting)
@@ -184,6 +184,7 @@ private:
     Client& client_;
     std::map<std::uint32_t, std::uint8_t> crossing_states_;
     CrossingCommandSender crossing_command_sender_;
+    std::optional<std::uint32_t> pending_crossing_open_;
     signalling::StationId station_;
     diagram::Layout layout_; // its own copy: the stretches' arrows follow their direction
     Directive directive_ = Directive::train_route;
