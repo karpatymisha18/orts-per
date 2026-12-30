@@ -19,6 +19,7 @@
 #include <openrts/assets/model_loader.hpp>
 #include <openrts/formats/sound.hpp>
 #include <openrts/simulation/track_traveller.hpp>
+#include <openrts/diagram/draw.hpp>
 
 #include "key_layout.hpp"
 
@@ -347,6 +348,7 @@ void CrossingView::draw_panel(bool* open, std::function<bool(std::uint32_t, net:
     draw->AddRectFilled(origin, ImVec2(origin.x + width, origin.y + height), panel_bg, 5.0f);
     draw->AddRect(origin, ImVec2(origin.x + width, origin.y + height), IM_COL32(95, 112, 119, 255), 1.0f, 0, 1.0f);
     draw->AddText(ImVec2(origin.x + 14.0f, origin.y + 10.0f), IM_COL32(220, 225, 225, 255), "ЩПС-2000  /  ПЕРЕЇЗДНА СИГНАЛІЗАЦІЯ");
+    diagram::draw_crossing_glyph(draw, ImVec2(origin.x + width - 34.0f, origin.y + 25.0f), 8.0f, info->closed ? 2 : info->warned ? 1 : 0, true);
     draw->AddLine(ImVec2(origin.x + 22.0f, track_y - 5.0f), ImVec2(origin.x + width - 22.0f, track_y - 5.0f),
                   IM_COL32(185, 193, 198, 255), 4.0f);
     draw->AddLine(ImVec2(origin.x + 22.0f, track_y + 5.0f), ImVec2(origin.x + width - 22.0f, track_y + 5.0f),
