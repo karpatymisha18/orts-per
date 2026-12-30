@@ -456,6 +456,7 @@ void Desk::set_directive(const Directive directive) {
 
 void Desk::drop() {
     pending_ = {};
+    pending_crossing_open_.reset();
     notice_.reset();
     show_blockers_ = false;
     if (hold_) {
@@ -625,6 +626,13 @@ void Desk::click(const diagram::Pick& pick) {
 }
 
 void Desk::confirm() {
+    if (pending_crossing_open_) {
+        if (crossing_command_sender_ && client_.link)
+            crossing_command_sender_(*pending_crossing_open_, 2);
+        pending_crossing_open_.reset();
+        notice_.reset();
+        return;
+    }
     if (!pending_.command) return;
     auto body = *pending_.command;
     const bool invitation = std::holds_alternative<sg::Invitation>(body);
@@ -660,7 +668,24 @@ void Desk::act(const std::string& action) {
         try {
             const auto uid = static_cast<std::uint32_t>(std::stoul(value->substr(0, colon)));
             const auto command = static_cast<std::uint8_t>(std::stoul(value->substr(colon + 1)));
-            if (uid != 0 && command <= 2) crossing_command_sender_(uid, command);
+            if (uid == 0 || command > 2) return;
+            if (command == 2) {
+                // Opening is a responsible action: the first press asks for
+                // confirmation; only the second press (or desk.confirm) sends it.
+                if (pending_crossing_open_ && *pending_crossing_open_ == uid) {
+                    crossing_command_sender_(uid, command);
+                    pending_crossing_open_.reset();
+                    notice_.reset();
+                } else {
+                    pending_crossing_open_ = uid;
+                    notice_ = Notice{tr("Confirm opening:"), trf("press Open again or Confirm to send the request for crossing %u; the server still checks occupancy and route locks", static_cast<unsigned>(uid)),
+                                     Tone::warn, {}, 0.0};
+                }
+            } else {
+                pending_crossing_open_.reset();
+                notice_.reset();
+                crossing_command_sender_(uid, command);
+            }
         } catch (...) { return; }
         return;
     }
@@ -690,7 +715,7 @@ void Desk::act(const std::string& action) {
         return;
     }
     if (action == "desk.confirm") { // a window's button pressed the second time, or the strip's «Подтвердить»
-        if (pending_.command) confirm();
+        if (pending_.command || pending_crossing_open_) confirm();
         return;
     }
     if (const auto row = after("queue.cancel:")) {
