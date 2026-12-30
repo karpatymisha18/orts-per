@@ -48,7 +48,7 @@ command combinations are rejected.
 
 ## Authoritative state body
 
-The current state body is 19 bytes:
+The current state body is 20 bytes (protocol extension; 19-byte legacy bodies remain accepted):
 
 - `uid: u32`
 - `state: u8`: 0 open, 1 warning/closing, 2 closed
@@ -58,10 +58,11 @@ The current state body is 19 bytes:
 - `barrier_position: f32`: 0.0 open .. 1.0 closed
 - `close_remaining: f32`: seconds remaining until closed
 - `approach_distance: f32`: metres; -1.0 when unavailable
+- `glyph: u8`: `1` = shared railway-crossing diagram symbol (`CrossingGlyphKind::railway_crossing`)
 
 All floats must be finite. The receiver rejects unknown state values, UID zero,
 barrier positions outside [0, 1], negative close timers, and approach
-distances below -1.0.
+distances below -1.0, or an unsupported glyph identifier.
 
 The server broadcasts state after an accepted command and whenever the
 authoritative crossing state changes. A client must not optimistically change
@@ -96,7 +97,7 @@ interlocking rules:
 ## Compatibility and implementation notes
 
 - Keep the existing `0x45D4`–`0x45D6` IDs and the current five-byte command
-  and 19-byte state layouts. Do not silently change field order or widths.
+  and the extended 20-byte state layout (legacy 19-byte state bodies decode with the default railway-crossing glyph). Do not silently change field order or widths.
 - The dispatcher desk's native signalling command path should use the same
   server-side crossing interlocks as the simulation crossing system. Avoid a
   second client-side crossing state machine.
