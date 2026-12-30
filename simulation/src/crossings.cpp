@@ -138,6 +138,7 @@ void CrossingSystem::clear() {
     saved_signal_overrides_.clear();
     flash_system_ = nullptr;
     crossings_.clear();
+    route_reserved_crossings_.clear();
     by_road_item_.clear();
     by_rail_item_.clear();
     headings_.clear();
@@ -922,7 +923,7 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
         crossing.approach_even_now = false;
         crossing.approach_odd_now = false;
         crossing.signal_zone_now = false;
-        crossing.route_reserved_now = false;
+        crossing.route_reserved_now = route_reserved_crossings_.contains(crossing.info.uid);
         crossing.occupied_now = false;
         crossing.signal_demand_now = false;
     }
@@ -1600,12 +1601,12 @@ void CrossingSystem::set_route_reserved_items(const std::span<const std::uint32_
         if (found == by_rail_item_.end()) continue;
         reserved.insert(found->second.begin(), found->second.end());
     }
+    // Keep the complete server snapshot across simulation updates. The server
+    // refreshes it after each step; update() must not erase it at the start of
+    // the next step before the route can demand crossing closure.
+    route_reserved_crossings_ = reserved;
     for (auto& [uid, crossing] : crossings_) {
-        const bool held = reserved.contains(uid);
-        // The dispatcher sends the complete set of currently held route
-        // spans on every simulation step. Replace the previous snapshot rather
-        // than latching it: otherwise a crossing stays "route reserved" after
-        // the route is cancelled or its tail has passed.
+        const bool held = route_reserved_crossings_.contains(uid);
         crossing.route_reserved_now = held;
         crossing.info.route_reserved = held;
         crossing.info.protected_by_train = crossing.info.occupied ||
