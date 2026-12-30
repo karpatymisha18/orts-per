@@ -317,6 +317,12 @@ struct Workplace::Impl {
 
     [[nodiscard]] std::unique_ptr<dispatch::Desk> make_desk(const sg::StationId id) {
         auto d = std::make_unique<dispatch::Desk>(*client, id, line->stations[ix(id)].layout);
+        if (server) {
+            d->set_crossing_command_sender([this](const std::uint32_t uid, const std::uint8_t command) {
+                crossing_command_send_failed =
+                    !server || !server->send_crossing_command(uid, static_cast<net::CrossingCommandKind>(command));
+            });
+        }
         d->real_line = real_line();
         if (!line->stations[ix(id)].shapes.empty()) d->shapes = &line->stations[ix(id)].shapes;
         d->hint_ends = hint_ends;
