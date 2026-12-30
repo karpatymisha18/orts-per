@@ -10,6 +10,12 @@
 #include <openrts/formats/route_database.hpp>
 #include <openrts/formats/route_world.hpp>
 #include <openrts/formats/track_database.hpp>
+#include <openrts/core/installation.hpp>
+#include <openrts/core/virtual_path.hpp>
+#include <openrts/core/vfs.hpp>
+#include <openrts/simulation/track_network.hpp>
+#include <openrts/signalling/route_line.hpp>
+#include <openrts/diagram/draw.hpp>
 
 #include <algorithm>
 #include <array>
@@ -27,6 +33,8 @@
 
 namespace fs = std::filesystem;
 using namespace openrts::formats;
+namespace sg = openrts::signalling;
+namespace diagram = openrts::diagram;
 
 namespace {
 
@@ -93,6 +101,11 @@ struct Editor {
     std::string original;
     RouteDatabase database;
     TrackDatabase tdb;
+    std::unique_ptr<openrts::core::Vfs> vfs;
+    std::unique_ptr<openrts::simulation::TrackNetwork> network;
+    std::shared_ptr<const sg::RouteLine> route_line;
+    std::string topology_error;
+    std::string topology_selection;
     std::vector<SignalRow> rows;
     std::string error;
     std::string status;
@@ -155,6 +168,33 @@ struct Editor {
         } else {
             output = folder / fs::u8path(route_id + ".rtsdb");
         }
+
+        // Build the same route topology as the server, not a second editor-only
+        // interpretation of TDB. If station derivation is unavailable, keep
+        // the RTSDB signal editor usable and report why the topology is absent.
+        route_line.reset();
+        topology_error.clear();
+        vfs = std::make_unique<openrts::core::Vfs>();
+        const auto installation = openrts::core::find_installation_root(folder);
+        if (installation) {
+            openrts::core::mount_installation(*vfs, *installation,
+                openrts::core::load_installation_config(*installation));
+            const auto route_path = openrts::core::VirtualPath::parse("ROUTES/" + utf8(folder.filename()));
+            if (route_path) {
+                network = openrts::simulation::TrackNetwork::load(*vfs, *route_path, &topology_error);
+                if (network) {
+                    const auto built = sg::build_route_line(*network, database);
+                    if (built.ok()) route_line = built.line;
+                    else topology_error = built.error;
+                }
+            } else {
+                topology_error = "Некоректний шлях маршруту у VFS.";
+            }
+        } else {
+            topology_error = "Не знайдено корінь інсталяції RTS (папку з ROUTES).";
+        }
+        if (!route_line && topology_error.empty())
+            topology_error = "Серверну топологію не вдалося побудувати з TDB / RTSDB.";
 
         const RouteDatabase previous = database;
         const auto item_to_unit = rts_signal_units(tdb, previous);
@@ -257,6 +297,57 @@ struct Editor {
         return true;
     }
 
+    void draw_server_topology() {
+        if (!route_line) {
+            ImGui::TextColored(ImVec4(1.0f, 0.68f, 0.30f, 1.0f),
+                "Серверна схема недоступна: %s", topology_error.c_str());
+            return;
+        }
+        const auto& in = *route_line->infra;
+        ImGui::Text("Серверна топологія · %zu станцій · %zu перегонів · %zu стрілок · %zu сигналів · %zu ділянок",
+                    in.stations.size(), in.stretches.size(), in.switches.size(), in.signals.size(), in.sections.size());
+        for (std::size_t i = 0; i < route_line->diagrams.size() && i < in.stations.size(); ++i) {
+            const auto& station_diagram = route_line->diagrams[i];
+            if (!station_diagram.made) continue;
+            const auto& layout = station_diagram.built.layout;
+            const std::string title = in.stations[i].name + "##rtsdb_station_" + std::to_string(i);
+            if (!ImGui::CollapsingHeader(title.c_str(), i == 0 ? ImGuiTreeNodeFlags_DefaultOpen : 0)) continue;
+            const float width = std::max(480.0f, ImGui::GetContentRegionAvail().x);
+            const float height = 320.0f;
+            const ImVec2 top_left = ImGui::GetCursorScreenPos();
+            ImGui::InvisibleButton(("##rtsdb_topology_" + std::to_string(i)).c_str(), ImVec2(width, height));
+            const ImRect rect(top_left, ImVec2(top_left.x + width, top_left.y + height));
+            diagram::LiveState live;
+            diagram::DrawOptions options;
+            options.style = diagram::Style::relay;
+            options.section_names = true;
+            options.track_numbers = true;
+            options.stretches = true;
+            options.platforms = true;
+            options.background = IM_COL32(18, 25, 34, 255);
+            options.view = std::array<double, 4>{layout.view[0], layout.view[1], layout.view[2], layout.view[3]};
+            diagram::Interaction interaction;
+            diagram::draw(ImGui::GetWindowDrawList(), rect, layout, live, options, &interaction);
+            if (interaction.clicked && interaction.clicked->kind == diagram::PickKind::signal) {
+                for (std::size_t row = 0; row < rows.size(); ++row) {
+                    const auto unit_index = rows[row].unit;
+                    if (unit_index < database.signal_units.size() &&
+                        database.signal_units[unit_index].name == interaction.clicked->key) {
+                        select_row(row);
+                        topology_selection = "Сигнал " + interaction.clicked->key;
+                        break;
+                    }
+                }
+            } else if (interaction.clicked) {
+                const char* kind = interaction.clicked->kind == diagram::PickKind::switch_ ? "Стрілка"
+                    : interaction.clicked->kind == diagram::PickKind::section ? "Ділянка" : "Об'єкт";
+                topology_selection = std::string(kind) + " " + interaction.clicked->key;
+            }
+        }
+        if (!topology_selection.empty())
+            ImGui::Text("Вибрано на схемі: %s", topology_selection.c_str());
+    }
+
     void draw() {
         ImGui::SetNextWindowSize(ImVec2(1180, 820), ImGuiCond_FirstUseEver);
         ImGui::Begin("openRTS · Графічний конвертер RTSDB");
@@ -298,6 +389,10 @@ struct Editor {
         ImGui::Text("WORLD: %u тайлів · %u об'єктів сигналів · %u голів · %u переїздів · rail/road refs %u/%u · RDB %s",
                     world_tiles, world_signals, world_heads, world_crossings,
                     world_crossing_rail_refs, world_crossing_road_refs, rdb_found ? "знайдено" : "немає");
+        ImGui::Separator();
+        if (ImGui::CollapsingHeader("Повна топологія сервера — редагування сигналів на схемі", ImGuiTreeNodeFlags_DefaultOpen)) {
+            draw_server_topology();
+        }
         ImGui::Separator();
         if (ImGui::BeginTable("##rtsdb_signals", 6,
                 ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable |
