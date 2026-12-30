@@ -737,7 +737,7 @@ void TrackControl::spawn_options() {
     ImGui::SetNextItemWidth(150.0f);
     ImGui::Combo(tr("Train type##spawn"), &spawn_category_, categories, 4);
     ImGui::SameLine();
-    ImGui::TextDisabled("%s", tr(spawn_category_ == 0 ? "(for the speed posts: freight without passenger cars, else passenger)"
+    ImGui::TextDisabled("%s", tr(spawn_category_ == 0 ? "(for the speed posts: passenger with passenger cars or a multiple unit, else freight)"
                                                       : "(for the speed posts, as the dispatcher's train form)"));
     const char* states[] = {tr("running"), tr("on, standing"), tr("cold")};
     ImGui::SetNextItemWidth(150.0f);

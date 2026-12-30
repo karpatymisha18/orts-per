@@ -634,7 +634,10 @@ void NetSession::update(simulation::TrackNetwork& network, simulation::SignalSys
                 continue;
             }
             if (own != 0) {
-                if (place_owned(train.id, o, network, trains, false)) ++placed;
+                if (place_owned(train.id, o, network, trains, false)) {
+                    resume_speed(o, trains);
+                    ++placed;
+                }
                 continue;
             }
             std::string why;
@@ -662,6 +665,7 @@ void NetSession::update(simulation::TrackNetwork& network, simulation::SignalSys
                           << std::endl;
                 put_back_state(train.id, trains);
                 apply_record_cargo(train.cargo, trains);
+                resume_speed(o, trains);
             }
         }
         for (const auto& train : snapshot_.trains) {
@@ -2972,6 +2976,16 @@ std::uint32_t NetSession::driven_id(const TrainView& trains) const {
         if (own.train != 0 && trains.is_player(own.train)) return id;
     }
     return 0;
+}
+
+// Our train given back with a speed (the world on a join: the server kept
+// it when our connection was lost, request 2026-12-23-8): it runs on.
+void NetSession::resume_speed(const Owned& own, TrainView& trains) {
+    if (own.train == 0 || !own.record.pos || std::abs(own.record.pos->speed) < 0.01f) return;
+    auto* train = trains.find_train(own.train);
+    if (!train) return;
+    train->add_velocity(own.record.pos->speed - static_cast<float>(train->speed()));
+    std::cout << trf("net: our train %u back running at %.0f km/h", own.record.id, std::abs(own.record.pos->speed) * 3.6) << std::endl;
 }
 
 bool NetSession::place_owned(const std::uint32_t id, Owned& own, simulation::TrackNetwork& network, TrainView& trains,

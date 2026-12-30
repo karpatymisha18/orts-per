@@ -470,6 +470,9 @@ private:
     // Puts an own train on the track at record.pos; `drive`: the player
     // takes it (its DLLs start in the server's state).
     bool place_owned(std::uint32_t id, Owned& own, simulation::TrackNetwork& network, TrainView& trains, bool drive);
+    // Our train placed from the world on a join: the speed the server gave
+    // with it (kept since our connection was lost) put on it.
+    void resume_speed(const Owned& own, TrainView& trains);
     // Off the track here (`keep`: it stays ours, to be put back).
     void take_off(std::uint32_t id, Owned& own, TrainView& trains);
     void assigned(const net::TrainAssignUpdate& a, simulation::TrackNetwork& network, TrainView& trains, double now);
