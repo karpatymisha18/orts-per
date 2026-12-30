@@ -4932,9 +4932,23 @@ void GameServer::tick(const double now) {
         // in again). 40 every 0.25 s: 3000 junctions in under 20 s.
         if (!first) {
             const auto all = impl.junction_states();
+            net::v2::Junctions compact;
+            std::vector<net::Bytes> packages;
+            const bool lean = options_.lean_sending;
             for (std::size_t k = 0; k < 40 && !all.empty(); ++k) {
                 if (impl.junction_resync >= all.size()) impl.junction_resync = 0;
-                to_playing(junction_package(all[impl.junction_resync++]));
+                const auto& j = all[impl.junction_resync++];
+                compact.junctions.push_back({.index = j.index, .branch = j.branch, .lock = j.lock});
+                packages.push_back(junction_package(j));
+            }
+            const auto message = net::v2::encode(compact);
+            for (auto& [_, peer] : impl.users) {
+                if (!peer.playing || !peer.connection || packages.empty()) continue;
+                if (lean && peer.v2 && peer.revision >= net::v2::compact_revision) {
+                    transport_.send_message(peer.connection, static_cast<std::uint32_t>(net::v2::MessageType::junctions), message);
+                } else {
+                    for (const auto& packet : packages) transport_.send(peer.connection, packet);
+                }
             }
         }
     }
