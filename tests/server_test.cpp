@@ -607,9 +607,15 @@ void game() {
     got = take(rec, 2);
     const auto player_places = std::count_if(got.begin(), got.end(), [](const Got& package) { return package.id == P(Package::player_pos); });
     const auto player_place = std::find_if(got.begin(), got.end(), [](const Got& package) { return package.id == P(Package::player_pos); });
+    std::string player_place_detail = "packages=" + std::to_string(got.size()) + ", player_pos=" + std::to_string(player_places);
+    if (player_place != got.end()) {
+        player_place_detail += ", body=" + std::to_string(player_place->body.size());
+        if (!player_place->body.empty()) player_place_detail += ", id=" + std::to_string(player_place->body[0]);
+        if (player_place->body.size() > 44) player_place_detail += ", nick0=" + std::to_string(player_place->body[44]);
+    }
     check(player_places == 1 && player_place != got.end() && player_place->body.size() == 128 && player_place->body[0] == 1 &&
               player_place->body[44] == 'A',
-          "Bob gets exactly one Alice player_pos record (other queued packages are allowed)");
+          "Bob gets exactly one Alice player_pos record (" + player_place_detail + ")");
 
     // A car's light: to the players near the train (Bob has no place yet: he gets it).
     {
