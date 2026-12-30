@@ -205,6 +205,8 @@ ImRect draw_signal_head(ImDrawList* list, ImVec2 top_left, std::string_view lens
                         bool still = false);
 // Small vector icons: "lock", "key", "cross", "bell", "shared".
 void draw_icon(ImDrawList* list, std::string_view name, ImVec2 centre, float size, ImU32 colour, ImU32 background);
+// One shared railway-crossing symbol for station diagrams, dispatcher panels and Viewer schematics.
+void draw_crossing_glyph(ImDrawList* list, ImVec2 centre, float size, std::uint8_t state, bool known = true);
 // The lit and flashing lenses of an aspect on a set of lenses.
 void aspect_lenses(Aspect aspect, std::string_view lenses, std::set<int>& lit, std::set<int>& flashing);
 
