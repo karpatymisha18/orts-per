@@ -1105,6 +1105,11 @@ void key(KlubState& s, const KlubSettings& k, const KlubInputs& in, const KlubPr
     sound.notice();
     const std::uint32_t c = s.entry;
     switch (c) {
+    case 1:
+        // openRTS's (testers 2026-12-23): the ЭК onto the next line at a
+        // fork, the map's to take or refuse (KlubState::branch_entries).
+        ++s.branch_entries;
+        break;
     case 4: s.time_shown = static_cast<float>(static_cast<std::int64_t>(in.day_time)); s.message_time = 0.0f; break;
     case 7:
         if (kmh_of(in.speed) < 0.5 && (k.setup & 8)) {
