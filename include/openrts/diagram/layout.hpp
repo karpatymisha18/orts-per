@@ -74,7 +74,7 @@ struct Label {
     std::string text;
     Point at;
     std::string section; // the section it names (a track's number, a section's name)
-    bool small = false;  // a dead end's longer label ("7 (тупик)")
+    bool compact_label = false;  // a dead end's longer label ("7 (тупик)")
 };
 
 struct Platform {
