@@ -199,17 +199,17 @@ openrts_configure_target(openrts_crossings_test)
 target_link_libraries(openrts_crossings_test PRIVATE openrts_simulation openrts_formats)
 add_test(NAME openrts.crossings COMMAND openrts_crossings_test)
 
-# Road cars at a lit level crossing (viewer/src/road_crossing.cpp): they stop
-# when they can, pass when they could not stop as the lights came on.
-add_executable(openrts_road_crossing_test road_crossing_test.cpp ../viewer/src/road_crossing.cpp)
-openrts_configure_target(openrts_road_crossing_test)
-add_test(NAME openrts.road_crossing COMMAND openrts_road_crossing_test)
-
 # RTSDB round-trip for editor-owned crossing groups and station/line class.
 add_executable(openrts_rtsdb_crossing_metadata_test rtsdb_crossing_metadata_test.cpp)
 openrts_configure_target(openrts_rtsdb_crossing_metadata_test)
 target_link_libraries(openrts_rtsdb_crossing_metadata_test PRIVATE openrts_formats)
 add_test(NAME openrts.rtsdb_crossing_metadata COMMAND openrts_rtsdb_crossing_metadata_test)
+
+# Road cars at a lit level crossing (viewer/src/road_crossing.cpp): they stop
+# when they can, pass when they could not stop as the lights came on.
+add_executable(openrts_road_crossing_test road_crossing_test.cpp ../viewer/src/road_crossing.cpp)
+openrts_configure_target(openrts_road_crossing_test)
+add_test(NAME openrts.road_crossing COMMAND openrts_road_crossing_test)
 
 add_executable(openrts_shape_text_test shape_text_test.cpp)
 openrts_configure_target(openrts_shape_text_test)
@@ -354,6 +354,11 @@ if(TARGET openrts_trackmap)
     openrts_configure_target(openrts_retarder_map_test)
     target_link_libraries(openrts_retarder_map_test PRIVATE openrts_trackmap)
     add_test(NAME openrts.retarder_map COMMAND openrts_retarder_map_test)
+    # Collapsed windows as wide as their title (ui/layout.hpp, 2026-12-22).
+    add_executable(openrts_collapsed_windows_test collapsed_windows_test.cpp)
+    openrts_configure_target(openrts_collapsed_windows_test)
+    target_link_libraries(openrts_collapsed_windows_test PRIVATE openrts_ui)
+    add_test(NAME openrts.collapsed_windows COMMAND openrts_collapsed_windows_test)
     # The map's names kept apart (label_layout.hpp, 2026-12-21).
     add_executable(openrts_trackmap_labels_test trackmap_labels_test.cpp)
     openrts_configure_target(openrts_trackmap_labels_test)
@@ -434,6 +439,7 @@ add_test(NAME openrts.head_motion COMMAND openrts_head_motion_test)
 add_executable(openrts_electronic_map_test electronic_map_test.cpp)
 openrts_configure_target(openrts_electronic_map_test)
 target_link_libraries(openrts_electronic_map_test PRIVATE openrts_simulation)
+target_compile_definitions(openrts_electronic_map_test PRIVATE OPENRTS_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 if(OPENRTS_TEST_ROOT)
     add_test(NAME openrts.content.electronic_map COMMAND openrts_electronic_map_test "${OPENRTS_TEST_ROOT}")
 endif()
@@ -1286,7 +1292,6 @@ add_test(NAME openrts.mods COMMAND openrts_mods_test)
 # Its misbehaving mods are timed (a 50 ms limit, a tick's 10 ms): alone, not
 # beside seven other tests on the CPU.
 set_tests_properties(openrts.mods PROPERTIES RUN_SERIAL TRUE)
-
 
 # НАБ: arrival is proved only by the ordered 1ІД -> 1ІД+2ІД -> 2ІД sequence.
 add_executable(openrts_nab_arrival_test nab_arrival_test.cpp ../signalling/src/nab_arrival.cpp)
