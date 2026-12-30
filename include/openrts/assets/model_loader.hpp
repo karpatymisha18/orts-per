@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <string>
 
+#include <openrts/assets/gltf_import.hpp>
 #include <openrts/assets/model.hpp>
 #include <openrts/core/hash.hpp>
 #include <openrts/core/vfs.hpp>
@@ -34,6 +35,9 @@ void set_model_cache_directory(std::filesystem::path directory);
 
 struct LoadedModel {
     Model model;
+    // Images carried inside a GLB or data URI; the renderer decodes these
+    // directly instead of looking for a sidecar file in the VFS.
+    std::vector<GltfImage> embedded_images;
     enum class From { built, cache, import } from = From::import;
 };
 
