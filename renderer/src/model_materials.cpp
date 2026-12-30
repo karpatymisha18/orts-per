@@ -230,13 +230,20 @@ std::optional<Rgba> decode_map(const core::Vfs& vfs, const core::VirtualPath& fi
 
 // One of a material's maps, made from its files; `note` a warning about them.
 std::shared_ptr<const formats::AceDecodeResult> build_map(const core::Vfs& vfs, const MaterialMapKind kind, const formats::Material& m,
-                                                          std::string& note) {
+                                                          std::string& note,
+                                                          const std::unordered_map<std::string, std::shared_ptr<const formats::AceDecodeResult>>* embedded = nullptr) {
     std::string error;
     const auto one = [&](const formats::MaterialMap& map) -> std::optional<Rgba> {
         const auto file = map_path(map);
         if (!file) {
             error = map.from + ": \"" + map.path + "\" is not a path in the VFS";
             return std::nullopt;
+        }
+        if (embedded) {
+            if (const auto it = embedded->find(file->key()); it != embedded->end() && it->second && it->second->ok()) {
+                const auto& image = *it->second->image;
+                return Rgba{image.width, image.height, image.pixels};
+            }
         }
         return decode_map(vfs, *file, error);
     };
@@ -713,7 +720,7 @@ void load_model_materials(const core::Vfs& vfs, StreamedModelAsset& asset, Textu
             if (!image) image = held_map(cache_key);
             if (!image) {
                 std::string note;
-                image = build_map(vfs, kind, m, note);
+                image = build_map(vfs, kind, m, note, &asset.embedded_images);
                 if (!note.empty()) messages.push_back(note);
                 image = hold_map(cache_key, std::move(image));
             }
