@@ -1,4 +1,4 @@
-#include "model_studio.hpp"
+#include "../../zds-convert/src/model_studio.hpp"
 
 #include <algorithm>
 #include <array>
