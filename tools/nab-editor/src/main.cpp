@@ -157,6 +157,7 @@ bool save_database(const fs::path& path, const std::string& original,
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
 #include <imgui_impl_opengl3.h>
+#include <openrts/diagram/draw.hpp>
 
 std::string utf8_name(const fs::path& p) {
     const auto u = p.filename().u8string();
@@ -198,6 +199,7 @@ struct NabEditorApp {
     std::array<char, 96> signal_aspect{};
     bool changed = false;
     bool loaded = false;
+    std::string selected_diagram_object;
 
     void scan_routes() {
         routes.clear();
@@ -644,6 +646,51 @@ struct NabEditorApp {
         }
     }
 
+    void draw_station_diagrams() {
+        if (!line) return;
+        const auto& in = *infra();
+        ImGui::Text("Схеми станцій побудовані тим самим RouteLine, що й сервер OpenRTS.");
+        ImGui::TextDisabled("Виберіть сигнал, стрілку або ділянку на схемі для перегляду її ключа.");
+        for (std::size_t i = 0; i < line->diagrams.size() && i < in.stations.size(); ++i) {
+            const auto& station_diagram = line->diagrams[i];
+            if (!station_diagram.made) continue;
+            const auto& layout = station_diagram.built.layout;
+            const std::string title = in.stations[i].name + "##station_diagram_" + std::to_string(i);
+            if (!ImGui::CollapsingHeader(title.c_str(), i == 0 ? ImGuiTreeNodeFlags_DefaultOpen : 0)) continue;
+            const float width = std::max(480.0f, ImGui::GetContentRegionAvail().x);
+            const float height = 330.0f;
+            const ImVec2 top_left = ImGui::GetCursorScreenPos();
+            ImGui::InvisibleButton(("##station_diagram_canvas_" + std::to_string(i)).c_str(), ImVec2(width, height));
+            const ImRect rect(top_left, ImVec2(top_left.x + width, top_left.y + height));
+            diagram::LiveState live;
+            diagram::DrawOptions options;
+            options.style = diagram::Style::relay;
+            options.section_names = true;
+            options.track_numbers = true;
+            options.stretches = true;
+            options.platforms = true;
+            options.background = IM_COL32(18, 25, 34, 255);
+            options.view = std::array<double, 4>{layout.view[0], layout.view[1], layout.view[2], layout.view[3]};
+            diagram::Interaction interaction;
+            diagram::draw(ImGui::GetWindowDrawList(), rect, layout, live, options, &interaction);
+            if (interaction.clicked) {
+                const char* kind = interaction.clicked->kind == diagram::PickKind::signal ? "Сигнал"
+                    : interaction.clicked->kind == diagram::PickKind::switch_ ? "Стрілка"
+                    : interaction.clicked->kind == diagram::PickKind::section ? "Ділянка" : "Поїзд";
+                selected_diagram_object = std::string(kind) + ": " + interaction.clicked->key;
+            }
+            if (interaction.right_clicked) {
+                const char* kind = interaction.right_clicked->kind == diagram::PickKind::signal ? "Сигнал"
+                    : interaction.right_clicked->kind == diagram::PickKind::switch_ ? "Стрілка"
+                    : interaction.right_clicked->kind == diagram::PickKind::section ? "Ділянка" : "Поїзд";
+                selected_diagram_object = std::string(kind) + ": " + interaction.right_clicked->key;
+            }
+            ImGui::Spacing();
+        }
+        if (!selected_diagram_object.empty())
+            ImGui::Text("Вибраний елемент схеми: %s", selected_diagram_object.c_str());
+    }
+
     void draw() {
         ImGui::SetNextWindowSize(ImVec2(1180, 780), ImGuiCond_FirstUseEver);
         ImGui::Begin("openRTS · Редактор графа АБ / НАБ");
@@ -706,6 +753,11 @@ struct NabEditorApp {
         if (ImGui::CollapsingHeader("Повна схема всіх колій TDB (включно з відгалуженнями та нерозпізнаними ділянками)",
                                     ImGuiTreeNodeFlags_DefaultOpen)) {
             draw_full_track_map();
+        }
+
+        if (ImGui::CollapsingHeader("Повні станційні схеми сервера (колії, стрілки, сигнали, ділянки, переїзди)",
+                                    ImGuiTreeNodeFlags_DefaultOpen)) {
+            draw_station_diagrams();
         }
         ImGui::Separator();
         const auto& in = *infra();
