@@ -66,6 +66,7 @@ CrossingSystem::CrossingSystem(const TrackNetwork& network, CrossingSettings set
 }
 
 void CrossingSystem::add(const formats::WorldObjectPlacement& object) {
+    if (!formats::is_railway_level_crossing(object)) return;
     remove(object.uid);
 
     Crossing crossing;
