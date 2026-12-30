@@ -26,6 +26,7 @@
 
 namespace fs = std::filesystem;
 namespace sg = openrts::signalling;
+namespace diagram = openrts::diagram;
 
 namespace {
 
