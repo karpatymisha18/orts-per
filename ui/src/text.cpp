@@ -20,6 +20,11 @@ std::atomic<UiLanguage> current{UiLanguage::russian};
 const std::unordered_map<std::string_view, const char*>& russian() {
     static std::unordered_map<std::string_view, const char*> table{
         {"Track control (Ctrl+Alt+F7)", "Трек-контроль (Ctrl+Alt+F7)"},
+        {"Confirm opening:", "Подтверждение открытия:"},
+        {"press Open again or Confirm to send the request for crossing %u; the server still checks occupancy and route locks",
+         "нажмите «Открыть» ещё раз или «Подтвердить», чтобы запросить открытие переезда %u; сервер всё равно проверит занятость и замыкание маршрутов"},
+        {"Level crossing %u", "Железнодорожный переезд %u"},
+        {"State: closed", "Состояние: закрыт"},
         {"the interlocking on the route: %zu НАБ direction(s) bound to real 1ІД/2ІД circuits and a TDB pedal", "%zu направлений НАБ привязано к реальным рельсовым цепям 1ІД/2ІД и педали TDB"},
         {"НАБ: arrival pedal at %s operated", "НАБ: сработала педаль прибытия у %s"},
         {"НАБ: ФП proved at %s after the circuit sequence and arrival pedal", "НАБ: ФП подтверждена у %s после последовательности рельсовых цепей и педали прибытия"},
