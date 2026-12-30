@@ -107,7 +107,7 @@ struct App {
     void load_preview() {
         preview_loaded = false;
         preview_tdb = {};
-        if (root_text[0] == '\\0' || route.empty()) return;
+        if (root_text[0] == '\0' || route.empty()) return;
         const auto folder = root() / "ROUTES" / route;
         std::error_code ec;
         fs::path file = folder / (route + ".tdb");
