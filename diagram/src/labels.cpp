@@ -152,17 +152,60 @@ void label_items(Work& w) {
     const double f_st = picked(std::clamp(U * 0.75, 15.0, 21.0) * arial, true);
     const double pad = 3.0 / UX;
     w.band_items.clear();
+    w.signal_other_side.assign(sl.signals.size(), 0);
+    // A line's labels on its side with no platform's bar near them
+    // (labels_off_platforms; dispatchers 2026-12-24: an island's bar in a gap
+    // of one row between its two tracks, the two tracks' labels on their
+    // outer sides). A label at `row`, at s along the station, on the side `up`
+    // (+1 over its line, -1 under) has a bar near it where a bar on that side
+    // has its middle less than a row off the line (rows.cpp, place_platforms:
+    // a side bar, or an island's in a gap of one row; in a gap of two the
+    // island's bar stands in the middle, a row off each line, and the labels
+    // keep their side, between the line and the bar) and the label
+    // stands within 60 m of the bar's platform along the station;
+    // it goes to the other side where that side has none, and where the gap
+    // on that side has room: two lines one row apart never both put labels
+    // into the gap between them (dispatchers 2026-12-24: tracks 5 and 6 of
+    // Краснодар-1, 5's bar over it and 6's under it, their labels on one
+    // another there). Where the next line on that side is one row away
+    // beside the label (a unit of that row within 60 m of it) and would move
+    // its own labels there too, at that place, neither does: each keeps its
+    // labels on its bar's side (on their backing, draw.cpp).
+    const auto bar_near = [&](const int row, const double s, const int up) {
+        for (const auto& pp : w.platform_places) {
+            if (!pp.placed || s < pp.s_lo - 60.0 || s > pp.s_hi + 60.0) continue;
+            const bool on_side = up > 0 ? pp.y0 >= row - 1e-9 : pp.y1 <= row + 1e-9;
+            if (on_side && std::abs((pp.y0 + pp.y1) / 2 - row) < 1.0 - 1e-9) return true;
+        }
+        return false;
+    };
+    const auto moves = [&](const int row, const double s, const int up) { return bar_near(row, s, up) && !bar_near(row, s, -up); };
+    const auto line_at = [&](const int row, const double s) {
+        for (const auto& u : w.units)
+            if (u.row == row && s >= u.s_lo - 60.0 && s <= u.s_hi + 60.0) return true;
+        return false;
+    };
+    const auto side_for = [&](const int row, const double s, const int up) {
+        if (!w.labels_off_platforms || !moves(row, s, up)) return up;
+        // The next row on the other side, its labels from side -up over to +up: into the same gap.
+        if (const int next = row - up; line_at(next, s) && moves(next, s, -up)) return up;
+        return -up;
+    };
     // Signals: the head ahead of the mast, the name behind it; below the
-    // track for +1, above for -1, an entry from the wrong track the other side.
+    // track for +1, above for -1, an entry from the wrong track the other side
+    // (and the other side again away from a platform's bar).
     for (std::uint32_t si = 0; si < sl.signals.size(); ++si) {
         const auto node = w.signal_node[si];
         if (node < 0 || w.signal_hidden[si]) continue;
         const auto& s = sl.signals[si];
-        // Block/pre-entry signals are part of the station's signalling scheme too.
         const int d = w.signal_dir[si];
         int side = d > 0 ? 1 : -1; // +1 below
         if (s.wrong_track) side = -side;
         const auto& n = w.nodes[static_cast<std::size_t>(node)];
+        if (const int up = side_for(n.row, n.s, -side); up != -side) {
+            side = -up;
+            w.signal_other_side[si] = 1;
+        }
         const double r = std::clamp(U * 0.22, 4.0, 7.0) * (s.kind == SignalKind::shunt ? 0.9 : 1.0);
         const double head = signal_head_px(lens_count(s.lenses, s.kind), U) - (std::clamp(U * 0.22, 4.0, 7.0) - r) * 2;
         const double name = 4.0 + text_width_em(s.name, false) * f_sig / arial;
@@ -249,6 +292,7 @@ void label_items(Work& w) {
         tl.text = t < w.label_edits_track.size() && !w.label_edits_track[t].empty() ? w.label_edits_track[t] : sl.tracks[t].number;
         tl.width = text_width_em(tl.text, true) * f_track / arial / UX;
         tl.var = static_cast<std::uint32_t>(w.nodes.size() + w.bend_count + w.track_labels.size());
+        tl.below = side_for(tl.row, (w.nodes[tl.left].s + w.nodes[tl.right].s) / 2, +1) < 0;
         w.track_labels.push_back(tl);
     }
     for (const auto& tl : w.track_labels) {
@@ -256,8 +300,8 @@ void label_items(Work& w) {
         it.var = tl.var;
         it.lo = -tl.width / 2 - pad;
         it.hi = tl.width / 2 + pad;
-        it.band = tl.row;
-        it.half = spaced ? -1 : 0; // over its track's line
+        it.band = tl.below ? tl.row - 1 : tl.row;
+        it.half = spaced ? (tl.below ? +1 : -1) : 0; // over its track's line (under it)
         it.s = (w.nodes[tl.left].s + w.nodes[tl.right].s) / 2;
         it.text = tl.text;
         w.band_items.push_back(it);
@@ -350,9 +394,24 @@ void label_items(Work& w) {
     (void)LW;
 }
 
+std::string signal_label_id(const SignalGlyph& s) {
+    return "s" + s.name + "@" + std::to_string(std::llround(s.at.x * 1000)) + "," + std::to_string(std::llround(s.at.y * 1000));
+}
+
+std::string switch_label_id(const SwitchGlyph& s) {
+    return "w" + s.number + "@" + std::to_string(std::llround(s.at.x * 1000)) + "," + std::to_string(std::llround(s.at.y * 1000));
+}
+
+std::string track_label_id(const Label& l) {
+    return "t" + l.section + "|" + l.text + "@" + std::to_string(std::llround(l.at.y * 1000));
+}
+
 } // namespace detail
 
-LabelCount count_labels(const Layout& layout, const LabelView& view) {
+namespace {
+
+// count_labels; `who`: each overlapping pair by its labels' names (overlapping_labels).
+LabelCount count_texts(const Layout& layout, const LabelView& view, std::vector<std::pair<std::string, std::string>>* who) {
     LabelCount out;
     const std::array<double, 4> v = view.view.value_or(std::array<double, 4>{layout.view[0], layout.view[1], layout.view[2], layout.view[3]});
     const double vx = v[2] - v[0], vy = v[3] - v[1];
@@ -378,6 +437,7 @@ LabelCount count_labels(const Layout& layout, const LabelView& view) {
     struct Text {
         Box box;
         std::string text;
+        std::string id; // overlapping_labels
     };
     std::vector<Text> texts;
     std::vector<Box> lamps, masts;
@@ -429,9 +489,10 @@ LabelCount count_labels(const Layout& layout, const LabelView& view) {
         const double cap = f_sw * 0.62;
         const double reach = std::abs(nx) * wpx / 2 + std::abs(ny) * cap / 2 + 3.0;
         double from = s.stroke_from, to = s.stroke_to;
+        const double sd = s.other_side ? -1.0 : 1.0; // mirrored through the point
         for (int attempt = 0; attempt < 3; ++attempt) {
-            const double cx = at[0] + ux * (U * (from + to) * 0.5) + nx * (off + reach);
-            const double cy = at[1] + uy * (U * (from + to) * 0.5) + ny * (off + reach);
+            const double cx = at[0] + sd * (ux * (U * (from + to) * 0.5) + nx * (off + reach));
+            const double cy = at[1] + sd * (uy * (U * (from + to) * 0.5) + ny * (off + reach));
             const Box nb{cx - wpx / 2 - 2, cy - cap / 2 - 2, cx + wpx / 2 + 2, cy + cap / 2 + 2};
             bool clash = false;
             for (const auto& b : placed) clash = clash || b.overlaps(nb, 0.0);
@@ -439,22 +500,23 @@ LabelCount count_labels(const Layout& layout, const LabelView& view) {
             from += 0.75f;
             to += 0.75f;
         }
-        const double mx = at[0] + ux * (U * (from + to) * 0.5) + nx * off + nx * reach;
-        const double my = at[1] + uy * (U * (from + to) * 0.5) + ny * off + ny * reach;
+        const double mx = at[0] + sd * (ux * (U * (from + to) * 0.5) + nx * off + nx * reach);
+        const double my = at[1] + sd * (uy * (U * (from + to) * 0.5) + ny * off + ny * reach);
         const Box tb = ink(s.number, f_sw, true, mx, my, "mm");
         const double size_y = f_sw;
         placed.push_back({mx - wpx / 2, my - size_y / 2, mx + wpx / 2, my + size_y / 2});
         if (view.switch_numbers && inside(tb)) {
-            texts.push_back({tb, s.number});
+            texts.push_back({tb, s.number, detail::switch_label_id(s)});
             on_track(tb);
         }
     }
-    // All signals, including block/pre-entry signals used by НАБ.
+    // Signals (the ДСП's console: no block signals).
     const double r_l = std::clamp(U * 0.22, 4.0, 7.0);
     for (const auto& s : layout.signals) {
         const auto base = G(s.at);
         int side = s.dir > 0 ? 1 : -1;
         if (s.wrong_track) side = -side;
+        if (s.other_side) side = -side;
         const double d = s.dir;
         const double r = r_l * (s.kind == SignalKind::shunt ? 0.9 : 1.0);
         const double sy = base[1] + side * (LW / 2 + U * 0.62);
@@ -471,30 +533,30 @@ LabelCount count_labels(const Layout& layout, const LabelView& view) {
         if (s.name_ahead) nb = ink(s.name, f_sig, false, (d > 0 ? head.x1 : head.x0) + d * 4, sy, d > 0 ? "lm" : "rm");
         else nb = ink(s.name, f_sig, false, base[0] - d * 4, sy, d > 0 ? "rm" : "lm");
         if (inside(nb)) {
-            texts.push_back({nb, s.name});
+            texts.push_back({nb, s.name, detail::signal_label_id(s)});
             on_track(nb);
         }
     }
     for (const auto& l : layout.track_labels) {
-        const double f = l.compact_label ? picked(std::clamp(U * 0.58, 13.0, 17.0) * arial, true) : f_track;
+        const double f = l.small ? picked(std::clamp(U * 0.58, 13.0, 17.0) * arial, true) : f_track;
         const auto p = G(l.at);
-        const Box b = ink(l.text, f, true, p[0], p[1] - LW / 2 - 3, "mb");
+        const Box b = l.below ? ink(l.text, f, true, p[0], p[1] + LW / 2 + 3, "mt") : ink(l.text, f, true, p[0], p[1] - LW / 2 - 3, "mb");
         if (inside(b)) {
-            texts.push_back({b, l.text});
+            texts.push_back({b, l.text, detail::track_label_id(l)});
             on_track(b);
         }
     }
     for (const auto& l : layout.section_labels) {
         const auto p = G(l.at);
         const Box b = ink(l.text.empty() ? l.section : l.text, f_sec, false, p[0], p[1], "mm");
-        if (inside(b)) texts.push_back({b, l.text.empty() ? l.section : l.text});
+        if (inside(b)) texts.push_back({b, l.text.empty() ? l.section : l.text, "c" + l.section});
     }
     for (const auto& e : layout.stretch_ends) {
         if (e.name.empty()) continue;
         const auto a = G(e.at);
         const Box b = ink(e.name, f_st, true, a[0], a[1], e.right ? "rb" : "lb");
         if (!inside(b)) continue;
-        texts.push_back({b, e.name});
+        texts.push_back({b, e.name, "e" + e.name});
         const Box core{b.x0 + 1, b.y0 + 1, b.x1 - 1, b.y1 - 1};
         for (const auto& t : layout.tracks)
             if (crosses(core, G(t.a), G(t.b))) {
@@ -513,6 +575,7 @@ LabelCount count_labels(const Layout& layout, const LabelView& view) {
             if (texts[i].box.overlaps(texts[j].box)) {
                 ++out.overlaps;
                 if (out.pairs.size() < 16) out.pairs.push_back(texts[i].text + " / " + texts[j].text);
+                if (who) who->emplace_back(texts[i].id, texts[j].id);
             }
         for (const auto& l : lamps)
             if (texts[i].box.overlaps(l, 1.0)) {
@@ -522,5 +585,19 @@ LabelCount count_labels(const Layout& layout, const LabelView& view) {
     }
     return out;
 }
+
+} // namespace
+
+LabelCount count_labels(const Layout& layout, const LabelView& view) { return count_texts(layout, view, nullptr); }
+
+namespace detail {
+
+std::vector<std::pair<std::string, std::string>> overlapping_labels(const Layout& layout, const LabelView& view) {
+    std::vector<std::pair<std::string, std::string>> who;
+    (void)count_texts(layout, view, &who);
+    return who;
+}
+
+} // namespace detail
 
 } // namespace openrts::diagram
