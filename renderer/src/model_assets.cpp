@@ -477,12 +477,16 @@ StreamedModelAsset load_model_asset_unguarded(const core::Vfs& vfs,
                                     ? formats::decode_jpeg(embedded->bytes)
                                     : formats::decode_png(embedded->bytes);
             if (decoded.ok()) {
+                auto embedded_image = std::make_shared<formats::AceDecodeResult>();
                 formats::AceRgbaImage image;
                 image.width = decoded.image->width;
                 image.height = decoded.image->height;
                 image.pixels = decoded.image->pixels;
                 image.mips = formats::build_rgba_mipmaps(image.width, image.height, image.pixels);
-                texture.image = std::move(image);
+                embedded_image->image = std::move(image);
+                texture.image = *embedded_image->image;
+                if (const auto image_path = result.source_path.parent().resolve(name))
+                    result.embedded_images.emplace(image_path->key(), embedded_image);
             } else {
                 texture.error = "Embedded texture " + name + ": " + decoded.error;
             }
