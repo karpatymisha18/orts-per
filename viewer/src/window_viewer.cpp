@@ -1288,6 +1288,7 @@ public:
     void build_startup(const std::string& title, const std::string& picture, const core::Vfs* vfs, const char* stage) const {
         new_frame();
         ImGui_ImplGlfw_NewFrame();
+        ui::narrow_collapsed_windows();
         ImGui::NewFrame();
         ImGuizmo::BeginFrame();
         draw_loading_screen({.done = false, .progress = 0.0f, .stage = stage, .title = title}, loading_picture(vfs, picture));
@@ -1310,6 +1311,7 @@ public:
         // In the mouse lock the panels get no mouse: the hidden cursor is
         // nowhere for them (on_cursor_moved does not pass its moves on).
         if (panel.mouse_locked) ImGui::GetIO().AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+        ui::narrow_collapsed_windows();
         ImGui::NewFrame();
         ImGuizmo::BeginFrame();
         if (host && game) {
@@ -2414,6 +2416,8 @@ private:
                         remember("sky_rays_reach", std::to_string(panel.effects.ray_sky_reach));
                     if (ImGui::Checkbox(tr("Denoise the rays (SVGF): even light without grain and blotches"), &panel.effects.ray_sky_denoise))
                         remember("sky_denoise", panel.effects.ray_sky_denoise ? "1" : "0");
+                    if (ImGui::Checkbox(tr("Sky rays at half resolution (faster)"), &panel.effects.ray_sky_half))
+                        remember("sky_half", panel.effects.ray_sky_half ? "1" : "0");
                     if (ImGui::Checkbox(tr("Light thrown back by rays (lamps, sun, sky)"), &panel.effects.ray_bounce))
                         remember("sky_bounce", panel.effects.ray_bounce ? "1" : "0");
                     if (panel.effects.ray_bounce) {
@@ -3823,6 +3827,7 @@ void apply_view(const DebugView& view, const std::optional<formats::RoutePositio
 struct AdapterNames {
     std::string api, device, driver;
     bool integrated = false; // an integrated card (the benchmark's memory line)
+    std::uint32_t vendor_id = 0, device_id = 0; // PCI's
     [[nodiscard]] std::string graphics() const { return api + ", " + device; }
 };
 
@@ -3839,7 +3844,9 @@ AdapterNames report_adapter(const WGPUAdapter adapter) {
     AdapterNames names{.api = backend,
                        .device = text(info.device),
                        .driver = text(info.description),
-                       .integrated = info.adapterType == WGPUAdapterType_IntegratedGPU};
+                       .integrated = info.adapterType == WGPUAdapterType_IntegratedGPU,
+                       .vendor_id = info.vendorID,
+                       .device_id = info.deviceID};
     wgpuAdapterInfoFreeMembers(info);
     const auto has = [&](const WGPUFeatureName feature) { return wgpuAdapterHasFeature(adapter, feature) ? "yes" : "no"; };
     std::cout << "  compute shaders: " << (backend[0] == 'O' ? "GLES 3.1+ only" : "yes")
@@ -5107,6 +5114,8 @@ int run_window_viewer(ViewerScene& scene, const WindowOptions& options) {
         panel.effects.ray_hit_surfaces = !has("nohit");
         // nodenoise: the sky's rays' frames averaged alone, without the filter.
         panel.effects.ray_sky_denoise = !has("nodenoise");
+        // skyfull: the sky's rays on every pixel (not at half the size).
+        panel.effects.ray_sky_half = !has("skyfull");
         // history<N>: the sky's rays' frames averaged at most N (a check: a
         // still view as N frames after a fast turn).
         if (const auto at = list.find("history"); at != std::string::npos)
@@ -5194,6 +5203,7 @@ int run_window_viewer(ViewerScene& scene, const WindowOptions& options) {
         for (std::size_t i = 0; i < renderer::gpu_pass_count; ++i) names.emplace_back(renderer::gpu_pass_name(static_cast<renderer::GpuPass>(i)));
         for (std::size_t i = 0; i < renderer::gpu_group_count; ++i) names.emplace_back(renderer::gpu_group_name(static_cast<renderer::GpuGroup>(i)));
         benchmark->set_pass_names(std::move(names));
+        benchmark->set_stage_names(std::vector<std::string>(frame_stage_names.begin(), frame_stage_names.end()));
         // The main pass timed by its groups (terrain, models, trains ...)
         // where the video card times inside a pass (Vulkan, Direct3D 12).
         pass_timer.set_split(true);
@@ -5564,6 +5574,8 @@ int run_window_viewer(ViewerScene& scene, const WindowOptions& options) {
                     pass_ms = benchmark_pass_ms;
                 }
                 const auto budget = core::load_budget();
+                std::array<double, frame_stage_count> stage_ms{};
+                for (std::size_t i = 0; i < frame_stage_count; ++i) stage_ms[i] = stages[i] * 1000.0;
                 const auto event = benchmark->frame({
                     .now = now,
                     .loaded = loading.done,
@@ -5572,6 +5584,7 @@ int run_window_viewer(ViewerScene& scene, const WindowOptions& options) {
                     .update_ms = stages[static_cast<std::size_t>(FrameStage::update)] * 1000.0,
                     .wait_ms = wait_seconds * 1000.0,
                     .gpu_ms = gpu_times.frames > 0 ? gpu_times.frame_ms / gpu_times.frames : -1.0,
+                    .stage_ms = stage_ms,
                     .background = behind,
                     .vram_mb = panel.video_memory.known ? panel.video_memory.usage / 1048576 : 0,
                     .pass_ms = pass_ms,
@@ -5621,6 +5634,14 @@ int run_window_viewer(ViewerScene& scene, const WindowOptions& options) {
                     result.api = adapter_names.api;
                     result.driver = driver_shown;
                     result.power = computer.power;
+                    result.cpu_vendor = computer.cpu_vendor;
+                    result.cpu_family = computer.cpu_family;
+                    result.cpu_model = computer.cpu_model;
+                    result.cpu_stepping = computer.cpu_stepping;
+                    result.gpu_vendor_id = adapter_names.vendor_id;
+                    result.gpu_device_id = adapter_names.device_id;
+                    if (auto* monitor = monitor_of(window.get()))
+                        if (const auto* mode = glfwGetVideoMode(monitor)) result.refresh_hz = mode->refreshRate;
                     result.gpu_integrated = adapter_names.integrated;
                     result.shared_mb = panel.video_memory.known ? panel.video_memory.shared_total / 1048576 : 0;
                     // The route as measured (benchmark.hpp: route_version_of),
@@ -5723,6 +5744,12 @@ int run_window_viewer(ViewerScene& scene, const WindowOptions& options) {
                         result.notes.emplace_back(behind_note);
                         std::cout << trf("benchmark: %s", behind_text(result).c_str()) << std::endl;
                     }
+                    // The frames held to the monitor by the video card's
+                    // settings (benchmark.hpp: vsync_capped).
+                    if (vsync_capped(result)) {
+                        result.notes.emplace_back(vsync_note);
+                        std::cout << trf("benchmark: %s: the FPS held at the monitor's %d Hz", result.segment.c_str(), result.refresh_hz) << std::endl;
+                    }
                     // Other programs on the video card through the part's measure.
                     if (benchmark_gpu_watch) {
                         result.foreign_gpu = benchmark_gpu_watch->end_part();
@@ -5779,7 +5806,9 @@ int run_window_viewer(ViewerScene& scene, const WindowOptions& options) {
                         renderer::benchmark_no_camera_depth() = part.change == AbChange::no_prepass || part.change == AbChange::no_gtao_no_prepass;
                         renderer::benchmark_cutouts_as_opaque() = part.change == AbChange::cutouts_opaque;
                         renderer::benchmark_early_alpha_test() = part.change == AbChange::early_alpha;
-                        renderer::benchmark_cutout_prepass() = part.change == AbChange::cutout_prepass;
+                        // The study measures the cut-outs' depth first
+                        // against the way before it (off but in its part).
+                        if (renderer::benchmark_cutout_study()) renderer::cutout_depth_first() = part.change == AbChange::cutout_prepass;
                         benchmark_render_height = part.change == AbChange::render_height ? part.render_height : options.benchmark_ab_height;
                     } else {
                         const auto& plan = benchmark_plan[(std::min)(benchmark->segment(), benchmark_plan.size() - 1)];
@@ -7106,6 +7135,9 @@ int run_window_viewer(ViewerScene& scene, const WindowOptions& options) {
         // Its groups timed (the benchmark's split of the main pass).
         if (auto* timer = renderer::gpu_pass_timer()) timer->begin_groups(pass);
         stage_clock.mark(FrameStage::begin, stages);
+        // The cab's depth before anything else (the new renderer's; the
+        // world behind the cab then not shaded, ModelRenderer::render_cab_depth).
+        renderer.render_cab_depth(pass);
         scene.draw_background(pass, frame);
         stage_clock.mark(FrameStage::background, stages);
         renderer.render(pass, [&] { scene.draw_before_translucent(pass, frame); },
