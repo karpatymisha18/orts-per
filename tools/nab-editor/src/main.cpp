@@ -421,10 +421,11 @@ struct NabEditorApp {
         std::size_t unbound = 0;
         for (const auto& piece : track.pieces)
             if (!binding.pieces.contains(piece.tdb)) ++unbound;
+        static openrts::tools::DiagramCanvasView map_view;
+        map_view.draw_controls("nab_full_tdb");
         ImGui::TextDisabled("Колесо — масштаб · середня кнопка миші — переміщення · подвійне клацання — скинути вид.");
         ImGui::Text("Уся колійна мережа TDB: %zu векторних ділянок · %zu вузлів · %zu сигналів · %zu не прив\x27язані до станційних перегонів",
                     track.pieces.size(), track.nodes.size(), track.signals.size(), unbound);
-        static openrts::tools::DiagramCanvasView map_view;
         const float width = std::max(600.0f, ImGui::GetContentRegionAvail().x);
         const float height = 470.0f;
         const ImVec2 origin = ImGui::GetCursorScreenPos();
