@@ -30,6 +30,13 @@
 //   openrts-signalling --root <game> --route Uspensk_RTS --near "пост 1009"
 //       the labels and platforms whose text has it: where they lie, and the
 //       switches and named signals within 2 km of them (metres, as the crow flies)
+//   openrts-signalling --root <game> --route Kuban_RTS --platforms
+//   openrts-signalling --root <game> --route "*" --platforms
+//       every platform of every station (of every route in ROUTES with "*") as
+//       the station's console draws it (diagram::check_platforms): the ones
+//       missing, on the wrong side, off their track's line or short; and every
+//       platform in the route's TDB by where it lies: on a console, a stop's, a
+//       place's name, at a place with no console, outside its station's area
 //
 // A tool for checking: its output is English.
 
@@ -86,6 +93,7 @@ struct Options {
     bool no_crossings = false; // the line built with no diamond crossings, to compare
     bool stretches = false;    // the places and stretches of the line, its infrastructure's hash
     std::string near;          // the marks with this text and what lies near them
+    bool platforms = false;    // every station's platforms checked as their consoles draw them
     int width = 1920, height = 1080;
 };
 
@@ -93,7 +101,9 @@ void usage() {
     std::fputs("openrts-signalling --root <game> --route <name> (--stations | --layout <station> | --all | --diamonds [--flyovers N] [--items a,b,...])\n"
                "  [--png out.png] [--json out.layout.json5] [--size WxH] [--parks folder] [--edits file] [--caption] [--png-folder dir]\n"
                "  [--console]  the layout as the consoles of a real route get it (its own spacing)\n"
-               "  [--slice file.json]  the station's slice (nodes, pieces, signals: metres) with the switches' numbers and places\n",
+               "  [--slice file.json]  the station's slice (nodes, pieces, signals: metres) with the switches' numbers and places\n"
+               "openrts-signalling --root <game> --route <name or \"*\"> --platforms\n"
+               "  every station's platforms as their consoles draw them; \"*\": every route in ROUTES\n",
                stderr);
 }
 
@@ -148,6 +158,47 @@ void print_report(const diagram::Report& r) {
         std::printf("    bad:");
         for (const auto& n : r.bad_switch_numbers) std::printf(" %s", n.c_str());
         std::printf("\n");
+    }
+    for (const auto& o : r.overlap_places) std::printf("    overlap of lines: %s\n", o.c_str());
+    {
+        using Result = diagram::Report::SoftRows::Result;
+        const auto& s = r.soft_rows;
+        const char* why = s.result == Result::kept          ? "kept"
+                          : s.result == Result::no_links    ? "no tail or curve"
+                          : s.result == Result::taller      ? "taller"
+                          : s.result == Result::not_closer  ? "rows not closer"
+                          : s.result == Result::more_faults ? "more faults"
+                          : s.result == Result::more_labels ? "more labels over one another"
+                                                            : "not tried";
+        std::printf("  soft rows %s: links %zu, step %d, rows %d / %d, energy %.2f / %.2f, faults %zu %zu %zu / %zu %zu %zu, labels %zu / %zu\n", why,
+                    s.links, s.step, s.rows, s.rows_whole, s.energy, s.energy_whole, s.extra, s.bad, s.overlaps, s.extra_whole, s.bad_whole,
+                    s.overlaps_whole, s.labels, s.labels_whole);
+        for (const auto& o : s.overlap_places) std::printf("    its overlap of lines: %s\n", o.c_str());
+    }
+    if (r.platform_gaps.wide > 0) {
+        using Result = diagram::Report::PlatformGaps::Result;
+        const auto& g = r.platform_gaps;
+        const char* what = g.result == Result::kept           ? "kept"
+                           : g.result == Result::more_faults  ? "not kept: more faults"
+                           : g.result == Result::more_labels  ? "not kept: more labels over one another"
+                           : g.result == Result::lengths_lost ? "not kept: the tracks' lengths lost"
+                                                              : "no block to move";
+        std::printf("  platforms' gaps over two rows: %zu, blocks moved a row %zu, left %zu; %s\n", g.wide, g.moves, g.left, what);
+    }
+    if (r.island_gaps.wide > 0) {
+        using Result = diagram::Report::PlatformGaps::Result;
+        const auto& g = r.island_gaps;
+        const char* what = g.result == Result::kept           ? "kept"
+                           : g.result == Result::more_faults  ? "not kept: more faults"
+                           : g.result == Result::more_labels  ? "not kept: more labels over one another"
+                           : g.result == Result::lengths_lost ? "not kept: the tracks' lengths lost"
+                           : g.result == Result::no_closer    ? "not kept: no island closer"
+                                                              : "no block to move";
+        std::printf("  islands' gaps over one row (others' over two): %zu, blocks moved a row %zu, left %zu; %s\n", g.wide, g.moves, g.left, what);
+    }
+    {
+        const char* last = r.last_pass == 2 ? "labels off the bars and the station's scale" : r.last_pass == 1 ? "the station's scale alone" : "neither";
+        std::printf("  last pass: %s; labels over one another %zu (before it %zu)\n", last, r.labels_last, r.labels_before_last);
     }
     std::printf("  orientation conflicts %zu, s residual %.2f m, relations dropped %zu, constraints dropped %zu\n", r.orientation_conflicts,
                 r.s_residual_max, r.dropped_relations, r.dropped_constraints);
@@ -494,6 +545,183 @@ int stretches_report(const simulation::TrackNetwork& network, const formats::Rou
     return 0;
 }
 
+// Every platform of every station as the station's console draws it (diagram::check_platforms;
+// dispatchers 2026-12-24, «проверь платформы везде»): the ones not drawn on their side within
+// diagram::platform_margin of their track's line over 3/4 of their length at least. And every
+// platform item in the route's TDB by where it lies (diagram::slice: a station's platform is one
+// in its area, whatever its name): on a console; a stop's (diagram::stop_platform) in a station's
+// area or on a stretch; a place's name, shorter than diagram::shortest_platform; at a place with
+// no console (a halt on a stretch, or a station none of whose tracks the route names); a
+// station's with a console but outside its area (to look into); in an area but on no console.
+struct PlatformTotals {
+    std::size_t routes = 0, stations = 0, platforms = 0, not_told = 0;
+    std::size_t faults[5] = {}; // by PlatformCheck::Fault
+    std::size_t items = 0, drawn = 0, twice = 0, stops_in_area = 0, stops_on_stretch = 0, names = 0, no_console = 0, outside = 0, lost = 0;
+    void add(const PlatformTotals& o) {
+        routes += o.routes;
+        stations += o.stations;
+        platforms += o.platforms;
+        not_told += o.not_told;
+        for (std::size_t k = 0; k < 5; ++k) faults[k] += o.faults[k];
+        items += o.items;
+        drawn += o.drawn;
+        twice += o.twice;
+        stops_in_area += o.stops_in_area;
+        stops_on_stretch += o.stops_on_stretch;
+        names += o.names;
+        no_console += o.no_console;
+        outside += o.outside;
+        lost += o.lost;
+    }
+};
+
+void print_platform_totals(const char* what, const PlatformTotals& t) {
+    std::printf("%s%zu stations with platforms, %zu platforms on their consoles: %zu drawn on their side by their line, missing %zu, wrong side %zu, off their "
+                "line %zu, short %zu; the ground does not tell the side of %zu. Platform items %zu: on consoles %zu (on two or more %zu); stops' in a station's "
+                "area %zu, on stretches %zu; places' names %zu; at places with no console %zu; a station's outside its area %zu; in an area, on no console %zu\n",
+                what, t.stations, t.platforms, t.faults[0], t.faults[1], t.faults[2], t.faults[3], t.faults[4], t.not_told, t.items, t.drawn, t.twice,
+                t.stops_in_area, t.stops_on_stretch, t.names, t.no_console, t.outside, t.lost);
+}
+
+int platforms_report(core::Vfs& vfs, const std::string& name, PlatformTotals& all) {
+    using diagram::PlatformCheck;
+    using signalling::RouteTrack;
+    const auto route = core::VirtualPath::parse("ROUTES/" + name);
+    std::string error;
+    const auto network = route ? simulation::TrackNetwork::load(vfs, *route, &error) : nullptr;
+    if (!network) {
+        std::printf("%s: the route's track does not load: %s\n", name.c_str(), error.c_str());
+        return 1;
+    }
+    const auto database = formats::load_route_database(vfs, *route);
+    const auto track = signalling::route_track(*network, database);
+    const auto stations = signalling::derive_stations(track, *network, database);
+    PlatformTotals here;
+    here.routes = 1;
+    // The place a platform names: its station, else its text before « п.», else its text.
+    const auto named = [&](const RouteTrack::Mark& m) {
+        if (!m.station.empty()) return m.station;
+        const auto at = m.text.find(" п.");
+        return at != std::string::npos ? m.text.substr(0, at) : m.text;
+    };
+    // The station whose area holds half a platform's length at least (-1: none).
+    std::vector<std::vector<std::pair<std::size_t, RouteTrack::Span>>> area_of(track.pieces.size());
+    for (std::size_t si = 0; si < stations.stations.size(); ++si)
+        for (const auto& a : stations.stations[si].area)
+            if (a.piece < area_of.size()) area_of[a.piece].push_back({si, a});
+    const auto length_of = [](const RouteTrack::Mark& m) {
+        double total = 0.0;
+        for (const auto& sp : m.spans) total += std::abs(sp.to - sp.from);
+        return total;
+    };
+    const auto holder = [&](const RouteTrack::Mark& m) {
+        std::vector<double> in(stations.stations.size(), 0.0);
+        for (const auto& sp : m.spans) {
+            if (sp.piece >= area_of.size()) continue;
+            const double lo = std::min(sp.from, sp.to), hi = std::max(sp.from, sp.to);
+            for (const auto& [si, a] : area_of[sp.piece]) in[si] += std::max(0.0, std::min(hi, std::max(a.from, a.to)) - std::max(lo, std::min(a.from, a.to)));
+        }
+        int best = -1;
+        for (std::size_t si = 0; si < in.size(); ++si)
+            if (in[si] >= 0.5 * length_of(m) && in[si] > 0.0 && (best < 0 || in[si] > in[static_cast<std::size_t>(best)])) best = static_cast<int>(si);
+        return best;
+    };
+    std::vector<std::string> consoles(track.marks.size()); // the stations whose consoles draw each mark
+    std::vector<int> times(track.marks.size(), 0);
+    for (const auto& st : stations.stations) {
+        try {
+            const auto sl = diagram::slice(track, st);
+            if (sl.platforms.empty()) continue;
+            ++here.stations;
+            for (const auto& P : sl.platforms) {
+                if (P.mark >= track.marks.size()) continue;
+                consoles[P.mark] += (times[P.mark]++ ? ", " : "") + st.name;
+                const auto& m = track.marks[P.mark];
+                const auto* own = stations.find(named(m));
+                if (own != &st)
+                    std::printf("  %s: «%s» drawn here; its name says «%s»%s\n", st.name.c_str(), m.text.c_str(), named(m).c_str(),
+                                own ? "" : " (no station of the route)");
+            }
+            if (sl.edges.empty()) continue;
+            const auto built = diagram::build(sl, {}, diagram::console_spacing);
+            for (const auto& c : diagram::check_platforms(sl, built)) {
+                ++here.platforms;
+                ++here.faults[static_cast<std::size_t>(c.fault)];
+                if (c.side == 0) ++here.not_told;
+                if (c.fault == PlatformCheck::Fault::none) continue;
+                const auto& P = sl.platforms[c.platform];
+                const std::string number = P.track >= 0 && static_cast<std::size_t>(P.track) < sl.tracks.size() ? sl.tracks[static_cast<std::size_t>(P.track)].number : "?";
+                char nearest[40] = "none";
+                if (c.nearest >= 0.0) std::snprintf(nearest, sizeof nearest, "%.2f rows off", c.nearest);
+                std::printf("  %s: «%s» (track %s) %s: on its side (%s) %.1f of %.1f columns within the margin, %.1f at any offset; nearest bar %s\n",
+                            st.name.c_str(), P.text.c_str(), number.c_str(), diagram::to_string(c.fault),
+                            c.side > 0 ? "above" : c.side < 0 ? "below" : "the ground does not tell", c.drawn, c.want, c.any, nearest);
+            }
+        } catch (const std::exception& e) {
+            std::printf("  %s: ERROR %s\n", st.name.c_str(), e.what());
+        }
+    }
+    // Every platform item by where it lies.
+    std::vector<std::string> stops_in(stations.stations.size()); // a station's area: its stops' platforms
+    std::vector<std::pair<std::string, int>> places;             // at places with no console: each place, its platforms
+    for (std::size_t mi = 0; mi < track.marks.size(); ++mi) {
+        const auto& m = track.marks[mi];
+        if (m.kind != RouteTrack::Mark::Kind::platform || m.spans.empty()) continue;
+        ++here.items;
+        if (times[mi] > 0) {
+            ++here.drawn;
+            if (times[mi] > 1) {
+                ++here.twice;
+                std::printf("  «%s» on %d consoles: %s\n", m.text.c_str(), times[mi], consoles[mi].c_str());
+            }
+            continue;
+        }
+        const int in = holder(m);
+        if (diagram::stop_platform(m.station, m.text)) {
+            if (in < 0) {
+                ++here.stops_on_stretch;
+                continue;
+            }
+            ++here.stops_in_area;
+            auto& list = stops_in[static_cast<std::size_t>(in)];
+            list += (list.empty() ? "«" : ", «") + m.text + "»";
+            continue;
+        }
+        if (length_of(m) < diagram::shortest_platform) {
+            ++here.names;
+            std::printf("  «%s» (%s): %.0f m, a place's name, no platform\n", m.text.c_str(), in >= 0 ? stations.stations[static_cast<std::size_t>(in)].name.c_str() : "on a stretch",
+                        length_of(m));
+            continue;
+        }
+        if (in >= 0) {
+            ++here.lost;
+            std::printf("  %s: «%s» in its area, on no console\n", stations.stations[static_cast<std::size_t>(in)].name.c_str(), m.text.c_str());
+            continue;
+        }
+        const auto* own = stations.find(named(m));
+        if (own && !own->area.empty()) {
+            ++here.outside;
+            std::printf("  %s: «%s» outside the station's area\n", own->name.c_str(), m.text.c_str());
+            continue;
+        }
+        ++here.no_console;
+        const std::string place = own ? own->name : named(m);
+        const auto it = std::find_if(places.begin(), places.end(), [&](const auto& x) { return x.first == place; });
+        if (it == places.end()) places.emplace_back(place, 1);
+        else ++it->second;
+    }
+    for (std::size_t si = 0; si < stops_in.size(); ++si)
+        if (!stops_in[si].empty()) std::printf("  %s: stops' platforms in its area, not drawn: %s\n", stations.stations[si].name.c_str(), stops_in[si].c_str());
+    if (!places.empty()) {
+        std::string list;
+        for (const auto& [place, count] : places) list += (list.empty() ? "«" : ", «") + place + "» " + std::to_string(count);
+        std::printf("  at places with no console (halts on stretches, stations none of whose tracks the route names): %s\n", list.c_str());
+    }
+    print_platform_totals((name + ": ").c_str(), here);
+    all.add(here);
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -520,6 +748,7 @@ int main(int argc, char** argv) {
         else if (a == "--diamonds") o.diamonds = true;
         else if (a == "--stretches") o.stretches = true;
         else if (a == "--near" && more) o.near = argv[++i];
+        else if (a == "--platforms") o.platforms = true;
         else if (a == "--no-crossings") o.no_crossings = true;
         else if (a == "--flyovers" && more) o.flyovers = static_cast<std::size_t>(std::atoi(argv[++i]));
         else if (a == "--items" && more) {
@@ -539,7 +768,7 @@ int main(int argc, char** argv) {
             return 2;
         }
     }
-    if (o.route.empty() || (!o.stations && !o.all && !o.diamonds && !o.stretches && o.near.empty() && o.station.empty())) {
+    if (o.route.empty() || (!o.stations && !o.all && !o.diamonds && !o.stretches && !o.platforms && o.near.empty() && o.station.empty())) {
         usage();
         return 2;
     }
@@ -547,6 +776,19 @@ int main(int argc, char** argv) {
     core::Vfs vfs;
     core::mount_installation(vfs, o.root, core::load_installation_config(o.root));
     vfs.build_index();
+    if (o.platforms) {
+        PlatformTotals all;
+        int failed = 0;
+        if (o.route != "*") return platforms_report(vfs, o.route, all);
+        std::vector<std::string> routes;
+        std::error_code ec;
+        for (const auto& entry : std::filesystem::directory_iterator(o.root / "ROUTES", ec))
+            if (entry.is_directory(ec)) routes.push_back(core::path_text(entry.path().filename()));
+        std::sort(routes.begin(), routes.end());
+        for (const auto& name : routes) failed += platforms_report(vfs, name, all);
+        print_platform_totals(("every route: " + std::to_string(all.routes) + " routes, ").c_str(), all);
+        return failed ? 1 : 0;
+    }
     const auto route = core::VirtualPath::parse("ROUTES/" + o.route);
     if (!route) {
         std::fprintf(stderr, "no route %s\n", o.route.c_str());
