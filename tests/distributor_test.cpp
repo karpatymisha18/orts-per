@@ -324,6 +324,46 @@ int main() {
               "483 flat: a rise of 0.1 releases nothing (" + std::to_string(small_applied) + " -> " + std::to_string(small_after) + ")");
         check(mountain_applied > 2.0f && mountain_after < mountain_applied * 0.75f && mountain_after > 0.5f,
               "483 mountain: a partial pipe rise releases part (" + std::to_string(mountain_applied) + " -> " + std::to_string(mountain_after) + ")");
+        // A lone engine's I after a step (testers 2026-12-23): the pipe up
+        // to its main reservoir's 7.9 for 5 s, then in II down to the УР's
+        // 5.45 in a second. Released, it stays released: until then the РК
+        // took the pipe's air through holes 27 and the drop braked it again.
+        {
+            auto car = car_of(DistributorKind::vr483);
+            DistributorState s;
+            const float h = 1.0f / 300.0f;
+            const auto hold = [&](const float target, const float seconds, const float rate) {
+                for (float t = 0.0f; t < seconds; t += h) {
+                    s.pipe = s.pipe < target ? (std::min)(s.pipe + rate * h, target) : (std::max)(s.pipe - rate * h, target);
+                    step_distributor(s, car, 0.0f, -1.0f, h);
+                }
+            };
+            hold(5.0f, 400.0f, 0.25f);
+            hold(4.4f, 40.0f, 0.25f);
+            const float applied = s.cylinder;
+            hold(7.9f, 5.0f, 3.0f);
+            hold(5.45f, 60.0f, 2.5f);
+            check(applied > 1.0f && s.cylinder < 0.1f && !s.braking,
+                  "483 flat: I after a step, then II: released and stays (" + std::to_string(applied) + " -> " + std::to_string(s.cylinder) +
+                      ", РК " + std::to_string(s.reference) + ")");
+        }
+        // The stand (Крылов p. 153): from empty, the pipe held at 5.0, the
+        // ЗК to 0.12 MPa in 20-35 s, the РК (from the ЗК) in 65-95 s.
+        {
+            auto car = car_of(DistributorKind::vr483);
+            DistributorState s;
+            s.spool = 0.0f;
+            const float h = 1.0f / 300.0f;
+            float zk_at = -1.0f, rk_at = -1.0f;
+            for (float t = 0.0f; t < 200.0f && rk_at < 0.0f; t += h) {
+                s.pipe = 5.0f;
+                step_distributor(s, car, 0.0f, -1.0f, h);
+                if (zk_at < 0.0f && s.spool >= 1.2f) zk_at = t;
+                if (rk_at < 0.0f && s.reference >= 1.2f) rk_at = t;
+            }
+            check(zk_at >= 20.0f && zk_at <= 35.0f && rk_at >= 65.0f && rk_at <= 95.0f && !s.braking,
+                  "483 on the stand: the ЗК 1.2 in 20-35 s, the РК in 65-95 s (" + std::to_string(zk_at) + ", " + std::to_string(rk_at) + ")");
+        }
     }
 
     // The Luau 292 matches the built-in one.

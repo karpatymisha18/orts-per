@@ -671,6 +671,59 @@ EngExtended ( NumAxles ( 4 ) NumEngines ( 2 EngineAxles ( 2 0 1 ) EngineAxles ( 
         }
     }
 
+    // The 367 (testers 2026-12-23, the ВЛ10 without Brakes.dll: its key
+    // turned with the pipe charged, and its 254 braked with the lock off).
+    {
+        // The ВЛ10's: the 395 0, the 254 1, the 367 47 working at 2.
+        trainplugin::BrakesParameters p;
+        p.present = true;
+        p.block_operating = 2;
+        p.cabs.resize(1);
+        p.cabs[0].valve = 0;
+        p.cabs[0].independent = 1;
+        p.cabs[0].block = 47;
+        std::vector<dllhost::SwitchState> sw(48);
+        sw[47].state = 2;
+        sw[1].state = 0; // its last position (BR_FLIPCABS 0): 4 atm
+        // The lock: not while the pipe holds air (the 395 in VI first).
+        check(trainplugin::brake_lock_refuses(p, sw, 47, 5.0f), "the 367 does not turn with the pipe charged");
+        check(trainplugin::brake_lock_refuses(p, sw, 47, 0.25f), "the 367 does not turn with 0.25 atm in the pipe");
+        check(!trainplugin::brake_lock_refuses(p, sw, 47, 0.1f), "the 367 turns with the pipe vented");
+        check(!trainplugin::brake_lock_refuses(p, sw, 0, 5.0f) && !trainplugin::brake_lock_refuses(p, sw, 1, 5.0f),
+              "the lock holds the 367 alone, not the 395 or the 254");
+        // A plain «Кран НМ» in the 367's place (BR_RAZOBSHK: the ЭД4М's, the
+        // ЧС7's) turns with the pipe charged.
+        auto cock = p;
+        cock.separating_fitted = true;
+        check(!trainplugin::brake_lock_refuses(cock, sw, 47, 5.0f), "an engine with a separating cock: its «Кран НМ» turns freely");
+        // Two cabs in one car (the ЭП20's 367s at 200 and 206): not while the
+        // other cab's has its key in, the pipe vented or not.
+        auto two = p;
+        two.cabs.resize(2);
+        two.cabs[1].block = 3;
+        std::vector<dllhost::SwitchState> both(48);
+        both[47].state = 0;
+        both[3].state = 1; // the other cab's key in, off
+        check(trainplugin::brake_lock_refuses(two, both, 47, 0.0f), "the 367 does not turn while the other cab's key is in");
+        both[3].state = 0;
+        check(!trainplugin::brake_lock_refuses(two, both, 47, 0.0f), "the other cab's key out: the 367 turns");
+
+        // The 367 off shuts the 254 off the cylinders: no position given,
+        // the independent brake held where it was.
+        trainplugin::CabBrakes on;
+        const auto working = trainplugin::cab_brake_controls(p, 0, sw, on, {}, 1);
+        check(working.independent == simulation::IndependentPosition::step4, "the 367 on: the 254 in its last position");
+        trainplugin::CabBrakes off;
+        off.blocked = true;
+        const auto locked = trainplugin::cab_brake_controls(p, 0, sw, off, {}, 1);
+        check(!locked.independent && !locked.independent2 && !locked.vk4 && locked.cut_off && locked.unfed,
+              "the 367 off: the valve off the pipe and its feed, the 254 off the cylinders");
+        // The «Кран НМ» in its place shuts the driver's valve's feed only.
+        const auto nm = trainplugin::cab_brake_controls(cock, 0, sw, off, {}, 1);
+        check(nm.independent == simulation::IndependentPosition::step4 && nm.cut_off && nm.unfed,
+              "the «Кран НМ» shut: the 254 still works");
+    }
+
     if (failures == 0) std::cout << "dll air: all checks passed\n";
     return failures == 0 ? 0 : 1;
 }

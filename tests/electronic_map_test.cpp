@@ -11,6 +11,8 @@
 #include <fstream>
 #include <vector>
 #include <iostream>
+#include <iterator>
+#include <optional>
 #include <map>
 #include <set>
 #include <string>
@@ -104,7 +106,8 @@ struct EkMap {
                 const auto* type = config.find_type(item.name);
                 if (!type || type->function != formats::SignalFunction::normal || simulation::shunting_signal_name(name(placed.item))) continue;
                 if (later_heads.contains(placed.item)) continue;
-                signals.push_back({.object = placed.item, .node = n, .offset = placed.offset, .forward = item.signal_direction == 0});
+                signals.push_back({.object = placed.item, .node = n, .offset = placed.offset, .forward = item.signal_direction == 0,
+                                   .name = name(placed.item)});
                 where[placed.item] = signals.back();
                 normal.insert(placed.item);
             }
@@ -1345,6 +1348,103 @@ int main(int argc, char* argv[]) {
                               ", " + shown_at(k, 150.0) + ", " + shown_at(k, 300.0) + ", " + shown_at(k, 1450.0));
                 }
             }
+            // The line tracks' numbers (requests 2026-12-23-5, -6): 1 m past
+            // a route's end onto the line and `on` m further along it.
+            const auto line_past = [&](const simulation::MapRoute* r, const double on) -> std::pair<std::uint32_t, bool> {
+                if (!r) return {99, false};
+                for (const auto& j : r->leg.junctions) net->throw_junction(j.junction, j.branch);
+                const auto end = r->leg.at(r->length);
+                if (!end) return {99, false};
+                simulation::TrackTraveller t(*net, end->node, end->offset, end->forward);
+                if (!t.move(on).ok()) return {98, false};
+                return {ek.map.line_number(t.node()), ek.map.single_line(t.node())};
+            };
+            // Базарово - Промышленная: the odd track (block signals 9 .. 1)
+            // led out of Базарово's 2 was numbered 2, the even one 1: by the
+            // block signals' parity now.
+            const auto odd = line_past(ek.route("Базарово", "Н2 => Н Промышленная"), 3000.0);
+            const auto even = line_past(ek.route("Базарово", "Н1 => НД Промышленная"), 3000.0);
+            std::cout << "Базарово - Промышленная: out of 2 line " << odd.first << ", out of 1 line " << even.first << std::endl;
+            check(odd == std::pair{1u, false} && even == std::pair{2u, false},
+                  "Базарово - Промышленная: the odd track 1, the even 2, a double line (Chernyshevsk_RTS)");
+            // Б/п 1453 км - Агрогородок: its odd track, reached at both ends
+            // off a switch's MainRoute, had no number, the even one beside it
+            // was taken as a single line.
+            const auto post_odd = line_past(ek.route("Б/п 1453 км", "Н => Н Агрогородок"), 1500.0);
+            const auto post_even = line_past(ek.route("Агрогородок", "Ч2 => Ч Б/п 1453 км"), 1500.0);
+            // A single line: 1 whatever its stations' tracks (Лесной Посёлок's 2н).
+            const auto single = line_past(ek.route("Лесной Посёлок", "Н2 => Н Б/п 1453 км"), 1500.0);
+            std::cout << "Б/п 1453 км - Агрогородок: odd line " << post_odd.first << (post_odd.second ? " single" : "") << ", even line "
+                      << post_even.first << (post_even.second ? " single" : "") << "; Лесной Посёлок - Б/п 1453 км: line " << single.first
+                      << (single.second ? " single" : "") << std::endl;
+            check(post_odd == std::pair{1u, false} && post_even == std::pair{2u, false},
+                  "Б/п 1453 км - Агрогородок: the odd track 1, the even 2, a double line (Chernyshevsk_RTS)");
+            check(single == std::pair{1u, true}, "Лесной Посёлок - Б/п 1453 км: a single line, 1 (Chernyshevsk_RTS)");
+            // Рзд. Карабулак (request 2026-12-23-5): an odd train out of 3 with
+            // 3 entered: past Н3 the block signal 5, "без ЭК" past it. «Н3 =>
+            // Н Анисовая» is laid from the start of 3, НМ3 in the middle of 3
+            // its first signal: it was taken as 3's exit, "без ЭК" right past Н3.
+            const auto* into_k3 = ek.route("Рзд. Карабулак", "Н => 3 путь");
+            const auto* out_k3 = ek.route("Рзд. Карабулак", "Н3 => Н Анисовая");
+            check(into_k3 && out_k3, "Рзд. Карабулак's routes Н => 3 путь, Н3 => Н Анисовая (Chernyshevsk_RTS)");
+            std::optional<simulation::TrackLocation> k_h3;
+            if (out_k3)
+                for (const auto& s : out_k3->signals)
+                    if (ek.name(s.object) == "Н3") k_h3 = out_k3->leg.at(s.distance);
+            if (into_k3 && k_h3) {
+                for (const auto* r : {into_k3, out_k3})
+                    for (const auto& j : r->leg.junctions) net->throw_junction(j.junction, j.branch);
+                const auto k = drive_ek(ek, *k_h3, 1500.0, 2500.0, 3, 3, 0.0, "Рзд. Карабулак, out of 3");
+                double off = 0.0;
+                for (const auto& [m, what] : k)
+                    if (m > 0.0 && what == "без ЭК" && off == 0.0) off = m;
+                check(shown_at(k, -50.0) == "Н3" && shown_at(k, 50.0) == "5" && off > 1000.0,
+                      "Рзд. Карабулак, out of 3 with 3: Н3, then 5, без ЭК past 5, got " + shown_at(k, -50.0) + ", " + shown_at(k, 50.0) +
+                          ", без ЭК from " + std::to_string(off));
+            }
+            // The route's ЭК corrections (request 2026-12-23-7): openRTS's own
+            // packs/ek/Chernyshevsk_RTS.json5. A train standing at the start of
+            // a route out of a station track, odd, with a number entered.
+            {
+                const auto at_start = [&](const char* station, const char* name) -> std::optional<simulation::TrackLocation> {
+                    const auto* r = ek.route(station, name);
+                    if (!r) return std::nullopt;
+                    return r->leg.at(5.0);
+                };
+                const auto bazarovo = at_start("Базарово", "Н2 => Н Промышленная");
+                const auto nizhnevolzhsk = at_start("Нижневолжск", "НМ2С => НМ2В");
+                const auto promyshlennaya = at_start("Промышленная", "НМ2 => 2 путь");
+                check(bazarovo && nizhnevolzhsk && promyshlennaya, "the routes Базарово Н2 => Н Промышленная, Нижневолжск НМ2С => НМ2В, "
+                                                                     "Промышленная НМ2 => 2 путь (Chernyshevsk_RTS)");
+                std::ifstream in(std::filesystem::path(OPENRTS_SOURCE_DIR) / "packs" / "ek" / "Chernyshevsk_RTS.json5", std::ios::binary);
+                const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                std::string error;
+                const auto corrections = simulation::parse_ek_corrections(text, &error);
+                check(corrections.has_value(), "packs/ek/Chernyshevsk_RTS.json5 read: " + error);
+                if (bazarovo && nizhnevolzhsk && promyshlennaya && corrections) {
+                    const auto before = standing(ek, *bazarovo, 1);
+                    std::vector<std::string> notes;
+                    ek.map.set_corrections(*corrections, &notes);
+                    for (const auto& note : notes) check(false, "packs/ek/Chernyshevsk_RTS.json5: " + note);
+                    const auto b1 = standing(ek, *bazarovo, 1), b101 = standing(ek, *bazarovo, 101);
+                    const auto n1 = standing(ek, *nizhnevolzhsk, 1), n2 = standing(ek, *nizhnevolzhsk, 2);
+                    const auto p1 = standing(ek, *promyshlennaya, 1), p2 = standing(ek, *promyshlennaya, 2);
+                    std::cout << "Chernyshevsk_RTS's ЭК corrections: Базарово on 2 with 1 " << before << " -> " << b1 << ", with 101 " << b101
+                              << "; Нижневолжск on 2С with 1 " << n1 << ", with 2 " << n2 << "; Промышленная on 2А with 1 " << p1 << ", with 2 "
+                              << p2 << std::endl;
+                    check(before != "Н2" && b1 == "Н2" && b101 == "Н1", "Базарово on 2: 1 its own Н2 with the corrections, 101 Н1 (Chernyshevsk_RTS)");
+                    check(n1 == "НМ2С" && n2 == "НМ1С", "Нижневолжск on 2С: 1 НМ2С, 2 НМ1С (Chernyshevsk_RTS)");
+                    check(p1 == "НМ2" && p2 == "НМ1", "Промышленная on 2А: 1 НМ2, 2 НМ1 (Chernyshevsk_RTS)");
+                    ek.map.set_corrections({});
+                    check(standing(ek, *bazarovo, 1) == before, "Базарово on 2 with 1: as before once the corrections are dropped");
+                }
+                // A malformed file: not taken, said why.
+                check(!simulation::parse_ek_corrections("{ stations: { \"А\": { \"x\": \"1\" } } }", &error) && !error.empty(),
+                      "a corrections file with a number not a number: not taken");
+                check(!simulation::parse_ek_corrections("{ codes: { \"101\": 200 } }", &error), "a code for a number past 98: not taken");
+                check(simulation::ek_corrections_path("ROUTES/Chernyshevsk_RTS") == "GLOBAL/OPENRTS/EK/Chernyshevsk_RTS.json5",
+                      "the corrections file's path");
+            }
         } else {
             std::cout << "electronic_map_test: no Chernyshevsk_RTS, its check skipped" << std::endl;
         }
@@ -1469,6 +1569,182 @@ int main(int argc, char* argv[]) {
             }
         } else {
             std::cout << "electronic_map_test: no Uspensk_RTS, its check skipped" << std::endl;
+        }
+    }
+    // The corrections' forks (testers 2026-12-23, `branches`): a station,
+    // its main neighbour (or one a side), the others, the reach; a
+    // malformed entry not taken, said why.
+    {
+        const auto parsed = simulation::parse_ek_corrections(
+            "{ branches: { \"А\": { main: \"Б\", others: [\"В\", \"Г\"], reach: 600 }, \"Д\": { main: [\"Е\", \"Ж\"] } } }", &error);
+        check(parsed && parsed->branches.size() == 2 && parsed->branches.at("А").main == std::vector<std::string>{"Б"}
+                  && parsed->branches.at("А").others == std::vector<std::string>{"В", "Г"} && parsed->branches.at("А").reach == 600.0
+                  && parsed->branches.at("Д").main.size() == 2 && parsed->branches.at("Д").others.empty()
+                  && parsed->branches.at("Д").reach == simulation::EkCorrections::Branches::default_reach,
+              "a corrections file's branches read");
+        for (const char* wrong : {"{ branches: { \"А\": { main: \"Б\", other: [\"В\"] } } }", "{ branches: { \"А\": { others: [\"В\"] } } }",
+                                  "{ branches: { \"А\": { main: \"Б\", reach: -5 } } }", "{ branches: { \"А\": { main: 3 } } }",
+                                  "{ branches: [\"А\"] }"}) {
+            error.clear();
+            check(!simulation::parse_ek_corrections(wrong, &error) && !error.empty(), std::string("a malformed fork not taken: ") + wrong);
+        }
+    }
+    // К1 at a fork (testers 2026-12-23, as the real КЛУБ-У's): Pavlovsk's
+    // Данилово, its even trains' lines out of track 1 to Краснодарская (a
+    // double line, the main one; «Ч1 => ЧД Краснодарская» onto its track 1)
+    // and to Новоданилово (a single line through track 16: «Ч1 => Ч16 => Ч
+    // Новоданилово [Н/Э]»), both line track 1 there. Each route's neighbour
+    // found along the line from its end. Without a fork in the corrections,
+    // 1 entered took Новоданилово whatever way the train went (Ч16 past Ч1:
+    // the main line's wrong track behind the single line, the shortest);
+    // with a test file's (Данилово: main Краснодарская, others Новоданилово,
+    // reach 200 m) the ЭК leads to Краснодарская, К1 on track 1 onto
+    // Новоданилово (Ч16 past Ч1), again back, again onto it; 300 m past Ч1
+    // not taken; out of Данилово the other way one line; "без ЭК" and
+    // without the file not taken.
+    if (const auto pavlovsk = core::VirtualPath::parse("ROUTES/Pavlovsk_RTS")) {
+        std::string load_error;
+        if (auto net = simulation::TrackNetwork::load(vfs, *pavlovsk, &load_error)) {
+            EkMap ek(vfs, *pavlovsk, *net);
+            const auto* to_main = ek.route("Данилово", "Ч1 => ЧД Краснодарская");
+            const auto* to_branch = ek.route("Данилово", "Ч1 => Ч16 => Ч Новоданилово [Н/Э]");
+            const auto* odd = ek.route("Данилово", "Н1 => Н Павловск-3");
+            const bool laid = to_main && to_branch && odd && !to_main->signals.empty() && !to_branch->signals.empty() && !odd->signals.empty();
+            check(laid, "Pavlovsk: Данилово's routes Ч1 => ЧД Краснодарская, Ч1 => Ч16 => Ч Новоданилово [Н/Э], Н1 => Н Павловск-3");
+            if (laid) {
+                const auto joined = [](const std::vector<std::string>& names) {
+                    std::string s;
+                    for (const auto& n : names) s += (s.empty() ? "" : ", ") + n;
+                    return s;
+                };
+                const auto leads_to = [](const simulation::MapRoute* r, const std::string& name) {
+                    return std::find(r->toward.begin(), r->toward.end(), name) != r->toward.end();
+                };
+                std::cout << "Pavlovsk, Данилово: Ч1 => ЧД Краснодарская toward " << joined(to_main->toward) << "; Ч1 => Ч16 => Ч Новоданилово toward "
+                          << joined(to_branch->toward) << "; Н1 => Н Павловск-3 toward " << joined(odd->toward) << std::endl;
+                check(!to_main->toward.empty() && to_main->toward.front() == "Краснодарская" && !leads_to(to_main, "Новоданилово"),
+                      "Данилово's Ч1 => ЧД Краснодарская leads to Краснодарская, got " + joined(to_main->toward));
+                check(!to_branch->toward.empty() && to_branch->toward.front() == "Новоданилово" && !leads_to(to_branch, "Краснодарская"),
+                      "Данилово's Ч1 => Ч16 => Ч Новоданилово leads to Новоданилово, got " + joined(to_branch->toward));
+                check(!odd->toward.empty() && !leads_to(odd, "Краснодарская") && !leads_to(odd, "Новоданилово"),
+                      "Данилово's Н1 => Н Павловск-3 leads the other way, got " + joined(odd->toward));
+
+                // Driven along `route` (its switches thrown) from `from` m to `to` m
+                // of it, `number` entered, К1 at the metres of `k1` (each after
+                // the step before): what the ЭК shows and the route out it plans
+                // at the metres of `at`, each К1's answer and the route out then.
+                struct Answer {
+                    simulation::EkBranch branch{};
+                    std::string to;
+                    double past{};
+                    std::string leads;
+                };
+                struct K1Drive {
+                    std::vector<std::string> shown, leads;
+                    std::vector<Answer> answers;
+                };
+                const auto drive = [&](const simulation::MapRoute& route, const double from, const double to, const std::uint32_t number,
+                                       const std::vector<double>& k1, const std::vector<double>& at) {
+                    K1Drive out;
+                    for (const auto& j : route.leg.junctions) net->throw_junction(j.junction, j.branch);
+                    const auto start = route.leg.at(from);
+                    if (!start) return out;
+                    simulation::TrackTraveller t(*net, start->node, start->offset, start->forward);
+                    const auto& tdb = net->database();
+                    simulation::EkState state;
+                    std::size_t next_k1 = 0, next_at = 0;
+                    const auto last_route = [&]() { return state.chain.empty() ? std::string("-") : ek.map.routes()[state.chain.back()].name; };
+                    for (double here = from; here <= to; here += 5.0) {
+                        const auto ahead = simulation::look_ahead(*net, t.node(), t.offset(), t.forward(), 5.0,
+                                                                  [](const formats::TrackItem& item) { return item.kind == formats::TrackItemKind::signal; });
+                        std::vector<std::uint32_t> passed;
+                        for (const auto& item : ahead.items)
+                            if ((tdb.items[item.item].signal_direction == 0) == item.facing_forward && ek.normal.contains(item.item) && item.distance > 0.0)
+                                passed.push_back(item.item);
+                        const bool pressed = here > from && next_k1 < k1.size() && here >= k1[next_k1];
+                        if (pressed) {
+                            ++next_k1;
+                            state.branch_requests = 1;
+                        }
+                        const auto target = ek.map.update(state, *net, t.node(), t.offset(), t.forward(), number, passed);
+                        if (pressed) out.answers.push_back({target.branch, target.branch_to, target.branch_past, last_route()});
+                        for (; next_at < at.size() && here >= at[next_at]; ++next_at) {
+                            out.shown.push_back(!target.matched ? std::string("без ЭК") : target.has_target ? ek.name(target.object) : std::string("-"));
+                            out.leads.push_back(last_route());
+                        }
+                        if (!t.move(5.0).ok()) break;
+                    }
+                    return out;
+                };
+                const auto taken = [](const Answer& a, const std::string& to) { return a.branch == simulation::EkBranch::taken && a.to == to; };
+                // A route out to Краснодарская (onto its track 1 or 2 by the number's rules).
+                const auto krasnodarskaya = [](const std::string& name) {
+                    return name.size() > 26 && name.compare(name.size() - 26, 26, "Краснодарская") == 0;
+                };
+                const double ch1 = to_main->signals.front().distance; // Ч1
+
+                // Without the fork in the corrections: as before, К1 not taken.
+                const auto before = drive(*to_branch, ch1 - 400.0, ch1 + 70.0, 1, {ch1 - 300.0}, {ch1 + 65.0});
+                std::cout << "Данилово without the fork, 1 entered: past Ч1 " << (before.shown.empty() ? "?" : before.shown[0]) << " (route out "
+                          << (before.leads.empty() ? "?" : before.leads[0]) << ")" << std::endl;
+                check(before.answers.size() == 1 && before.answers[0].branch == simulation::EkBranch::no_fork, "Данилово without the fork: К1 not taken (no fork)");
+
+                const auto corrections = simulation::parse_ek_corrections(
+                    "{ branches: { \"Данилово\": { main: \"Краснодарская\", others: [\"Новоданилово\"], reach: 200 }, \"Нет такой\": { main: \"Данилово\" } } }",
+                    &error);
+                check(corrections.has_value(), "the test's corrections read: " + error);
+                if (corrections) {
+                    std::vector<std::string> notes;
+                    ek.map.set_corrections(*corrections, &notes);
+                    for (const auto& note : notes) std::cout << "Pavlovsk's test corrections: " << note << std::endl;
+                    check(notes.size() == 1 && notes[0].find("Нет такой") != std::string::npos && ek.map.branches().size() == 1,
+                          "the test's corrections: Данилово's fork taken, the station not on the map noted");
+
+                    // Out by the main line, the train on the branch's route
+                    // (the switches set for it): Ч1, then not Ч16.
+                    const auto main_line = drive(*to_branch, ch1 - 400.0, ch1 + 70.0, 1, {}, {ch1 - 350.0, ch1 + 65.0});
+                    std::cout << "Данилово, main Краснодарская, 1 entered: " << (main_line.shown.size() == 2 ? main_line.shown[0] + ", past Ч1 " + main_line.shown[1] : "?")
+                              << " (route out " << (main_line.leads.empty() ? "?" : main_line.leads.back()) << ")" << std::endl;
+                    check(main_line.shown.size() == 2 && main_line.shown[0] == "Ч1" && main_line.shown[1] != "Ч16" && main_line.shown[1] != "без ЭК"
+                              && krasnodarskaya(main_line.leads[1]),
+                          "Данилово, no К1: the ЭК out to Краснодарская, past Ч1 not Ч16");
+
+                    // К1 three times on track 1: Новоданилово, Краснодарская,
+                    // Новоданилово; past Ч1 Ч16.
+                    const auto turned = drive(*to_branch, ch1 - 400.0, ch1 + 70.0, 1, {ch1 - 330.0, ch1 - 280.0, ch1 - 230.0}, {ch1 - 200.0, ch1 + 65.0});
+                    for (const auto& a : turned.answers)
+                        std::cout << "Данилово, К1: " << static_cast<int>(a.branch) << " " << a.to << " (route out " << a.leads << ")" << std::endl;
+                    check(turned.answers.size() == 3 && taken(turned.answers[0], "Новоданилово") && taken(turned.answers[1], "Краснодарская")
+                              && taken(turned.answers[2], "Новоданилово"),
+                          "Данилово, К1 three times: Новоданилово, Краснодарская, Новоданилово");
+                    check(turned.answers.size() == 3 && turned.answers[0].leads == to_branch->name && krasnodarskaya(turned.answers[1].leads)
+                              && turned.answers[2].leads == to_branch->name,
+                          "Данилово, К1: the routes out planned again at once");
+                    check(turned.shown.size() == 2 && turned.shown[0] == "Ч1" && turned.shown[1] == "Ч16",
+                          "Данилово, К1 onto Новоданилово: Ч1, past it Ч16, got " + (turned.shown.size() == 2 ? turned.shown[0] + ", " + turned.shown[1] : std::string("?")));
+
+                    // 300 m past Ч1 on the main line's route, the reach 200 m: not taken
+                    // (on the route or past its end on the line, "-": none planned).
+                    const auto late = drive(*to_main, ch1 - 100.0, ch1 + 310.0, 1, {ch1 + 300.0}, {ch1 + 305.0});
+                    check(late.answers.size() == 1 && late.answers[0].branch == simulation::EkBranch::too_far && std::abs(late.answers[0].past - 300.0) < 10.0
+                              && (late.answers[0].leads == "-" || krasnodarskaya(late.answers[0].leads)),
+                          "Данилово, К1 300 m past Ч1 (reach 200): not taken, got " +
+                              (late.answers.empty() ? std::string("none") : std::to_string(static_cast<int>(late.answers[0].branch)) + " at " +
+                                                                               std::to_string(static_cast<int>(late.answers[0].past)) + " m"));
+
+                    // Out of Данилово the other way (to Павловск-3): one line.
+                    const auto other_way = drive(*odd, 0.0, 15.0, 1, {10.0}, {});
+                    check(other_way.answers.size() == 1 && other_way.answers[0].branch == simulation::EkBranch::one_line,
+                          "Данилово, out the other way: К1 not taken (one line)");
+
+                    // "Без ЭК" (no track entered): not taken.
+                    const auto off = drive(*to_branch, ch1 - 400.0, ch1 - 390.0, 0, {ch1 - 395.0}, {});
+                    check(off.answers.size() == 1 && off.answers[0].branch == simulation::EkBranch::ek_off, "Данилово, без ЭК: К1 not taken");
+                    ek.map.set_corrections({});
+                }
+            }
+        } else {
+            std::cout << "electronic_map_test: no Pavlovsk_RTS, its fork check skipped" << std::endl;
         }
     }
     // Every route of the installation: no line node two stations' tracks

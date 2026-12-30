@@ -1184,6 +1184,22 @@ void test_signal_beyond_taken_closed() {
     }
 }
 
+// К1 (testers 2026-12-23): each one counted for the map to take or refuse
+// (KlubState::branch_entries, the ЭК onto the next line at a fork); the
+// screen as it was, no other command taken for it.
+void test_k1_counted() {
+    Rig rig;
+    rig.track(1);
+    rig.run(1.0f);
+    constexpr std::uint32_t modes = f::command_mode | f::train_mode | f::white_799 | f::white_809 | f::white_entry | f::track_entry | f::right_entry;
+    const auto flags = rig.state.flags & modes;
+    command(rig, 1);
+    command(rig, 1);
+    rig.run(0.6f);
+    check(rig.state.branch_entries == 2 && (rig.state.flags & modes) == flags && (rig.state.track & 0x7Fu) == 1,
+          "К1 twice: counted twice, the track and the modes kept");
+}
+
 // КЖ without the ЭК (testers 2026-12-21): the train stood, permitted 0 until
 // the signal opens or a track number is entered; on the move as before (60,
 // 20 towards the end of KLUB_BLUCH). Once stood it holds, the train moving
@@ -1393,6 +1409,7 @@ int main() {
     test_coupled_behind_a_train();
     test_red_beyond_short_block();
     test_signal_beyond_taken_closed();
+    test_k1_counted();
     test_kzh_standing_without_ek();
     test_white_after_yellow();
     test_acceleration_sign();
