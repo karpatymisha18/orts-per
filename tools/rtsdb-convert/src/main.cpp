@@ -223,7 +223,7 @@ int main(int argc, char** argv) {
         const auto tile = parse_world_tile(world_bytes, it->path().filename().string());
         if (!tile.ok()) {
             std::cerr << "warning: cannot parse world tile " << it->path().string()
-                      << ": " << tile.error << '\\n';
+                      << ": " << tile.error << '\n';
             continue;
         }
         ++world_tiles;
@@ -259,27 +259,45 @@ int main(int argc, char** argv) {
     for (const auto& item : tdb.items)
         if (item.kind == TrackItemKind::level_crossing) ++tdb_crossing_items;
 
-    std::cout << "route: " << route_id << '\\n'
+    std::cout << "route: " << route_id << '\n'
               << "TDB: " << tdb_file->string() << '\n'
               << "RDB: " << (rdb ? rdb->string() : "not found (not used for rail signal units)") << '\n'
               << "RTSDB: " << output.string() << '\n'
               << "TDB SignalItems: " << signal_items.size() << '\n'
               << "matched and retained existing names/settings: " << matched << '\n'
               << "new unnamed SignalUnits: " << new_units << '\n'
-              << "unmatched old SignalUnits retained: " << retained_unmatched << '\\n'
-              << "RTSDB block-system records preserved: " << rebuilt.block_systems.size() << '\\n'
-              << "RTSDB НАБ direction records preserved: " << rebuilt.nab_directions.size() << '\\n'
-              << "НАБ directions with missing/out-of-range detector IDs: " << incomplete_nab_detectors << '\\n'
-              << "НАБ directions with unresolved signal names: " << unresolved_nab_signals << '\\n'
-              << "WORLD tiles inspected: " << world_tiles << '\\n'
-              << "WORLD LevelCr crossings: " << world_crossings << '\\n'
-              << "TDB LevelCrItems: " << tdb_crossing_items << '\\n'
-              << "crossing rail/road references: " << crossing_rail_refs << "/" << crossing_road_refs << '\\n'
-              << "invalid crossing rail references: " << bad_crossing_rail_refs << '\\n';
+              << "unmatched old SignalUnits retained: " << retained_unmatched << '\n'
+              << "RTSDB block-system records preserved: " << rebuilt.block_systems.size() << '\n'
+              << "RTSDB НАБ direction records preserved: " << rebuilt.nab_directions.size() << '\n'
+              << "НАБ directions with missing/out-of-range detector IDs: " << incomplete_nab_detectors << '\n'
+              << "НАБ directions with unresolved signal names: " << unresolved_nab_signals << '\n'
+              << "WORLD tiles inspected: " << world_tiles << '\n'
+              << "WORLD LevelCr crossings: " << world_crossings << '\n'
+              << "TDB LevelCrItems: " << tdb_crossing_items << '\n'
+              << "crossing rail/road references: " << crossing_rail_refs << "/" << crossing_road_refs << '\n'
+              << "invalid crossing rail references: " << bad_crossing_rail_refs << '\n';
 
     if (dry_run) {
         std::cout << "dry run: no file written\n";
         return 0;
+    }
+    // Preserve the existing route database before replacing it.
+    // Never overwrite an existing backup: it may be the operator's original.
+    if (fs::exists(output, ec)) {
+        auto backup = output;
+        backup += ".bak";
+        if (fs::exists(backup, ec)) {
+            std::cerr << "backup already exists: " << backup.string()
+                      << " (move it aside before converting again)\n";
+            return 1;
+        }
+        fs::copy_file(output, backup, fs::copy_options::none, ec);
+        if (ec) {
+            std::cerr << "cannot create backup " << backup.string()
+                      << ": " << ec.message() << '\n';
+            return 1;
+        }
+        std::cout << "backup: " << backup.string() << '\n';
     }
     if (!write_file(output, bytes)) {
         std::cerr << "cannot write " << output.string() << '\n';
