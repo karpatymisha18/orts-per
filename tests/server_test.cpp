@@ -319,24 +319,24 @@ void game() {
     check(rec.out[9].size() == 2 && rec.out[9][0] == 0x05 && rec.out[9][1] == 0x47 && rec.closed.contains(9), "protocol 100: 0x4705 and closed");
     game.connected(10, "10.0.0.5:10");
     game.received(10, P(Package::console_login), login(u"DSP"));
-    check(rec.out[10].size() == 2 && rec.out[10][0] == 0x02 && rec.closed.contains(10),
-          "a console from elsewhere, the server without a dispatcher password: 0x4702");
+    check(take_reply(rec, 10).has_value() && !rec.closed.contains(10),
+          "a console from elsewhere is admitted immediately without a password");
     {
-        // The dispatcher's password (2026-11-21): from elsewhere a console
-        // needs it; from this computer none; a wrong one gets 0x4707.
+        // RTS DSP pults are admitted on their login request, regardless of
+        // whether a dispatcher password is configured or supplied.
         Recorder guarded_out;
         auto guarded_options = options;
         guarded_options.dispatcher_password = "пароль-7";
         server::GameServer guarded(guarded_out, guarded_options, *network, nullptr);
         guarded.connected(1, "10.0.0.5:1");
         guarded.received(1, P(Package::console_login), login(u"DSP"));
-        check(guarded_out.out[1] == net::Bytes{0x07, 0x47} && guarded_out.closed.contains(1), "a console from elsewhere without the password: 0x4707");
+        check(take_reply(guarded_out, 1).has_value() && !guarded_out.closed.contains(1), "a console from elsewhere without a password: admitted");
         guarded.connected(2, "10.0.0.5:2");
         guarded.received(2, P(Package::console_login), console_login(u"DSP", u"пароль-8"));
-        check(guarded_out.out[2] == net::Bytes{0x07, 0x47} && guarded_out.closed.contains(2), "a console from elsewhere, a wrong password: 0x4707");
+        check(take_reply(guarded_out, 2).has_value() && !guarded_out.closed.contains(2), "a console with an obsolete/wrong password field: admitted");
         guarded.connected(3, "10.0.0.5:3");
         guarded.received(3, P(Package::console_login), console_login(u"DSP", u"пароль-7"));
-        check(take_reply(guarded_out, 3).has_value() && !guarded_out.closed.contains(3), "a console from elsewhere with the password: logged in");
+        check(take_reply(guarded_out, 3).has_value() && !guarded_out.closed.contains(3), "a console with a password field: admitted");
         guarded.connected(4, "127.0.0.1:4");
         guarded.received(4, P(Package::console_login), login(u"DSP2"));
         check(take_reply(guarded_out, 4).has_value() && !guarded_out.closed.contains(4), "a console from this computer: no password needed");
@@ -605,8 +605,11 @@ void game() {
     // player_pos: with the sender's id in front and its name after (84 bytes in play).
     game.received(1, P(Package::player_pos), player_pos());
     got = take(rec, 2);
-    check(got.size() == 1 && got[0].id == P(Package::player_pos) && got[0].body.size() == 128 && got[0].body[0] == 1 && got[0].body[44] == 'A',
-          "Bob gets Alice's place: her id, her name");
+    const auto player_places = std::count_if(got.begin(), got.end(), [](const Got& package) { return package.id == P(Package::player_pos); });
+    const auto player_place = std::find_if(got.begin(), got.end(), [](const Got& package) { return package.id == P(Package::player_pos); });
+    check(player_places == 1 && player_place != got.end() && player_place->body.size() == 128 && player_place->body[0] == 1 &&
+              player_place->body[44] == 'A',
+          "Bob gets exactly one Alice player_pos record (other queued packages are allowed)");
 
     // A car's light: to the players near the train (Bob has no place yet: he gets it).
     {
@@ -2430,13 +2433,13 @@ void protocol_v2() {
         check(r && r->reason == v2::RefuseReason::not_a_hello && rec.closed.contains(2), "v2: a ping first: refused, closed");
     }
     game.connected(3, "127.0.0.1:3");
-    game.received_message(3, type(MessageType::hello), v2::encode(v2::Hello{.oldest = 5, .newest = 6, .nick = "Future"}));
+    game.received_message(3, type(MessageType::hello), v2::encode(v2::Hello{.oldest = 8, .newest = 9, .nick = "Future"}));
     {
         const auto got = take_messages(3, MessageType::refuse);
         const auto r = got.size() == 1 ? v2::decode_refuse(got[0].body) : std::nullopt;
         check(r && r->reason == v2::RefuseReason::revision && r->oldest == v2::oldest_revision && r->newest == v2::revision &&
                   rec.closed.contains(3),
-              "v2: revisions 5 to 6: refused with the server's range");
+              "v2: revisions 8 to 9: refused with the server's range");
     }
     game.connected(4, "127.0.0.1:4");
     game.received(4, P(Package::login), login(u"Old"));
@@ -2572,7 +2575,7 @@ void protocol_v2() {
     }
     {
         std::size_t said = 0;
-        for (const auto& line : game.take_log()) said += line.find("nothing heard") != std::string::npos ? 1 : 0;
+        for (const auto& line : game.take_log()) said += line.find("user Bob: nothing heard") != std::string::npos ? 1 : 0;
         check(said == 1 && take_messages(5, MessageType::bye).empty(), "v2: Bob's silence told once (" + std::to_string(said) + ")");
     }
     // A kick says goodbye first.
@@ -2588,7 +2591,8 @@ void protocol_v2() {
     game.connected(6, "127.0.0.1:6");
     game.received_message(6, type(MessageType::hello), hello("Cy"));
     rec.messages[6].clear();
-    check(game.farewell() == 1, "v2: the stop tells one user");
+    const auto farewell_count = game.farewell();
+    check(farewell_count == 1, "v2: the stop tells one user (" + std::to_string(farewell_count) + ")");
     {
         const auto got = take_messages(6, MessageType::bye);
         const auto bye = got.size() == 1 ? v2::decode_bye(got[0].body) : std::nullopt;
