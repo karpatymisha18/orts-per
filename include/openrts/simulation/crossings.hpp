@@ -211,6 +211,7 @@ private:
     std::unordered_map<std::uint32_t, Crossing> crossings_; // by world object uid
     std::unordered_map<std::uint32_t, std::uint32_t> by_road_item_;
     std::unordered_map<std::uint32_t, std::vector<std::uint32_t>> by_rail_item_;
+    std::unordered_set<std::uint32_t> route_reserved_crossings_; // latest server snapshot of crossings covered by held routes
     std::unordered_map<std::uint64_t, Heading> headings_; // train id -> confirmed direction
     std::function<std::string(std::uint32_t)> signal_namer_;
     std::unordered_set<std::uint32_t> flashing_signal_objects_;
