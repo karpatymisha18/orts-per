@@ -221,6 +221,16 @@ struct BenchmarkResult {
     // A laptop's power: "ac" plugged in, "battery"; empty: no battery (a
     // desktop) or not known. A laptop on battery is slowed by Windows.
     std::string power;
+    // The refresh rate of the monitor the window was on, Hz (0: not known;
+    // vsync_capped).
+    int refresh_hz = 0;
+    // The processor as it reports itself (CPUID): its vendor ("AuthenticAMD",
+    // "GenuineIntel"), family, model and stepping (empty, 0: not known).
+    std::string cpu_vendor;
+    int cpu_family = 0, cpu_model = 0, cpu_stepping = 0;
+    // The video card's PCI vendor and device ids (0x10DE NVIDIA, 0x1002 AMD,
+    // 0x8086 Intel; 0: not known).
+    std::uint32_t gpu_vendor_id = 0, gpu_device_id = 0;
     // The route as measured (route_version_of); empty: not known.
     std::string route_version;
     // The settings.
@@ -236,6 +246,10 @@ struct BenchmarkResult {
     FrameSummary frames;
     double cpu_ms = 0.0;     // the CPU's frame, mean (its stages but the wait for the window's image)
     double update_ms = 0.0;  // of it the scene's update, mean
+    // The CPU's frame by its stages (the viewer's: update, panel, wait,
+    // begin ... submit), each one's mean in ms, in their order; empty: not
+    // measured (results of before 2026-12-23).
+    std::vector<std::pair<std::string, double>> cpu_stages;
     double wait_ms = 0.0;    // the wait for the window's image (the video card behind), mean
     double gpu_ms = 0.0;     // the GPU's frame, mean (0: not measured)
     double load_seconds = 0.0;       // from the game's start to the loading's end
@@ -278,6 +292,22 @@ struct BenchmarkResult {
 // note, " !" on its line in the message, the numbers in the upload's note.
 inline constexpr double benchmark_behind_marked_seconds = 1.0;
 [[nodiscard]] bool behind_distorts(const BenchmarkResult& r);
+
+// The frames held to the monitor (2026-12-23): the benchmark asks for no
+// vertical sync and no FPS limit (--no-vsync --fps-limit 0), but the video
+// card's settings win over the game (NVIDIA's "Vertical sync: On", AMD's
+// "Wait for vertical refresh: Always on", a driver's frame cap). A part is
+// marked when its FPS, its mean and its median frame both, sit at the
+// monitor's refresh rate or a whole part of it (with a variable refresh the
+// cap a little below it: down to 0.9 of it) while neither the processor nor
+// the video card was busy for more than this share of the frame: frames that
+// could have come faster waited. Not without the video card's timers (a
+// slow card's own time would look like the wait).
+inline constexpr double benchmark_vsync_busy_share = 0.8;
+[[nodiscard]] bool vsync_capped(const BenchmarkResult& r);
+// Its mark: the part's note (an English key for tr(), sent to the site as
+// it is).
+inline constexpr const char* vsync_note = "The FPS was held at the monitor's refresh rate: vertical sync or a frame cap is on in the video card's settings (NVIDIA, AMD). Turn them off there for the benchmark.";
 // The mark: a part's note (an English key for tr(), as the others).
 inline constexpr const char* behind_note = "The window was out of focus in part of the measure: Windows may slow a window in the background.";
 // The numbers: the upload's note (English, the site translates it) and the
@@ -391,7 +421,9 @@ enum class BenchmarkBound { unknown, gpu, cpu };
 // The computer's: the processor's name and logical processors, the memory,
 // Windows's version.
 struct ComputerInfo {
-    std::string cpu;
+    std::string cpu; // CPUID's brand string; else Windows's name for it
+    std::string cpu_vendor; // BenchmarkResult::cpu_vendor ...
+    int cpu_family = 0, cpu_model = 0, cpu_stepping = 0;
     int processors = 0;
     std::uint64_t ram_mb = 0;
     std::string os;
@@ -415,6 +447,9 @@ struct BenchmarkFrame {
     double update_ms = 0.0; // of them the scene's update
     double wait_ms = 0.0;   // the wait for the window's image
     double gpu_ms = -1.0;   // the GPU's frame, below 0: not read this frame
+    // The CPU's stages this frame, ms, in the order of the recorder's stage
+    // names (empty: not measured).
+    std::span<const double> stage_ms;
     bool background = false; // the window not in front
     std::uint64_t vram_mb = 0; // the card's memory in use now
     // The GPU's passes read this frame (empty: none read), in the order of
@@ -441,6 +476,7 @@ public:
     };
     explicit BenchmarkRecorder(int seconds, std::size_t segments = 1, bool full = false);
     void set_pass_names(std::vector<std::string> names) { pass_names_ = std::move(names); }
+    void set_stage_names(std::vector<std::string> names) { stage_names_ = std::move(names); }
     Event frame(const BenchmarkFrame& frame);
     [[nodiscard]] Phase phase() const noexcept { return phase_; }
     [[nodiscard]] bool full() const noexcept { return full_; }
@@ -471,6 +507,7 @@ private:
     struct Part {
         std::vector<float> frames;
         double cpu = 0.0, update = 0.0, wait = 0.0, gpu = 0.0, background = 0.0;
+        std::vector<double> stages; // the CPU's stages' sums, by stage name
         std::size_t gpu_frames = 0;   // frames with the GPU's frame read
         std::size_t pass_frames = 0;  // frames with its passes read
         std::vector<std::vector<float>> passes; // by pass name; filled up with 0 from the first seen
@@ -491,6 +528,7 @@ private:
     Phase phase_ = Phase::loading;
     std::vector<Part> parts_;
     std::vector<std::string> pass_names_;
+    std::vector<std::string> stage_names_;
     std::size_t segment_ = 0;
     double load_seconds_ = 0.0, warm_until_ = 0.0, start_ = 0.0;
     double settle_start_ = 0.0, last_busy_ = 0.0;

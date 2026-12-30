@@ -989,8 +989,18 @@ int run_window(std::string_view mode, std::string_view path, const std::vector<s
         openrts::renderer::benchmark_cutout_study() = true;
         openrts::renderer::benchmark_cutouts_as_opaque() = which == "opaque";
         openrts::renderer::benchmark_early_alpha_test() = which == "early";
-        openrts::renderer::benchmark_cutout_prepass() = which == "prepass";
+        openrts::renderer::cutout_depth_first() = which == "prepass";
         std::cout << "cut-outs' study: " << which << " for the whole run" << std::endl;
+    }
+    // The cut-outs' depth first off for the whole run (on by default).
+    if (const char* depth_first = std::getenv("OPENRTS_CUTOUT_DEPTH_FIRST"); depth_first && std::string_view(depth_first) == "off") {
+        openrts::renderer::cutout_depth_first() = false;
+        std::cout << "cut-outs' depth first: off for the whole run" << std::endl;
+    }
+    // The cab's depth first off for the whole run (on by default; the A/B).
+    if (const char* cab_first = std::getenv("OPENRTS_CAB_DEPTH_FIRST"); cab_first && std::string_view(cab_first) == "off") {
+        openrts::renderer::cab_depth_first() = false;
+        std::cout << "cab's depth first: off for the whole run" << std::endl;
     }
 
     // The full benchmark: the same on every computer (docs/benchmark.md),

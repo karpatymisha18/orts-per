@@ -106,6 +106,7 @@ using Lookup = std::function<std::optional<std::string>(std::string_view)>;
         {"sky_bounce_world", text(e.ray_bounce_world)},
         {"sky_reflect", text(e.ray_reflections)},
         {"sky_denoise", text(e.ray_sky_denoise)},
+        {"sky_half", text(e.ray_sky_half)},
         {"lamp_shadows", text(e.lamp_shadows)},
         {"lamps_daylight", text(e.lamps_in_daylight)},
         {"ground_bounce", text(e.ground_bounce)},
@@ -205,6 +206,7 @@ void read_settings(GraphicsSettings& s, const Lookup& value_of) {
     e.ray_bounce_world = flag_one(value_of, "sky_bounce_world", e.ray_bounce_world);
     e.ray_reflections = flag_one(value_of, "sky_reflect", e.ray_reflections);
     e.ray_sky_denoise = flag_one(value_of, "sky_denoise", e.ray_sky_denoise);
+    e.ray_sky_half = flag_one(value_of, "sky_half", e.ray_sky_half);
     e.lamp_shadows = static_cast<std::uint32_t>(
         whole(value_of, "lamp_shadows", static_cast<int>(e.lamp_shadows), 0, static_cast<int>(renderer::SceneEffects::max_lamp_shadows)));
     e.lamps_in_daylight = number(value_of, "lamps_daylight", e.lamps_in_daylight, 0.0f, 1.0f);

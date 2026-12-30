@@ -30,6 +30,14 @@
 #include <windows.h>
 #include <psapi.h>
 #endif
+#if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
+#include <intrin.h>
+#define OPENRTS_CPUID 1
+#elif defined(__x86_64__) || defined(__i386__)
+#include <cpuid.h>
+#define OPENRTS_CPUID 1
+#endif
+#include <cstring>
 
 namespace openrts::viewer {
 namespace {
@@ -273,6 +281,17 @@ void write_computer(std::ostringstream& out, const BenchmarkResult& r) {
         line("shared_mb", std::to_string(r.shared_mb));
     }
     if (!r.power.empty()) line("power", r.power);
+    if (r.refresh_hz > 0) line("refresh_hz", std::to_string(r.refresh_hz));
+    if (!r.cpu_vendor.empty()) {
+        line("cpu_vendor", r.cpu_vendor);
+        line("cpu_family", std::to_string(r.cpu_family));
+        line("cpu_model", std::to_string(r.cpu_model));
+        line("cpu_stepping", std::to_string(r.cpu_stepping));
+    }
+    if (r.gpu_vendor_id != 0) {
+        line("gpu_vendor_id", std::to_string(r.gpu_vendor_id));
+        line("gpu_device_id", std::to_string(r.gpu_device_id));
+    }
 }
 
 // A part's keys, each with `prefix` ("" for the ordinary benchmark, "s2." for
@@ -314,6 +333,11 @@ void write_part(std::ostringstream& out, const BenchmarkResult& r, const std::st
     std::string passes;
     for (const auto& pass : r.passes) passes += (passes.empty() ? "" : "; ") + pass.name + ":" + number(pass.mean_ms, 3) + ":" + number(pass.p95_ms, 3);
     line("passes", passes);
+    if (!r.cpu_stages.empty()) {
+        std::string stages;
+        for (const auto& [name, ms] : r.cpu_stages) stages += (stages.empty() ? "" : "; ") + name + ":" + number(ms, 3);
+        line("cpu_stages", stages);
+    }
     line("draws", number(r.draws.draws, 1));
     line("draws_max", std::to_string(r.draws.draws_max));
     line("dispatches", number(r.draws.dispatches, 1));
@@ -362,6 +386,13 @@ void read_computer(const Values& v, BenchmarkResult& r) {
     r.gpu_integrated = real_of(v, "gpu_integrated") != 0.0;
     r.shared_mb = whole_of(v, "shared_mb");
     r.power = text_of(v, "power");
+    r.refresh_hz = static_cast<int>(real_of(v, "refresh_hz"));
+    r.cpu_vendor = text_of(v, "cpu_vendor");
+    r.cpu_family = static_cast<int>(real_of(v, "cpu_family"));
+    r.cpu_model = static_cast<int>(real_of(v, "cpu_model"));
+    r.cpu_stepping = static_cast<int>(real_of(v, "cpu_stepping"));
+    r.gpu_vendor_id = static_cast<std::uint32_t>(whole_of(v, "gpu_vendor_id"));
+    r.gpu_device_id = static_cast<std::uint32_t>(whole_of(v, "gpu_device_id"));
 }
 
 void read_part(const Values& v, const std::string& p, BenchmarkResult& r) {
@@ -427,6 +458,14 @@ void read_part(const Values& v, const std::string& p, BenchmarkResult& r) {
     r.settle_seconds = real_of(v, p + "settle_s");
     r.settle_timed_out = real_of(v, p + "settle_timed_out") != 0.0;
     r.notes = split(text_of(v, p + "notes"), ';');
+    r.cpu_stages.clear();
+    for (const auto& entry : split(text_of(v, p + "cpu_stages"), ';')) {
+        const auto colon = entry.rfind(':');
+        if (colon == std::string::npos || colon == 0) continue;
+        auto name = entry.substr(0, colon);
+        name.erase(0, name.find_first_not_of(' '));
+        r.cpu_stages.emplace_back(name, std::atof(entry.c_str() + colon + 1));
+    }
     if (v.count(p + "foreign_gpu_mean") != 0) {
         auto& f = r.foreign_gpu;
         f.measured = true;
@@ -889,7 +928,17 @@ std::string benchmark_json(const BenchmarkRun& run) {
                           std::to_string(first.vram_budget_mb) +
                           (first.gpu_integrated ? "," + str("integrated") + ":true," + str("shared_mb") + ":" + std::to_string(first.shared_mb)
                                                 : std::string()) +
-                          (first.power.empty() ? std::string() : "," + str("power") + ":" + str(first.power)) + "}");
+                          (first.power.empty() ? std::string() : "," + str("power") + ":" + str(first.power)) +
+                          (first.refresh_hz > 0 ? "," + str("refresh_hz") + ":" + std::to_string(first.refresh_hz) : std::string()) +
+                          (first.cpu_vendor.empty() ? std::string()
+                                                    : "," + str("cpu_vendor") + ":" + str(first.cpu_vendor) + "," + str("cpu_family") + ":" +
+                                                          std::to_string(first.cpu_family) + "," + str("cpu_model") + ":" +
+                                                          std::to_string(first.cpu_model) + "," + str("cpu_stepping") + ":" +
+                                                          std::to_string(first.cpu_stepping)) +
+                          (first.gpu_vendor_id == 0 ? std::string()
+                                                    : "," + str("gpu_vendor_id") + ":" + std::to_string(first.gpu_vendor_id) + "," +
+                                                          str("gpu_device_id") + ":" + std::to_string(first.gpu_device_id)) +
+                          "}");
     out += ",\n";
     out += str("segments") + ":[";
     for (std::size_t s = 0; s < run.segments.size(); ++s) {
@@ -916,6 +965,13 @@ std::string benchmark_json(const BenchmarkRun& run) {
                 out += (i ? "," : "") + std::string("{") + str("name") + ":" + str(f.programs[i].name) + "," + str("mean") + ":" +
                        number(f.programs[i].percent, 2) + "," + str("max") + ":" + number(f.programs[i].most, 2) + "}";
             out += "]},\n";
+        }
+        // The CPU's frame by its stages (each one's mean, ms).
+        if (!r.cpu_stages.empty()) {
+            out += str("cpu_stages") + ":{";
+            for (std::size_t i = 0; i < r.cpu_stages.size(); ++i)
+                out += (i ? "," : "") + str(r.cpu_stages[i].first) + ":" + number(r.cpu_stages[i].second, 3);
+            out += "},\n";
         }
         // The study's fragments per pixel: on this computer only too.
         if (!r.fragments.empty()) {
@@ -1002,6 +1058,13 @@ std::optional<BenchmarkRun> parse_benchmark_json(const std::string_view text) {
         base.gpu_integrated = json_bool(c, "integrated");
         base.shared_mb = json_whole(c, "shared_mb");
         base.power = json_string(c, "power");
+        base.refresh_hz = static_cast<int>(json_whole(c, "refresh_hz"));
+        base.cpu_vendor = json_string(c, "cpu_vendor");
+        base.cpu_family = static_cast<int>(json_whole(c, "cpu_family"));
+        base.cpu_model = static_cast<int>(json_whole(c, "cpu_model"));
+        base.cpu_stepping = static_cast<int>(json_whole(c, "cpu_stepping"));
+        base.gpu_vendor_id = static_cast<std::uint32_t>(json_whole(c, "gpu_vendor_id"));
+        base.gpu_device_id = static_cast<std::uint32_t>(json_whole(c, "gpu_device_id"));
     }
     const Value* segments = root.find("segments");
     if (!segments || !segments->is_array()) return std::nullopt;
@@ -1039,6 +1102,9 @@ std::optional<BenchmarkRun> parse_benchmark_json(const std::string_view text) {
                     if (p.is_object())
                         load.programs.push_back({.name = json_string(&p, "name"), .percent = json_number(&p, "mean"), .most = json_number(&p, "max")});
         }
+        if (const Value* stages = s.find("cpu_stages"); stages && stages->is_object())
+            for (const auto& [name, value] : stages->members)
+                if (value.is_number()) r.cpu_stages.emplace_back(name, value.number);
         if (const Value* f = s.find("fragments"); f && f->is_object())
             for (const auto& [name, value] : f->members)
                 if (value.is_number()) r.fragments.emplace_back(name, value.number);
@@ -1300,6 +1366,8 @@ std::string benchmark_discord_text(const BenchmarkResult& r, const std::string_v
     if (behind_distorts(r)) add(std::string(tr(behind_note)) + " " + behind_text(r));
     // Other programs on the video card (gpu_busy.hpp): the numbers, not the names.
     if (foreign_load_distorts(r.foreign_gpu)) add(std::string(tr(foreign_load_note)) + " " + foreign_load_text(r.foreign_gpu, false));
+    // The frames held to the monitor by the video card's settings.
+    if (vsync_capped(r)) add(std::string(tr(vsync_note)) + " " + trf("The monitor: %d Hz.", r.refresh_hz));
     if (!site_url.empty()) add(trf("On the site: %s", std::string(site_url).c_str()));
     // One line for a program that gathers the results (English, no spaces in the values).
     text += "`openrts-bench " + std::to_string(r.format >= 2 ? 2 : 1) + " " + r.scene + " " + r.version + " " + lower_api(r.api) + " " +
@@ -1379,6 +1447,7 @@ std::string ab_discord_text(const BenchmarkRun& run) {
             line += " · " + (r.gpu_ms > 0.0 ? trf("video card %.2f ms", r.gpu_ms) : trf("waiting for the video card %.1f ms", r.wait_ms));
             if (const double main = main_ms(r); main > 0.0 && !compact) line += " · " + trf("main pass %.2f ms", main);
             if (r.settle_timed_out) line += " *";
+            if (vsync_capped(r)) line += " · " + trf("held at %d Hz", r.refresh_hz);
             if (foreign_load_distorts(r.foreign_gpu) || behind_distorts(r)) line += " !";
             add(line);
         }
@@ -1411,6 +1480,19 @@ std::string ab_discord_text(const BenchmarkRun& run) {
 } // namespace
 
 bool behind_distorts(const BenchmarkResult& r) { return r.background_seconds >= benchmark_behind_marked_seconds; }
+
+bool vsync_capped(const BenchmarkResult& r) {
+    if (r.refresh_hz <= 0 || r.frames.fps <= 0.0 || r.frames.p50 <= 0.0 || r.gpu_ms <= 0.0) return false;
+    const double frame = 1000.0 / r.frames.fps;
+    if ((std::max)(r.cpu_ms, r.gpu_ms) > benchmark_vsync_busy_share * frame) return false;
+    const double median_fps = 1000.0 / r.frames.p50;
+    for (int part = 1; part <= 4; ++part) {
+        const double held = static_cast<double>(r.refresh_hz) / part;
+        const auto at = [&](const double fps) { return fps >= 0.9 * held && fps <= 1.02 * held; };
+        if (at(r.frames.fps) && at(median_fps)) return true;
+    }
+    return false;
+}
 
 bool focus_unfit(const BenchmarkResult& r) {
     return r.paused_seconds > 0.0 && r.paused_seconds + r.background_seconds > benchmark_pause_share * r.frames.seconds + 1e-6;
@@ -1528,6 +1610,7 @@ std::string benchmark_discord_text(const BenchmarkRun& run, const std::string_vi
             line += " · " + (r.gpu_ms > 0.0 ? trf("video card %.1f ms", r.gpu_ms) : trf("waiting for the video card %.1f ms", r.wait_ms));
             if (r.vram_peak_mb > 0) line += " · " + trf("video memory %.1f GB", gigabytes(r.vram_peak_mb));
             if (r.settle_timed_out) line += " " + trf("(still loading after %.0f s)", r.settle_seconds);
+            if (vsync_capped(r)) line += " · " + trf("held at %d Hz", r.refresh_hz);
             if (foreign_load_distorts(r.foreign_gpu) || behind_distorts(r)) line += " !";
             add(line);
         }
@@ -1551,11 +1634,82 @@ std::string benchmark_discord_text(const BenchmarkRun& run, const std::string_vi
     return text;
 }
 
+namespace {
+
+// The processor as it reports itself (CPUID, x86): its vendor, its family,
+// model and stepping as Intel's and AMD's manuals reckon them (the extended
+// fields added for family 15, and for 6 and 15 the model's), its brand
+// string. Empty on other processors.
+struct CpuIdentity {
+    std::string vendor, brand;
+    int family = 0, model = 0, stepping = 0;
+};
+
+CpuIdentity cpu_identity() {
+    CpuIdentity id;
+#ifdef OPENRTS_CPUID
+    const auto cpuid = [](const unsigned leaf, unsigned (&r)[4]) {
+#ifdef _MSC_VER
+        int regs[4]{};
+        __cpuid(regs, static_cast<int>(leaf));
+        for (int i = 0; i < 4; ++i) r[i] = static_cast<unsigned>(regs[i]);
+#else
+        __cpuid(leaf, r[0], r[1], r[2], r[3]);
+#endif
+    };
+    // Printable ASCII alone, without the padding round it.
+    const auto printable = [](const char* text, const std::size_t size) {
+        std::string out;
+        for (std::size_t i = 0; i < size && text[i] != '\0'; ++i)
+            if (text[i] >= 0x20 && text[i] < 0x7F) out += text[i];
+        const auto first = out.find_first_not_of(' ');
+        if (first == std::string::npos) return std::string();
+        out = out.substr(first, out.find_last_not_of(' ') - first + 1);
+        out.erase(std::unique(out.begin(), out.end(), [](const char a, const char b) { return a == ' ' && b == ' '; }), out.end());
+        return out;
+    };
+    unsigned r[4]{};
+    cpuid(0, r);
+    const unsigned top = r[0];
+    char vendor[12]{};
+    std::memcpy(vendor, &r[1], 4);
+    std::memcpy(vendor + 4, &r[3], 4);
+    std::memcpy(vendor + 8, &r[2], 4);
+    id.vendor = printable(vendor, sizeof vendor);
+    if (top >= 1) {
+        cpuid(1, r);
+        const unsigned base_family = (r[0] >> 8) & 0xFu, base_model = (r[0] >> 4) & 0xFu;
+        id.stepping = static_cast<int>(r[0] & 0xFu);
+        id.family = static_cast<int>(base_family == 0xFu ? base_family + ((r[0] >> 20) & 0xFFu) : base_family);
+        id.model = static_cast<int>(base_family == 0x6u || base_family == 0xFu ? (((r[0] >> 16) & 0xFu) << 4) + base_model : base_model);
+    }
+    cpuid(0x80000000u, r);
+    if (r[0] >= 0x80000004u) {
+        char brand[48]{};
+        for (unsigned k = 0; k < 3; ++k) {
+            cpuid(0x80000002u + k, r);
+            std::memcpy(brand + 16 * k, r, 16);
+        }
+        id.brand = printable(brand, sizeof brand);
+    }
+#endif
+    return id;
+}
+
+} // namespace
+
 ComputerInfo computer_info() {
     ComputerInfo info;
     info.processors = static_cast<int>(core::available_processors());
+    // The processor's name as it gives it (CPUID); Windows's where it has none.
+    const auto identity = cpu_identity();
+    info.cpu = identity.brand;
+    info.cpu_vendor = identity.vendor;
+    info.cpu_family = identity.family;
+    info.cpu_model = identity.model;
+    info.cpu_stepping = identity.stepping;
 #ifdef _WIN32
-    info.cpu = one_line(registry_text(L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", L"ProcessorNameString"));
+    if (info.cpu.empty()) info.cpu = one_line(registry_text(L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", L"ProcessorNameString"));
     // Runs of spaces some processors' names carry ("Intel(R) Core(TM)  i5").
     info.cpu.erase(std::unique(info.cpu.begin(), info.cpu.end(), [](const char a, const char b) { return a == ' ' && b == ' '; }),
                    info.cpu.end());
@@ -1692,6 +1846,8 @@ void BenchmarkRecorder::record(Part& part, const BenchmarkFrame& f) {
     part.cpu += f.cpu_ms;
     part.update += f.update_ms;
     part.wait += f.wait_ms;
+    if (part.stages.size() < f.stage_ms.size()) part.stages.resize(f.stage_ms.size());
+    for (std::size_t i = 0; i < f.stage_ms.size(); ++i) part.stages[i] += f.stage_ms[i];
     if (f.gpu_ms >= 0.0) {
         part.gpu += f.gpu_ms;
         ++part.gpu_frames;
@@ -1761,6 +1917,9 @@ void BenchmarkRecorder::fill(BenchmarkResult& r, const std::size_t segment) cons
     r.cpu_ms = p.cpu / n;
     r.update_ms = p.update / n;
     r.wait_ms = p.wait / n;
+    r.cpu_stages.clear();
+    for (std::size_t i = 0; i < p.stages.size(); ++i)
+        r.cpu_stages.emplace_back(i < stage_names_.size() ? stage_names_[i] : "stage " + std::to_string(i), p.stages[i] / n);
     r.gpu_ms = p.gpu_frames > 0 ? p.gpu / static_cast<double>(p.gpu_frames) : 0.0;
     r.background_seconds = p.background;
     r.paused_seconds = p.paused;
