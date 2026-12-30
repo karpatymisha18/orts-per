@@ -135,6 +135,7 @@ struct App {
             ImGui::TextDisabled("Схема TDB з'явиться після вибору маршруту, якщо поруч є однозначний .tdb.");
             return;
         }
+        preview_view.draw_controls("route_converter_tdb");
         ImGui::TextDisabled("Схема вихідної інфраструктури TDB · колесо — масштаб · середня кнопка — переміщення · подвійне клацання — скинути вид.");
         const float width = std::max(500.0f, ImGui::GetContentRegionAvail().x);
         const float height = 270.0f;
