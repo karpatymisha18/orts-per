@@ -884,8 +884,8 @@ Geometry draw(ImDrawList* list, const ImRect& rect, const Layout& layout, const 
     if (options.track_numbers) {
         for (const auto& l : layout.track_labels) {
             const ImU32 colr = st.candidate_tracks.contains(l.section) ? named("candidate")
-                                                                          : (l.small ? rgb(210, 216, 226) : rgb(226, 230, 238));
-            const Sized f = l.small ? pick(sans_bold_sizes(), std::clamp(U * 0.58f, 13.0f, 17.0f) * arial) : f_track;
+                                                                          : (l.compact_label ? rgb(210, 216, 226) : rgb(226, 230, 238));
+            const Sized f = l.compact_label ? pick(sans_bold_sizes(), std::clamp(U * 0.58f, 13.0f, 17.0f) * arial) : f_track;
             const ImVec2 p = G(l.at);
             text(list, f, {p.x, p.y - LW / 2 - 3}, "mb", colr, l.text);
         }
