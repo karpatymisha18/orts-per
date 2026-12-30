@@ -16,6 +16,7 @@
 #include <mutex>
 #include <set>
 #include <thread>
+#include <utility>
 
 #include <webgpu/wgpu.h>
 
@@ -180,13 +181,21 @@ public:
         config_.height = static_cast<std::uint32_t>(height);
         wgpuSurfaceConfigure(surface_, &config_);
     }
-    [[nodiscard]] WGPUTexture acquire() {
+    // The frame; none this time; or `refused` set: the video card refused it
+    // (the device lost, out of memory, an error: openRTS's wgpu-native tells
+    // it by the status, its own panicked and ended the program).
+    [[nodiscard]] WGPUTexture acquire(const char*& refused) {
+        refused = nullptr;
         WGPUSurfaceTexture frame{};
         wgpuSurfaceGetCurrentTexture(surface_, &frame);
         const bool usable = frame.status == WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal ||
                             frame.status == WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal;
         if (usable) return frame.texture;
         if (frame.texture) wgpuTextureRelease(frame.texture);
+        if (frame.status == WGPUSurfaceGetCurrentTextureStatus_DeviceLost) refused = "the device lost";
+        else if (frame.status == WGPUSurfaceGetCurrentTextureStatus_OutOfMemory) refused = "out of video memory";
+        else if (frame.status == WGPUSurfaceGetCurrentTextureStatus_Error) refused = "an error";
+        if (refused) return nullptr;
         // Outdated or lost (minimised, the window given back at the same
         // size, which configures nothing): configured again, drawn the next
         // frame. Until 2026-12-05 it was never drawn again till its size
@@ -197,6 +206,19 @@ public:
         return nullptr;
     }
     void present() const { wgpuSurfacePresent(surface_); }
+    // A check (--crash-test window): the next frame asked of a surface not
+    // configured, which wgpu takes for a fatal error, as a card's refusal.
+    void unconfigure() {
+        if (configured_) wgpuSurfaceUnconfigure(surface_);
+        configured_ = false;
+    }
+    // The window's surface let go, free for a new one.
+    void let_go() {
+        const auto surface = std::exchange(surface_, nullptr);
+        const bool configured = std::exchange(configured_, false);
+        if (configured) wgpuSurfaceUnconfigure(surface);
+        if (surface) wgpuSurfaceRelease(surface);
+    }
 
 private:
     WGPUDevice device_ = nullptr;
@@ -322,7 +344,10 @@ struct StartForm {
     bool discord = false; // the players' Discord "Join"
     char address[128]{};  // the address it hands over (empty: the one each connected to)
     bool fast_positions = true; // ServerOptions::fast_positions
-    bool server_runs_trains = true;  // ServerOptions::server_runs_trains (on by default since 2026-12-14)
+    // ServerOptions::server_runs_trains: off at every start, not
+    // remembered (2026-12-23: the trains' DLLs on the server gave many
+    // bugs; on by default 2026-12-14 .. 12-23). --server-runs-trains on.
+    bool server_runs_trains = false;
     bool physical_air = false;       // ServerOptions::physical_air (experimental)
     bool derailment = true;          // ServerOptions::derailment (--no-derail: off)
     bool signalling_route = false;   // SessionSettings::signalling_route (experimental)
@@ -381,7 +406,6 @@ struct StartForm {
                 else if (key == "wind_from") weather_effects.wind_from = std::clamp(std::stof(value), 0.0f, 360.0f);
                 else if (key == "public_address") std::snprintf(address, sizeof address, "%s", value.c_str());
                 else if (key == "fast_positions") fast_positions = value == "1";
-                else if (key == "server_runs_trains") server_runs_trains = value == "1";
                 else if (key == "physical_air") physical_air = value == "1";
                 else if (key == "derailment") derailment = value != "0";
                 else if (key == "signalling_route") signalling_route = value == "1";
@@ -405,7 +429,7 @@ struct StartForm {
         out << "root=" << root << "\nroute=" << (route >= 0 ? routes[static_cast<std::size_t>(route)] : std::string()) << "\nseason=" << season
             << "\nweather=" << weather << "\ntime=" << time << "\nport=" << port << "\nadmit=" << (admit ? 1 : 0)
             << "\ndispatcher_password=" << password << "\nplaces=" << places << "\ndiscord_join=" << (discord ? 1 : 0) << "\npublic_address=" << address
-            << "\nweather_dynamic=" << (weather_dynamic ? 1 : 0) << "\nfast_positions=" << (fast_positions ? 1 : 0) << "\nserver_runs_trains=" << (server_runs_trains ? 1 : 0)
+            << "\nweather_dynamic=" << (weather_dynamic ? 1 : 0) << "\nfast_positions=" << (fast_positions ? 1 : 0) 
             << "\nphysical_air=" << (physical_air ? 1 : 0) << "\nderailment=" << (derailment ? 1 : 0) << "\nsignalling_route=" << (signalling_route ? 1 : 0)
             << "\nudp_positions=" << (udp_positions ? 1 : 0) << "\nvoice=" << (voice ? 1 : 0)
             << "\nrecord_voice=" << (record_voice ? 1 : 0) << "\npacket_dump=" << (packet_dump ? 1 : 0) << "\nprotocol=" << (protocol2 ? 2 : 1)
@@ -4270,8 +4294,8 @@ int run_server_window(SessionSettings settings, const std::vector<std::string>& 
     }
     int exit_code = 0;
     {
-        Surface surface(device.context, window);
-        if (!surface.ok()) {
+        auto surface = std::make_unique<Surface>(device.context, window);
+        if (!surface->ok()) {
             std::cerr << "error: the window's surface could not be made; run with --no-window" << std::endl;
             glfwDestroyWindow(window);
             glfwTerminate();
@@ -4289,7 +4313,7 @@ int run_server_window(SessionSettings settings, const std::vector<std::string>& 
         ImGui_ImplWGPU_InitInfo info{};
         info.Device = device.context.device();
         info.NumFramesInFlight = 3;
-        info.RenderTargetFormat = surface.format();
+        info.RenderTargetFormat = surface->format();
         info.DepthStencilFormat = WGPUTextureFormat_Undefined;
         ImGui_ImplWGPU_Init(&info);
 
@@ -4348,7 +4372,60 @@ int run_server_window(SessionSettings settings, const std::vector<std::string>& 
         std::unique_ptr<Console> console;
         const auto opened = std::chrono::steady_clock::now();
         std::optional<std::chrono::steady_clock::time_point> started;
-        const auto queue = wgpuDeviceGetQueue(device.context.device());
+        WGPUQueue queue = wgpuDeviceGetQueue(device.context.device());
+        std::string title = "openRTS server";
+        // The window's picture failed (a frame the video card refused, or its
+        // device lost): the server goes on, nothing of that device is drawn
+        // with again; a new device, surface and drawing after a pause
+        // (testers 2026-12-22: the server closed twice in an evening, its
+        // window's frame refused by a 2 GB card the game on the same computer
+        // had filled; wgpu-native panicked and ended the whole program —
+        // openRTS's tells it by the frame's status since).
+        bool picture_failed = false;
+        auto picture_retry = std::chrono::steady_clock::now();
+        const auto picture_lost = [&](const std::string& what) {
+            picture_failed = true;
+            picture_retry = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            server_log(trf("the window's picture failed (%s): the server goes on; the window gets a new video device in 5 s", what.c_str()));
+            glfwSetWindowTitle(window, (title + tr(" (the window is not drawn: the video card)")).c_str());
+            // Let go; the device itself kept as it is (nothing more asked
+            // of a broken one).
+            ImGui_ImplWGPU_Shutdown();
+            if (surface) surface->let_go();
+            surface.reset();
+            if (queue) wgpuQueueRelease(queue);
+            queue = nullptr;
+            (void)new renderer::WgpuDeviceContextResult(std::move(device));
+            renderer::forget_device_lost();
+        };
+        const auto remake_picture = [&] {
+            picture_retry = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+            {
+                auto fresh = renderer::create_wgpu_device(renderer::GraphicsBackend::automatic);
+                if (!fresh.ok()) {
+                    server_log(trf("the window's new video device: %s; tried again in 10 s", fresh.error.c_str()));
+                    return;
+                }
+                auto fresh_surface = std::make_unique<Surface>(fresh.context, window);
+                if (!fresh_surface->ok()) {
+                    server_log(tr("the window's new surface could not be made: tried again in 10 s"));
+                    return;
+                }
+                device = std::move(fresh);
+                surface = std::move(fresh_surface);
+                queue = wgpuDeviceGetQueue(device.context.device());
+                ImGui_ImplWGPU_InitInfo again{};
+                again.Device = device.context.device();
+                again.NumFramesInFlight = 3;
+                again.RenderTargetFormat = surface->format();
+                again.DepthStencilFormat = WGPUTextureFormat_Undefined;
+                ImGui_ImplWGPU_Init(&again);
+                picture_failed = false;
+                glfwSetWindowTitle(window, title.c_str());
+                server_log(tr("the window is drawn again with a new video device"));
+            }
+        };
+        bool picture_broken = false; // the check's failure, done once
         // The game steps on a thread of its own, every 20 ms as without the
         // window: a slow window (a computer without a video card draws it
         // in software) no longer slows the game (2026-11-21: on such a
@@ -4372,14 +4449,15 @@ int run_server_window(SessionSettings settings, const std::vector<std::string>& 
             glfwPollEvents();
             int width = 0, height = 0;
             glfwGetFramebufferSize(window, &width, &height);
-            surface.resize(width, height);
+            if (!picture_failed) surface->resize(width, height);
             // Minimised: no frame is asked of the surface (asked at no size
             // it goes out of date), the console runs on a few times a second.
             const bool hidden = width <= 0 || height <= 0 || glfwGetWindowAttrib(window, GLFW_ICONIFIED) == GLFW_TRUE;
             const auto now = std::chrono::steady_clock::now();
 
-            ImGui_ImplWGPU_NewFrame();
+            if (!picture_failed) ImGui_ImplWGPU_NewFrame();
             ImGui_ImplGlfw_NewFrame();
+            ui::narrow_collapsed_windows();
             ImGui::NewFrame();
             if (console) {
                 while (step_waiting.load()) std::this_thread::yield();
@@ -4437,7 +4515,8 @@ int run_server_window(SessionSettings settings, const std::vector<std::string>& 
                     console = std::make_unique<Console>(*session);
                     for (const auto& line : lines) console->log(line);
                     for (const auto& line : commands) console->run(line);
-                    glfwSetWindowTitle(window, ("openRTS server: " + chosen.route).c_str());
+                    title = "openRTS server: " + chosen.route;
+                    glfwSetWindowTitle(window, title.c_str());
                     stepping = true;
                     stepper = std::thread([&session, &game_lock, &stepping, &step_waiting, start = *started] {
                         while (stepping) {
@@ -4455,29 +4534,47 @@ int run_server_window(SessionSettings settings, const std::vector<std::string>& 
             ImGui::Render();
             // A check: the window's picture after `capture_at` s, then it closes.
             const auto since = std::chrono::duration<double>(now - (started ? *started : opened)).count();
-            if (!capture.empty() && (started || form.loading == 0) && since >= capture_at) {
-                exit_code = capture_frame(device.context, surface.format(), surface.width(), surface.height(), capture) ? 0 : 1;
+            if (!capture.empty() && (started || form.loading == 0) && since >= capture_at && !picture_failed) {
+                exit_code = capture_frame(device.context, surface->format(), surface->width(), surface->height(), capture) ? 0 : 1;
                 std::cout << (exit_code == 0 ? "window captured to " : "the capture failed: ") << utf8_path(capture) << std::endl;
                 break;
             }
-            if (hidden) {
+            if (picture_failed) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(50));
-            } else if (const auto frame = surface.acquire()) {
-                const auto encoder = wgpuDeviceCreateCommandEncoder(device.context.device(), nullptr);
-                render_frame(device.context.device(), frame, encoder);
-                const auto commands_buffer = wgpuCommandEncoderFinish(encoder, nullptr);
-                wgpuQueueSubmit(queue, 1, &commands_buffer);
-                wgpuCommandBufferRelease(commands_buffer);
-                wgpuCommandEncoderRelease(encoder);
-                surface.present();
-                wgpuTextureRelease(frame);
+                if (!hidden && std::chrono::steady_clock::now() >= picture_retry) remake_picture();
+            } else if (hidden) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            } else {
+                // The check: once the server has run 3 s.
+                if (given.break_picture && !picture_broken && started && since >= 3.0) {
+                    picture_broken = true;
+                    server_log(tr("crash test: the window's picture fails now"));
+                    surface->unconfigure();
+                }
+                // The device lost (its lost callback): no frame asked of it,
+                // wgpu-native ends the program on that.
+                const char* refused = nullptr;
+                if (renderer::device_lost()) {
+                    picture_lost(trf("the device was lost: %s", renderer::device_lost_reason().c_str()));
+                } else if (const auto frame = surface->acquire(refused)) {
+                    const auto encoder = wgpuDeviceCreateCommandEncoder(device.context.device(), nullptr);
+                    render_frame(device.context.device(), frame, encoder);
+                    const auto commands_buffer = wgpuCommandEncoderFinish(encoder, nullptr);
+                    wgpuQueueSubmit(queue, 1, &commands_buffer);
+                    wgpuCommandBufferRelease(commands_buffer);
+                    wgpuCommandEncoderRelease(encoder);
+                    surface->present();
+                    wgpuTextureRelease(frame);
+                } else if (refused) {
+                    picture_lost(trf("the video card refused a frame: %s", tr(refused)));
+                }
             }
         }
         stop_stepping();
-        wgpuQueueRelease(queue);
+        if (queue) wgpuQueueRelease(queue);
         console.reset();
         session.reset();
-        ImGui_ImplWGPU_Shutdown();
+        if (!picture_failed) ImGui_ImplWGPU_Shutdown();
         ImGui_ImplGlfw_Shutdown();
         ImGui::DestroyContext();
     }
