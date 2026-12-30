@@ -54,6 +54,7 @@
 #include <openrts/server/station_routes.hpp>
 #include <openrts/ui/text.hpp>
 #include <openrts/server/transport.hpp>
+#include <openrts/simulation/joint_items.hpp>
 #include <openrts/simulation/electronic_map.hpp>
 #include <openrts/simulation/retarders.hpp>
 #include <openrts/simulation/signals.hpp>
@@ -733,17 +734,48 @@ void game() {
     }
     check(take(rec, 1).empty(), "Alice does not");
 
-    // Alice leaves and comes back: her trains again, then the world.
+    // Alice leaves and comes back: her trains again, then the world. Her
+    // train 1 running when her connection is lost (request 2026-12-23-8):
+    // standing for Bob, back to her with its speed (owner_back_reach).
+    {
+        net::TrainPos pos;
+        pos.node = 1;
+        pos.offset = 18.0f;
+        pos.direction = 0;
+        pos.speed = 7.5f;
+        pos.cars = {{24.0, 7.5f, 0.0f}, {8.0, 7.5f, 0.0f}};
+        game.received(1, P(Package::train_pos), net::encode_train_pos(1, pos));
+        take(rec, 2);
+        const auto trains = game.trains();
+        check(!trains.empty() && trains[0].id == 1 && std::abs(trains[0].speed - 7.5f) < 1e-3f,
+              "Alice's train 1 runs at 7.5 m/s, got " + (trains.empty() ? std::string("none") : std::to_string(trains[0].id) + " at " + std::to_string(trains[0].speed)));
+    }
     game.closed(1);
-    take(rec, 2);
+    {
+        bool stands = false;
+        for (const auto& g : take(rec, 2)) stands = stands || g.id == P(Package::train_stands);
+        const auto trains = game.trains();
+        check(stands && !trains.empty() && trains[0].stands && trains[0].speed == 0.0f, "Alice gone: her train stands for Bob");
+    }
     game.connected(3, "127.0.0.1:3");
     game.received(3, P(Package::login), login(u"Alice"));
     check(take_reply(rec, 3).has_value(), "Alice again");
     got = take(rec, 3);
     check(got.size() == 2 && got[0].id == P(Package::train_assign) && got[1].id == P(Package::train_assign), "her two trains assigned again");
     game.received(3, P(Package::snapshot), {});
-    check(net::read_snapshot(rec.out[3]).snapshot.trains.size() == 2, "and the world");
+    {
+        const auto read = net::read_snapshot(rec.out[3]);
+        check(read.snapshot.trains.size() == 2, "and the world");
+        float back = 0.0f;
+        for (const auto& train : read.snapshot.trains)
+            if (train.id == 1 && train.pos) back = train.pos->speed;
+        check(std::abs(back - 7.5f) < 1e-3f, "her train 1 in her world with its speed when she left, got " + std::to_string(back));
+    }
     rec.out[3].clear();
+    {
+        const auto trains = game.trains();
+        check(!trains.empty() && trains[0].stands && trains[0].speed == 0.0f, "for the others her train 1 stands till its positions come");
+    }
 
     // The same name while connected: the new connection takes over.
     game.connected(4, "127.0.0.1:4");
@@ -7316,7 +7348,8 @@ void server_runs_given_back(const std::filesystem::path& root) {
     game.connected(1, "127.0.0.1:1");
     game.received(1, P(Package::login), login(u"Alice"));
     take_reply(rec, 1);
-    game.received(1, P(Package::openrts_hello), net::encode_openrts_hello(net::openrts_features | net::openrts_feature_owners));
+    game.received(1, P(Package::openrts_hello),
+                  net::encode_openrts_hello(net::openrts_features | net::openrts_feature_owners | net::openrts_feature_car_view));
     rec.out[1].clear();
     // Coaches only: no DLLs, the server runs it without its DLL host.
     auto made = server::train_on_path(*route, "Con_ocean_270m_583t_11wag", "Краснодар-1 п.4 (платф) - Староминская п.3 (платф)", 101, error);
@@ -7340,6 +7373,39 @@ void server_runs_given_back(const std::filesystem::path& root) {
           "server runs: Alice at its controls as its owner, the server running it");
     for (int i = 0; i < 10; ++i) game.tick(now += 0.05);
     take(rec, 1);
+
+    // The coupling's items on the train it runs (testers 2026-12-23: in a
+    // network game the hoses and the EP cable joined came apart again in a
+    // second or two): its run's joint as the menu left it, in its car views.
+    game.received(1, P(Package::snapshot), {});
+    const auto ends_after = [&](const std::uint32_t car, const std::uint32_t item, const bool front, const double seconds) {
+        game.received(1, P(Package::openrts_car_action),
+                      net::encode_openrts_car_action({.train = *id, .car = car, .coupling = true, .front = front, .item = item}));
+        int ends = -1;
+        for (double t = 0.0; t < seconds; t += 0.05) {
+            game.tick(now += 0.05);
+            for (const auto& g : take(rec, 1))
+                if (g.id == P(Package::openrts_car_view))
+                    if (const auto v = net::decode_openrts_car_view(g.body); v && v->train == *id && v->car == car && v->pipe_ends)
+                        ends = *v->pipe_ends;
+        }
+        return ends;
+    };
+    const auto cars = static_cast<std::uint32_t>(game.train_cars(*id).size());
+    int ends = ends_after(2, 2, true, 1.0);
+    check(ends >= 0 && (ends & simulation::pipe_hose_front), "server runs: the menu's brake hoses parted at a joint of the train it runs");
+    ends = ends_after(2, 3, true, 1.0);
+    check(ends >= 0 && !(ends & simulation::pipe_hose_front), "server runs: and joined again");
+    ends = ends_after(2, 6, true, 1.0);
+    check(ends >= 0 && (ends & simulation::ep_cable_front), "server runs: its EP cable parted");
+    ends = ends_after(2, 7, true, 1.0);
+    check(ends >= 0 && !(ends & simulation::ep_cable_front), "server runs: and joined again");
+    if (cars > 1) {
+        ends = ends_after(cars - 1, 18, false, 2.0);
+        check(ends >= 0 && !(ends & simulation::pipe_cock_rear), "server runs: the end cock's test opens its tail's end cock");
+        ends = ends_after(cars - 1, 0, false, simulation::end_cock_test_seconds);
+        check(ends >= 0 && (ends & simulation::pipe_cock_rear), "server runs: and shuts it again by itself");
+    }
 
     check(game.run_by_server(*id, false, error), "server runs: now her openRTS: " + error);
     got = take(rec, 1);

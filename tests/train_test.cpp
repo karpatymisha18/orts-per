@@ -15,6 +15,7 @@
 #include <vector>
 
 #include <openrts/formats/rolling_stock.hpp>
+#include <openrts/simulation/joint_items.hpp>
 #include <openrts/simulation/brake_shoes.hpp>
 #include <openrts/simulation/distributor.hpp>
 #include <openrts/simulation/draft_gear.hpp>
@@ -560,6 +561,35 @@ void test_restore_without_place(const Stock& stock) {
 // from the seed, worse with a lower condition, kept by a save; the pipe
 // left in III loses more the worse; the pressing follows the rigging and
 // the factor.
+// Air set on a train (another player's state taken over the network, a
+// train put down): under the realistic air the 483s' РК with it, not the
+// one its model kept (2026-12-23: a РК left at 5.0 with the air set at 4.6
+// braked the car on the next step).
+void test_set_air_realistic(const Stock& stock) {
+    simulation::TrainSettings settings;
+    settings.brake_model = simulation::BrakeModel::realistic;
+    simulation::Train train(stock.cars(5), settings);
+    const auto network = simulation::straight_test_track(3000.0);
+    std::string error;
+    check(train.place(*network, 1, 1500.0, true, &error), "set_air: placed: " + error);
+    const auto set_all = [&](const float p) {
+        for (std::size_t i = 0; i < train.cars().size(); ++i)
+            train.set_air(i, {.pipe = p, .charging_pipe = 0.0f, .cylinder = 0.0f, .auxiliary = p, .control = p, .main_reservoir = 8.0f});
+    };
+    set_all(5.0f);
+    for (int i = 0; i < 30; ++i) train.step();
+    set_all(4.6f);
+    float most = 0.0f, control = 0.0f;
+    for (int i = 0; i < 300; ++i) {
+        train.step();
+        for (std::size_t k = 1; k < train.cars().size(); ++k) most = (std::max)(most, train.cars()[k].cylinder);
+    }
+    control = train.cars().back().control;
+    check(most < 0.05f && std::abs(control - 4.6f) < 0.1f,
+          "air set under the realistic air: the 483s take its РК and stay released (cylinder " + std::to_string(most) + ", РК " +
+              std::to_string(control) + ")");
+}
+
 void test_brake_condition(const Stock& stock) {
     using Handle = simulation::DriverHandles::BrakeHandle;
     simulation::TrainSettings settings;
@@ -2660,6 +2690,34 @@ void test_car_menu(const Stock& stock) {
         check(r.train.cars()[3].pipe > 4.5f && r.train.cars()[3].cylinder < 0.1f, "closed cocks first: the hoses part quietly");
     }
     {
+        // The menu's items at a joint as the game and the server do them
+        // (simulation::apply_joint_item): car 3's front is the joint 2-3.
+        namespace ji = simulation::joint_item;
+        Run r(stock, {}, 1000.0);
+        r.run(1.0);
+        const auto& c = r.train.cars();
+        check(simulation::apply_joint_item(r.train, 3, true, ji::pipe_off) && (c[2].pipe_ends & simulation::pipe_hose_rear) &&
+                  (c[3].pipe_ends & simulation::pipe_hose_front),
+              "joint item: the brake pipe's hoses parted on both cars");
+        check(simulation::apply_joint_item(r.train, 2, false, ji::pipe_on) && !(c[2].pipe_ends & simulation::pipe_hose_rear) &&
+                  !(c[3].pipe_ends & simulation::pipe_hose_front),
+              "joint item: joined again from the car ahead's rear");
+        (void)simulation::apply_joint_item(r.train, 3, true, ji::ep_off);
+        check((c[2].pipe_ends & simulation::ep_cable_rear) && (c[3].pipe_ends & simulation::ep_cable_front), "joint item: the EP cable parted");
+        (void)simulation::apply_joint_item(r.train, 3, true, ji::ep_on);
+        check(!(c[2].pipe_ends & simulation::ep_cable_rear) && !(c[3].pipe_ends & simulation::ep_cable_front), "joint item: the EP cable joined");
+        (void)simulation::apply_joint_item(r.train, 3, true, ji::sme_on);
+        check((c[2].cables & simulation::cable_sme_rear) && (c[3].cables & simulation::cable_sme_front), "joint item: the SME cable joined");
+        (void)simulation::apply_joint_item(r.train, 3, true, ji::lock_open);
+        check((c[2].coupler_open & simulation::coupler_open_rear) && (c[3].coupler_open & simulation::coupler_open_front),
+              "joint item: the coupler held open");
+        const auto last = c.size() - 1;
+        check(!simulation::apply_joint_item(r.train, last, false, ji::pipe_on), "joint item: no hose at a free end");
+        check(simulation::apply_joint_item(r.train, last, false, ji::cocks_open) && !(c[last].pipe_ends & simulation::pipe_cock_rear),
+              "joint item: the end cock opened at a free end");
+        check(!simulation::apply_joint_item(r.train, 3, true, ji::uncouple), "joint item: uncoupling is the caller's");
+    }
+    {
         const Stock ep(true);
         Run r(ep, {}, 1000.0);
         r.run(60.0);
@@ -3100,6 +3158,8 @@ Train ( TrainCfg ( "c"
         check(simulation::sensor418_fitted(loco), "a ВЛ80 with the 483 has the 418");
         check(loco.draft_gear == formats::DraftGear::sh1tm, "the rules: a locomotive gets the Ш-1-ТМ (draft_gears.luau)");
         check(emu.draft_gear == formats::DraftGear::passenger, "the rules: a multiple unit's car gets a passenger car's gear (the setting's)");
+        check(emu.passenger_train && formats::carries_passengers(emu) && !loco.passenger_train && !formats::carries_passengers(loco),
+              "the rules: a multiple unit's car makes a passenger train, a ВЛ80 not");
         const auto vl80s = formats::load_wagon(vfs, "mdd_VL80s-0001", "vl80s-0001a", true, rules->hook());
         check(vl80s.ok() && vl80s.kind == formats::WagonKind::engine && !vl80s.lights.empty(),
               "a section whose .rtseng lights have a Type is still an engine (" + vl80s.error + ")");
@@ -3631,6 +3691,27 @@ void test_254_release_hold(const Stock& base) {
     run(8.0);
     step();
     check(engine() > 0.5f, "254's I: released in II, the next step brakes the engine again (" + std::to_string(engine()) + ")");
+    // Let off by I, then braked by the 254 and released by it (not in I):
+    // the distributor's air stays out (testers 2026-12-23, a ВЛ10: after
+    // the 254's own application and release the cylinder filled again from
+    // the distributor with the pipe as it was).
+    handles->brake = Handle::running;
+    run(120.0);
+    step();
+    valves->release = true;
+    run(5.0);
+    valves->release = false;
+    run(10.0);
+    const float let_off = engine();
+    handles->independent = 3.0f;
+    run(10.0);
+    const float independent = train.cars().front().independent;
+    handles->independent = 0.0f;
+    run(20.0);
+    std::cerr << "  254 after I: " << let_off << ", its own brake " << independent << ", released: cylinder " << engine()
+              << ", independent " << train.cars().front().independent << ", channel " << train.cars().front().distributor_channel << std::endl;
+    check(let_off < 0.1f && independent > 2.5f && engine() < 0.1f,
+          "254's I, then the 254's own brake and its release: the distributor's air stays out (" + std::to_string(engine()) + ")");
 }
 
 // The УР's own leaks by the brakes' condition (testers 2026-12-11): in IV
@@ -4005,6 +4086,7 @@ int main() {
     test_device_data(stock);
     test_auto_mode();
     test_brake_condition(stock);
+    test_set_air_realistic(stock);
     test_distributor_stability(stock);
     test_draft_gears();
     test_car_menu(stock);
