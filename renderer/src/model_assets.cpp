@@ -469,7 +469,6 @@ StreamedModelAsset load_model_asset_unguarded(const core::Vfs& vfs,
                                 ? formats::decode_jpeg(embedded.bytes)
                                 : formats::decode_png(embedded.bytes);
         if (!decoded.ok()) {
-            result.material_messages.push_back("Embedded texture " + embedded.name + ": " + decoded.error);
             continue;
         }
         auto image = std::make_shared<formats::AceDecodeResult>();
