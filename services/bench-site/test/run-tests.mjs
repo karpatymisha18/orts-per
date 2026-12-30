@@ -392,6 +392,12 @@ const rejects = [
     ['an unknown kind', mutate((d) => (d.kind = 'weird')), 422, 'invalid', 'kind'],
     ['a missing field', mutate((d) => delete d.segments[0].summary.fps), 422, 'invalid', 'segments[0].summary.fps'],
     ['an unknown field', mutate((d) => (d.computer.hostname = 'MY-PC')), 422, 'invalid', 'computer.hostname'],
+    ['a CPUID group not whole', mutate((d) => (d.computer.cpu_vendor = 'AuthenticAMD')), 422, 'invalid', 'computer.cpu_family'],
+    ['a CPUID vendor too long', mutate((d) => Object.assign(d.computer, { cpu_vendor: 'AuthenticAMD-AuthenticAMD', cpu_family: 25, cpu_model: 33, cpu_stepping: 2 })), 422, 'invalid', 'computer.cpu_vendor'],
+    ['a stage not a number', mutate((d) => (d.segments[0].cpu_stages = { update: '1' })), 422, 'invalid', 'segments[0].cpu_stages.update'],
+    ['a stage named oddly', mutate((d) => (d.segments[0].cpu_stages = { '<b>': 1 })), 422, 'invalid', 'segments[0].cpu_stages'],
+    ['a refresh rate of 0', mutate((d) => (d.computer.refresh_hz = 0)), 422, 'invalid', 'computer.refresh_hz'],
+    ['a PCI id as text', mutate((d) => Object.assign(d.computer, { gpu_vendor_id: '10DE', gpu_device_id: 10370 })), 422, 'invalid', 'computer.gpu_vendor_id'],
     ['an unknown top field', mutate((d) => (d.user = 'x')), 422, 'invalid', 'user'],
     ['a number as text', mutate((d) => (d.segments[0].summary.fps = '257')), 422, 'invalid', 'segments[0].summary.fps'],
     ['a negative number', mutate((d) => (d.segments[0].summary.low1 = -1)), 422, 'invalid', 'segments[0].summary.low1'],
@@ -463,6 +469,29 @@ for (const [what, body, status, error, field] of rejects) {
     check(bad.status === 400 && bad.json?.error === 'bad_gzip', `broken gzip: 400 bad_gzip (got ${bad.status} ${JSON.stringify(bad.json)})`);
     const get405 = await fetch(`${base}/api/results/2026-12-20-abcde`, { method: 'GET' });
     check(get405.status === 405, 'GET on a result\'s API: 405');
+}
+{
+    // The processor by CPUID and the card's PCI ids: taken, shown on the page.
+    const doc = normal();
+    Object.assign(doc.computer, { cpu_vendor: 'AuthenticAMD', cpu_family: 25, cpu_model: 33, cpu_stepping: 2, gpu_vendor_id: 0x10de, gpu_device_id: 0x2882, refresh_hz: 240 });
+    doc.segments[0].cpu_stages = { update: 0.35, wait: 1.2, prepare: 0.65, submit: 0.31, join: 0.01 };
+    const r = await post(JSON.stringify(doc));
+    check(r.status === 201, `the ids taken (got ${r.status} ${JSON.stringify(r.json)})`);
+    const page = await (await fetch(`${base}/r/${r.json.id}`)).text();
+    check(page.includes('10DE:2882') && page.includes('AuthenticAMD, семейство 25, модель 33, степпинг 2'), 'the ids on the page');
+    check(page.includes('240 Гц'), 'the monitor on the page');
+    check(!page.includes('по очереди') && !page.includes('Диагностика'), 'an ordinary result: no diagnostics');
+    check(page.includes('ожидание картинки окна 1,20 · подготовка 0,65 · обновление сцены 0,35 · отправка и показ 0,31') && !page.includes('ожидание потоков'),
+        'the CPU\'s stages on the page, the longest first, the tiny ones left out');
+}
+{
+    // The processor and the video card by turns: the part's line and the
+    // run's diagnostics (a frame of 24.6 ms of 13.0 + 12.7).
+    const doc = normal();
+    Object.assign(doc.segments[0].summary, { fps: 40.7, cpu_ms: 12.98, gpu_ms: 12.67, wait_ms: 11.5 });
+    const r = await post(JSON.stringify(doc));
+    const page = await (await fetch(`${base}/r/${r.json.id}`)).text();
+    check(page.includes('работают по очереди: кадр 24,6 мс ≈ процессор 13,0 + видеокарта 12,7 мс') && page.includes('Диагностика:'), 'by turns marked');
 }
 {
     // A path in a name is taken out, and the stored JSON has it no more.
