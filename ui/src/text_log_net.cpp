@@ -94,6 +94,7 @@ constexpr TextPair texts[] = {
     {"net: the server offers positions by UDP on port %u: trying", "сеть: сервер предлагает позиции по UDP на порту %u: пробуем"},
     {"net: the server offers positions by UDP on port %u: no UDP socket", "сеть: сервер предлагает позиции по UDP на порту %u: нет UDP-сокета"},
     {"net: our train %u is back on the track", "сеть: наш поезд %u снова на пути"},
+    {"net: our train %u back running at %.0f km/h", "сеть: наш поезд %u снова в движении, %.0f км/ч"},
     {"net: our train %u deleted", "сеть: наш поезд %u удалён"},
     {"net: our train %u taken off the track: kept to be put back", "сеть: наш поезд %u снят с пути: сохранён, чтобы поставить обратно"},
     {"net: train %u deleted", "сеть: поезд %u удалён"},

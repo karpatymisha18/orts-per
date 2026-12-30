@@ -1240,6 +1240,117 @@ void focus_pause(const fs::path& folder) {
 // memory instead of "video memory 1.0 of 0.1 GB", a laptop's power, the
 // driver's version, the route's version; kept in the files, in the line for
 // a program, out of the upload (notes there).
+// The frames held to the monitor by the video card's settings (2026-12-23):
+// the FPS at its refresh rate or a whole part of it, the processor and the
+// video card idle for much of the frame.
+void vsync_marks(const fs::path& folder) {
+    set_ui_language(openrts::ui::UiLanguage::english);
+    const auto held = [](const double fps, const double busy_ms, const int hz) {
+        auto r = sample_result("", fps);
+        r.refresh_hz = hz;
+        r.cpu_ms = busy_ms * 0.8;
+        r.gpu_ms = busy_ms;
+        return r;
+    };
+    check(!vsync_capped(sample_result("", 240.0)), "the monitor not known: no mark");
+    check(!vsync_capped(held(240.0, 3.9, 240)), "busy for most of the frame: the card's own pace, no mark");
+    check(vsync_capped(held(240.0, 1.5, 240)), "at the refresh rate, idle: marked");
+    check(vsync_capped(held(225.0, 1.5, 240)), "a variable refresh's cap a little below: marked");
+    check(vsync_capped(held(120.0, 3.0, 240)), "half the refresh rate: marked");
+    check(!vsync_capped(held(300.0, 1.5, 240)), "faster than the monitor: no mark");
+    check(!vsync_capped(held(190.0, 1.5, 240)), "between: no mark");
+    auto no_timers = held(240.0, 1.5, 240);
+    no_timers.gpu_ms = 0.0;
+    check(!vsync_capped(no_timers), "without the card's timers: no mark");
+    auto r = held(240.0, 1.5, 240);
+    r.notes.emplace_back(vsync_note);
+    const BenchmarkRun run{.full = false, .ab = false, .seconds = 90, .segments = {r}};
+    const auto message = benchmark_discord_text(run);
+    check(message.find("vertical sync") != std::string::npos && message.find("The monitor: 240 Hz.") != std::string::npos, "said: " + message);
+    set_ui_language(openrts::ui::UiLanguage::russian);
+    check(benchmark_discord_text(run).find("Монитор: 240 Гц.") != std::string::npos, "in Russian");
+    set_ui_language(openrts::ui::UiLanguage::english);
+    BenchmarkRun full = full_run();
+    full.segments.front().refresh_hz = 144;
+    full.segments.front().gpu_ms = 1.0;
+    full.segments.front().cpu_ms = 1.0;
+    std::vector<float> frames(400, static_cast<float>(1000.0 / 144.0));
+    full.segments.front().frames = summarise_frames(frames);
+    check(benchmark_discord_text(full).find("held at 144 Hz") != std::string::npos, "the full one's part marked");
+    // Kept in the files and sent, with its note.
+    const auto file = folder / "bench-20261223-200000.txt";
+    check(write_benchmark_files(file, run), "written");
+    const auto summary = read_benchmark_summary(file);
+    check(summary && summary->segments.front().refresh_hz == 240 && vsync_capped(summary->segments.front()), "the text file keeps it");
+    const auto json = read_benchmark_json(benchmark_sibling(file, ".json"));
+    check(json && json->segments.front().refresh_hz == 240, "the JSON keeps it");
+    const auto upload = benchmark_upload_json(benchmark_json(run));
+    check(upload && upload->find("\"refresh_hz\": 240") != std::string::npos && upload->find(vsync_note) != std::string::npos, "the upload: the rate, the note");
+}
+
+// The processor as it reports itself (CPUID) and the video card's PCI ids:
+// kept in the files and sent.
+void hardware_ids(const fs::path& folder) {
+#if defined(_M_X64) || defined(_M_IX86) || defined(__x86_64__) || defined(__i386__)
+    const auto here = computer_info();
+    check(!here.cpu.empty() && !here.cpu_vendor.empty() && here.cpu_family > 0, "this processor's CPUID: " + here.cpu_vendor + " " + here.cpu);
+    check(here.cpu.front() != ' ' && here.cpu.back() != ' ', "its name without padding");
+#endif
+    auto r = sample_result("", 120.0);
+    r.cpu_vendor = "AuthenticAMD";
+    r.cpu_family = 25;
+    r.cpu_model = 33;
+    r.cpu_stepping = 2;
+    r.gpu_vendor_id = 0x10DE;
+    r.gpu_device_id = 0x2882;
+    const BenchmarkRun run{.full = false, .ab = false, .seconds = 90, .segments = {r}};
+    const auto file = folder / "bench-20261223-210000.txt";
+    check(write_benchmark_files(file, run), "written");
+    const auto same = [](const BenchmarkResult& got) {
+        return got.cpu_vendor == "AuthenticAMD" && got.cpu_family == 25 && got.cpu_model == 33 && got.cpu_stepping == 2 && got.gpu_vendor_id == 0x10DE &&
+               got.gpu_device_id == 0x2882;
+    };
+    const auto summary = read_benchmark_summary(file);
+    check(summary && same(summary->segments.front()), "the text file keeps them");
+    const auto json = read_benchmark_json(benchmark_sibling(file, ".json"));
+    check(json && same(json->segments.front()), "the JSON keeps them");
+    const auto upload = benchmark_upload_json(benchmark_json(run));
+    check(upload && upload->find("\"cpu_vendor\": \"AuthenticAMD\"") != std::string::npos && upload->find("\"gpu_device_id\": 10370") != std::string::npos,
+          "in the upload");
+}
+
+// The CPU's frame by its stages: each one's mean over the measure, kept in
+// the files and sent.
+void cpu_stages(const fs::path& folder) {
+    BenchmarkRecorder recorder(1);
+    recorder.set_stage_names({"update", "prepare", "submit"});
+    const std::array<double, 3> first{0.5, 2.0, 1.0}, second{1.5, 4.0, 3.0};
+    double now = 0.0;
+    recorder.frame({.now = now, .loaded = true, .frame_ms = 10.0f});
+    for (int i = 0; i < 400 && recorder.phase() != BenchmarkRecorder::Phase::done; ++i) {
+        now += 0.01;
+        const bool measuring = recorder.phase() == BenchmarkRecorder::Phase::measuring;
+        recorder.frame({.now = now, .loaded = true, .frame_ms = 10.0f, .cpu_ms = 4.0, .stage_ms = measuring && (i % 2) ? std::span<const double>(second)
+                                                                                                                             : std::span<const double>(first)});
+    }
+    BenchmarkResult r = sample_result("", 100.0);
+    recorder.fill(r, 0);
+    check(r.cpu_stages.size() == 3 && r.cpu_stages[1].first == "prepare" && r.cpu_stages[1].second > 2.0 && r.cpu_stages[1].second < 4.0,
+          "the stages' means over the measure");
+    const BenchmarkRun run{.full = false, .ab = false, .seconds = 1, .segments = {r}};
+    const auto file = folder / "bench-20261223-220000.txt";
+    check(write_benchmark_files(file, run), "written");
+    const auto same = [&](const BenchmarkResult& got) {
+        return got.cpu_stages.size() == 3 && got.cpu_stages[2].first == "submit" && std::abs(got.cpu_stages[2].second - r.cpu_stages[2].second) < 0.001;
+    };
+    const auto summary = read_benchmark_summary(file);
+    check(summary && same(summary->segments.front()), "the text file keeps them");
+    const auto json = read_benchmark_json(benchmark_sibling(file, ".json"));
+    check(json && same(json->segments.front()), "the JSON keeps them");
+    const auto upload = benchmark_upload_json(benchmark_json(run));
+    check(upload && upload->find("\"cpu_stages\": { \"update\": ") != std::string::npos, "sent");
+}
+
 void computer_facts(const fs::path& folder) {
     set_ui_language(openrts::ui::UiLanguage::english);
     auto r = sample_result("", 6.2);
@@ -1414,6 +1525,9 @@ int main() {
     focus_marks(folder);
     focus_pause(folder);
     computer_facts(folder);
+    vsync_marks(folder);
+    hardware_ids(folder);
+    cpu_stages(folder);
     scenes_and_route();
     foreign_gpu(folder);
     settings_kept(folder);
