@@ -424,6 +424,13 @@ std::optional<ImRect> object_box(const Layout& layout, const Geometry& g, const 
             return ImRect{p - ImVec2{LW * 2.4f, LW * 2.4f}, p + ImVec2{LW * 2.4f, LW * 2.4f}};
         }
         return std::nullopt;
+    case PickKind::crossing:
+        for (const auto& crossing : layout.crossings) if (std::to_string(crossing.uid) == pick.key) {
+            const ImVec2 p = g.to_screen(crossing.at);
+            const float radius = std::max(4.0f, LW * 1.4f);
+            return ImRect{p - ImVec2{radius, radius}, p + ImVec2{radius, radius}};
+        }
+        return std::nullopt;
     case PickKind::train:
         if (const auto it = g.train_boxes.find(pick.key); it != g.train_boxes.end())
             return ImRect{it->second.Min - ImVec2{2, 2}, it->second.Max + ImVec2{2, 2}};
@@ -1040,6 +1047,12 @@ Geometry draw(ImDrawList* list, const ImRect& rect, const Layout& layout, const 
     if (interaction) {
         const ImVec2 mouse = ImGui::GetIO().MousePos;
         if (rect.Contains(mouse)) {
+            for (const auto& crossing : layout.crossings) {
+                const ImVec2 p = G(crossing.at);
+                const float radius = std::max(7.0f, U * 0.42f);
+                const ImRect b{p - ImVec2{radius, radius}, p + ImVec2{radius, radius}};
+                if (!hovered && b.Contains(mouse)) hovered = Pick{PickKind::crossing, std::to_string(crossing.uid)};
+            }
             for (const auto& [k, b] : g.train_boxes)
                 if (!hovered && b.Contains(mouse)) hovered = Pick{PickKind::train, k};
             for (const auto& [k, b] : g.signal_boxes)
