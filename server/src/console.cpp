@@ -303,7 +303,7 @@ namespace {
 NewTrain made_train(ConsistTrain made, const std::uint32_t number) {
     bool passenger = false, freight = false;
     for (const auto& car : made.cars) {
-        passenger = passenger || car.definition->kind == formats::WagonKind::passenger;
+        passenger = passenger || formats::carries_passengers(*car.definition);
         freight = freight || car.definition->kind == formats::WagonKind::freight;
     }
     NewTrain train;

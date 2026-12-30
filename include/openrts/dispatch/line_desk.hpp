@@ -102,6 +102,7 @@ private:
     void take_mark(std::uint64_t id);
     void mark_windows();
     void show_station(const std::string& name);
+    void draw_sheet(const Fonts& fonts);
     [[nodiscard]] std::string mark_card(const signalling::GraphMark& mark) const;
     [[nodiscard]] bool may_take(const signalling::GraphMark& mark) const;
     Client& client_;
@@ -118,6 +119,8 @@ private:
     // A mark's card is open (a click on it).
     std::uint64_t card_ = 0;
     bool card_open_ = false;
+    // A train's card is open (a click on its thread): its number.
+    std::string sheet_;
 };
 
 class SelectorDesk {

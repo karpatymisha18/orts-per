@@ -55,7 +55,7 @@ constexpr const char* usage =
     "                      [--season spring|summer|autumn|winter] [--weather clear|snow|rain|storm] [--time HH:MM]\n"
     "                      [--no-admit] [--data <folder>] [--dispatcher-password <text>]\n"
     "                      [--discord-join] [--public-address <host:port>] [--max-players <n>] [--autosave <minutes>]\n"
-    "                      [--no-fast-positions] [--udp-positions] [--client-runs-trains] [--physical-air] [--no-derail] [--no-voice] [--record-voice] [--run <seconds>] [--command \"<line>\"]... [--no-window]\n"
+    "                      [--no-fast-positions] [--udp-positions] [--server-runs-trains] [--physical-air] [--no-derail] [--no-voice] [--record-voice] [--run <seconds>] [--command \"<line>\"]... [--no-window]\n"
     "                      [--protocol 1|2] [--mod <id>]... [--no-mod-watch] [--mods-folder <folder>]\n"
     "                      [--silence-limit <seconds>] [--packet-dump-keep <n>] [--proxy-protocol <address>[,<address>...]]\n"
     "                      [--native-modules] [--native-module <sha256>]...\n"
@@ -69,13 +69,13 @@ constexpr const char* usage =
     "              at --public-address (else the address each one connected to)\n"
     "  --max-players  places: a new player beyond so many is refused (0, as by default: no limit)\n"
     "  --no-fast-positions  openRTS players send their trains' positions as RTS, every 1.5 s, not 10 times a second\n"
-    "  --client-runs-trains each openRTS player's game runs the train given to him (its physics and DLLs), as before\n"
-    "                      v0.74.0; by default the server runs them, the players at the controls as its helpers\n"
+    "  --server-runs-trains the server runs the trains it gives openRTS players (their physics and DLLs), the players\n"
+    "                      at the controls as its helpers; by default each player's game runs its own (--client-runs-trains)\n"
     "  --physical-air       (experimental) the trains the server runs take the physical air: the pipe, the 395 and\n"
     "                      the cars' ВР 483, 292 and ЭВР 305 of parts (docs/pneumatics.md)\n"
     "  --no-derail          no train the server runs comes off the rails (its own, TRAFFIC, nobody's cars), not on a\n"
     "                      curve too fast nor at a hard hit: for routes whose limits do not match their curves; a train\n"
-    "                      a player's openRTS runs (--client-runs-trains) derails as before\n"
+    "                      a player's openRTS runs (the default, without --server-runs-trains) derails as before\n"
     "  --udp-positions      experimental: those positions by UDP (the same port number) where it gets through\n"
     "  --no-voice           no voice between openRTS players and dispatchers (the text chat stays)\n"
     "  --protocol 1|2       the network protocol: 2, openRTS's protocol v2 (openRTS v0.72.0 and newer; the default);\n"
@@ -108,7 +108,8 @@ constexpr const char* usage =
     "  --run      stop after so many seconds (tests); --command runs a console line at start\n"
     "  players get their trains from the dispatcher at the server's console\n"
     "  the journal: <data>/server_logs/server_<date>_<time>.log, a crash's report in it and crash_<date>_<time>.dmp beside it\n"
-    "  --crash-test access|exception|thread|stack|abort  crashes so on purpose (a check of the crash report)\n";
+    "  --crash-test access|exception|thread|stack|abort  crashes so on purpose (a check of the crash report);\n"
+    "               window: the window's picture fails once the server is up (the server goes on)\n";
 
 #ifdef _WIN32
 std::string narrow(const std::wstring_view text) {
@@ -219,7 +220,9 @@ int main(int argc, char** argv) {
     bool discord_join = false;
     bool fast_positions = true;
     bool udp_positions = false;
-    bool server_runs_trains = true;
+    // Off by default again since 2026-12-23: the trains' DLLs run on the
+    // server gave many bugs (v0.74.0 - 0.76.1 had it on).
+    bool server_runs_trains = false;
     bool physical_air = false;
     bool derailment = true; // --no-derail: off
     bool voice = true;
@@ -269,9 +272,9 @@ int main(int argc, char** argv) {
                 return 2;
             }
             protocol = value == "1" ? 1 : 2;
-        } else if (a == "--server-runs-trains") { // the default since 2026-12-14
+        } else if (a == "--server-runs-trains") {
             server_runs_trains = true;
-        } else if (a == "--client-runs-trains") {
+        } else if (a == "--client-runs-trains") { // the default again since 2026-12-23
             server_runs_trains = false;
         } else if (a == "--physical-air") {
             physical_air = true;
@@ -389,11 +392,12 @@ int main(int argc, char** argv) {
     server::server_log(trf("openRTS server %s started: %s", core::version_text().c_str(), server::shown_command_line(args).c_str()));
     server::server_log(trf("this computer: %u processors; memory %s", std::thread::hardware_concurrency(), server::process_status().c_str()));
     server::log_power_throttling();
-    if (!crash_kind.empty()) crash_test(crash_kind);
+    if (!crash_kind.empty() && crash_kind != "window") crash_test(crash_kind);
 #ifdef OPENRTS_SERVER_WINDOW
     // The window (as rts_server.exe: its start form, then its map console),
     // unless the console is asked for or a test runs it.
-    if (!no_window && run_for < 0.0) return server::run_server_window(settings, commands, capture, capture_at, {root_given, port_given, password_given});
+    if (!no_window && run_for < 0.0) return server::run_server_window(settings, commands, capture, capture_at,
+                                         {.root = root_given, .port = port_given, .password = password_given, .break_picture = crash_kind == "window"});
 #endif
     if (route_name.empty()) {
         std::cerr << usage;

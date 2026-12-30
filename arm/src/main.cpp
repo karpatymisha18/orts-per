@@ -39,6 +39,7 @@
 #include <openrts/core/user_data.hpp>
 #include <openrts/formats/png_file.hpp>
 #include <openrts/platform/power_throttling.hpp>
+#include <openrts/ui/layout.hpp>
 #include <openrts/ui/text.hpp>
 
 #ifdef _WIN32
@@ -347,6 +348,7 @@ int run(const Options& o) {
                 io.DisplaySize = {static_cast<float>(o.width), static_cast<float>(o.height)};
                 io.DisplayFramebufferScale = {1.0f, 1.0f};
             }
+            openrts::ui::narrow_collapsed_windows();
             ImGui::NewFrame();
             const double now = glfwGetTime();
             // --live: the simulator's time runs as in a window, the picture is taken after it.

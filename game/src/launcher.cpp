@@ -995,6 +995,24 @@ struct Launcher::State {
             std::sort(paths.begin(), paths.end(), [](const formats::TrainPath& a, const formats::TrainPath& b) {
                 return lower(a.name.empty() ? a.file : a.name) < lower(b.name.empty() ? b.file : b.name);
             });
+            // The paths Track control saved (user_paths/<route>), after the route's own, as the game
+            // names them: «user/<file>» (testers 2026-12-24: only PATHS was listed here).
+            std::vector<formats::TrainPath> saved;
+            std::error_code error;
+            const auto folder_of_saved = viewer::user_data_directory() / "user_paths" / from_utf8(routes[static_cast<std::size_t>(route)]);
+            if (std::filesystem::is_directory(folder_of_saved, error)) {
+                for (const auto& entry : std::filesystem::directory_iterator(folder_of_saved, error)) {
+                    if (entry.path().extension() != ".pat") continue;
+                    std::ifstream input(entry.path(), std::ios::binary);
+                    const std::string bytes((std::istreambuf_iterator<char>(input)), {});
+                    auto p = formats::parse_train_path(bytes);
+                    if (!p.ok()) continue;
+                    p.file = "user/" + utf8(entry.path().stem());
+                    saved.push_back(std::move(p));
+                }
+            }
+            std::sort(saved.begin(), saved.end(), [](const formats::TrainPath& a, const formats::TrainPath& b) { return lower(a.file) < lower(b.file); });
+            for (auto& p : saved) paths.push_back(std::move(p));
         }
     }
 
@@ -1577,7 +1595,7 @@ void Launcher::State::draw_single(const float height) {
                 if (ImGui::Selectable(tr("(the route's first path)"), path < 0)) path = -1;
                 for (std::size_t i = 0; i < paths.size(); ++i) {
                     const auto& p = paths[i];
-                    const auto label = (p.name.empty() ? p.file : p.name) + "##" + p.file;
+                    const auto label = (p.name.empty() || p.file.starts_with("user/") ? p.file : p.name) + "##" + p.file;
                     if (ImGui::Selectable(label.c_str(), path == static_cast<int>(i))) path = static_cast<int>(i);
                     if (ImGui::IsItemHovered() && !p.start.empty()) ImGui::SetTooltip("%s -> %s (%s)", p.start.c_str(), p.end.c_str(), p.file.c_str());
                 }
@@ -2957,6 +2975,22 @@ void Launcher::State::draw_benchmark(const float height) {
                     std::string text = std::string(tr(viewer::foreign_load_note)) + " ";
                     if (run.full) text += viewer::benchmark_segment_short(*loaded) + ": ";
                     text += viewer::foreign_load_text(loaded->foreign_gpu, true);
+                    warning(text.c_str());
+                }
+            }
+            // The frames held to the monitor by the video card's settings
+            // (benchmark.hpp: vsync_capped): the parts held.
+            {
+                std::string parts;
+                const viewer::BenchmarkResult* held = nullptr;
+                for (const auto& part : run.segments) {
+                    if (!viewer::vsync_capped(part)) continue;
+                    if (!held) held = &part;
+                    if (run.full) parts += (parts.empty() ? "" : ", ") + viewer::benchmark_segment_short(part);
+                }
+                if (held) {
+                    std::string text = std::string(tr(viewer::vsync_note)) + " " + viewer::trf("The monitor: %d Hz.", held->refresh_hz);
+                    if (run.full) text += " " + viewer::trf("The parts held: %s", parts.c_str());
                     warning(text.c_str());
                 }
             }
