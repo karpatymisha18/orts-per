@@ -134,6 +134,9 @@ struct ServerOptions {
     // game never mixes them: in protocol 2 an RTS login is refused (0x4705).
     // The TCP side is set to the same (TcpServer::set_protocol).
     int protocol = 1;
+    // Use compact protocol-v2 junction resynchronisation packages when the peer supports them.
+    // Legacy RTS clients and older protocol-v2 revisions keep receiving the individual packages.
+    bool lean_sending = true;
     // Where the talks are recorded (VoiceRecorder: an Ogg Opus file each
     // and talks.csv); empty: not recorded. The players are told
     // (openrts_feature_voice_recorded, a server line in the chat).
