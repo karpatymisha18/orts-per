@@ -1632,7 +1632,8 @@ void draw_graph(GraphView& view, Context& context, const ImVec2 size) {
         list->AddRect(p, {p.x + w, p.y + 18.0f}, col, 3.0f);
         list->AddText(faces.small_bold.font, faces.small_bold.size, {p.x + 5.0f, std::floor(p.y + (18.0f - faces.small_bold.size) / 2)}, col, words.c_str());
     } else if (train_under >= 0 && alarm_under < 0) {
-        train_card_tip(view.trains[static_cast<std::size_t>(train_under)], faces, nullptr);
+        // Its card opens by a click, in a window of the console's (testers 2026-12-22: none under the
+        // pointer); the hand is set above.
     } else if (!view.hover.empty()) {
         // A script's pointer: the card of that train beside the end of its thread.
         for (std::size_t i = 0; i < view.trains.size(); ++i) {

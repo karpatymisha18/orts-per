@@ -77,7 +77,8 @@ struct GraphTrain {
     GraphThread actual;   // thick, in the kind's colour; grows as the train runs
     GraphThread forecast; // dashed, from where the actual ends
     std::optional<GraphLabel> label; // none: found by draw_graph (the middle of what is seen, clear of the others)
-    // Its card beside the pointer over its thread or number: a title and rows of a label and a value.
+    // Its card beside a script's pointer (GraphView::hover; a click opens the console's own card
+    // window): a title and rows of a label and a value.
     std::string card_title;
     std::vector<std::pair<std::string, std::string>> card;
     // And the card's «Расписание» block (client.hpp, TrainCard::schedule): a row a station, nine cells.
