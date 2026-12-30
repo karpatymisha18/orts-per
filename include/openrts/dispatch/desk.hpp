@@ -22,6 +22,7 @@
 #include <openrts/dispatch/console.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -57,6 +58,10 @@ public:
     void draw(const Fonts& fonts, double time, bool bar = true);
     // Server-owned crossing lamps are overlaid after the local interlocking state is built.
     void set_crossing_states(std::map<std::uint32_t, std::uint8_t> states) { crossing_states_ = std::move(states); }
+    // The network host supplies the sender for package 0x45D6. The server
+    // remains authoritative and returns state through set_crossing_states().
+    using CrossingCommandSender = std::function<void(std::uint32_t, std::uint8_t)>;
+    void set_crossing_command_sender(CrossingCommandSender sender) { crossing_command_sender_ = std::move(sender); }
 
     [[nodiscard]] signalling::StationId station() const noexcept { return station_; }
     [[nodiscard]] bool commands() const { return client_.commands(station_); }
@@ -178,6 +183,7 @@ private:
 
     Client& client_;
     std::map<std::uint32_t, std::uint8_t> crossing_states_;
+    CrossingCommandSender crossing_command_sender_;
     signalling::StationId station_;
     diagram::Layout layout_; // its own copy: the stretches' arrows follow their direction
     Directive directive_ = Directive::train_route;
