@@ -135,7 +135,13 @@ bool SavpePanel::at_stop(const std::size_t i, const double at) const noexcept {
     if (i >= along_.size()) return false;
     const double length = (std::max)(i < lengths_.size() ? lengths_[i] : 0.0, 50.0);
     const double from = along_[i] - length - 20.0 - (i == 0 ? start_reach : 0.0);
-    return at >= from && at <= along_[i] + passed_beyond;
+    return at >= from && at <= along_[i] + beyond(i);
+}
+
+double SavpePanel::beyond(const std::size_t i) const noexcept {
+    if (i + 1 >= along_.size()) return passed_beyond;
+    const double next_from = along_[i + 1] - (std::max)(i + 1 < lengths_.size() ? lengths_[i + 1] : 0.0, 50.0) - 20.0;
+    return std::clamp(next_from - along_[i], passed_least, passed_beyond);
 }
 
 std::optional<std::uint32_t> SavpePanel::take_entered_train() noexcept {
@@ -269,7 +275,7 @@ void SavpePanel::update(const float dt, const SavpePanelInputs& in) {
         since_ = 0.0f;
     }
     // Past the stop it counted to: the count stands at 0 till the next ПУСК.
-    if (counting_ && (target_ >= along_.size() || (in.place && *in.place > along_[target_] + passed_beyond))) counting_ = false;
+    if (counting_ && (target_ >= along_.size() || (in.place && *in.place > along_[target_] + beyond(target_)))) counting_ = false;
     show(in);
 }
 

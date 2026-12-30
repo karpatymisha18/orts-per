@@ -377,6 +377,17 @@ void RealisticAir::reset(const std::vector<CarState>& cars) {
     }
 }
 
+void RealisticAir::set_car_air(const std::size_t car, const CarState& state) {
+    if (car >= air_.size()) return;
+    auto& a = air_[car];
+    a.last_pipe = state.pipe;
+    a.chamber = 0.0f;
+    if (a.type != DistributorKind::vr483) return;
+    a.reference = state.control;
+    a.spool = -1.0f;
+    a.braking = state.cylinder > 0.05f;
+}
+
 void RealisticAir::step(std::vector<CarState>& cars, const AirInputs& inputs, const float dt) {
     const std::size_t n = cars.size();
     if (air_.size() != n) reset(cars);
@@ -429,8 +440,11 @@ void RealisticAir::step(std::vector<CarState>& cars, const AirInputs& inputs, co
             // Each open end through its cock's bore (two when parted with both open).
             const int open_ends = (front_open ? 1 : 0) + (rear_open ? 1 : 0);
             if (open_ends > 0) flow[i] -= (std::min)(static_cast<float>(open_ends) * end_cock_flow(car.pipe) * h, car.pipe * volume[i]);
-            if (car.definition) flow[i] -= car.definition->brakes.train_pipe_leak_rate * volume[i] * h;
-            // Its wear's own leak, as the pipe's pressure drives it.
+            // Its wear's own leak, as the pipe's pressure drives it. The
+            // file's TrainPipeLeakRate is not used, as in RTS (no reader in
+            // rts1.exe): the 2ВЛ60's 3.01 psi/s, 0.2 atm/s, emptied the pipe
+            // in 25 s with no valve holding it (testers 2026-12-22: a cab
+            // entered whose 367 was shut; RTS's held 4.9).
             if (car.wear.pipe_leak > 0.0f) flow[i] -= car.wear.pipe_leak / 60.0f * (car.pipe / 5.0f) * volume[i] * h;
             // The accelerator of a car gone into emergency vents its pipe for
             // a while (not a 292 with its plug at УВ: the accelerator is off).
