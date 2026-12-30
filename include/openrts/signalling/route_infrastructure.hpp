@@ -114,6 +114,7 @@ struct RouteReport {
     std::size_t signals_off_station = 0; // an exit, route or shunting signal outside every station: it stands, no route starts at it
     std::size_t renamed_signals = 0;   // a second «М1» of a station: «М1(2)»
     std::size_t twists = 0;            // ways cut for the routes (a wye, a loop)
+    std::size_t twists_by_names = 0;   // loops whose cut the «Н» and «Ч» signals moved (Builder::turn_by_names)
     std::size_t orientation_classes = 0; // parts of the track nothing ties the directions of
     std::size_t bad_junctions = 0;     // a junction without its three ways: no switch made
     std::size_t slot_errors = 0;       // more than two ways from a point one way: an edge left unjoined
