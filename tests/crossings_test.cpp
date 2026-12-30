@@ -88,6 +88,15 @@ void test_crossing_station_flag_roundtrip() {
               "live train distance survives crossing state network serialization");
         check(decoded->glyph == net::CrossingGlyphKind::railway_crossing,
               "crossing glyph identity survives network serialization");
+        auto legacy_body = net::encode_crossing_state(source);
+        legacy_body.pop_back(); // the pre-glyph 19-byte state packet
+        const auto legacy = net::decode_crossing_state(legacy_body);
+        check(legacy.has_value() && legacy->glyph == net::CrossingGlyphKind::railway_crossing,
+              "legacy state packet receives the default shared glyph");
+        auto invalid_glyph = net::encode_crossing_state(source);
+        invalid_glyph.back() = 0;
+        check(!net::decode_crossing_state(invalid_glyph).has_value(),
+              "unknown crossing glyph identifiers are rejected");
     }
 }
 
