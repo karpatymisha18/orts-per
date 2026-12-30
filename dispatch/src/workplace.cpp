@@ -7,6 +7,7 @@
 #include <openrts/dispatch/desk.hpp>
 #include <openrts/dispatch/line_desk.hpp>
 #include <openrts/dispatch/timetable_desk.hpp>
+#include <openrts/diagram/draw.hpp>
 #include <openrts/dispatch/sounds.hpp>
 #include <openrts/signalling/sim/local_session.hpp>
 #include <openrts/signalling/sim/recording.hpp>
@@ -2169,6 +2170,10 @@ struct Workplace::Impl {
             const std::string searchable = std::to_string(crossing.uid) + " " + state;
             if (!filter.empty() && ui::search_form(searchable).find(filter) == std::string::npos) continue;
             ImGui::PushID(static_cast<int>(crossing.uid));
+            const ImVec2 glyph_at = ImGui::GetCursorScreenPos();
+            diagram::draw_crossing_glyph(ImGui::GetWindowDrawList(), ImVec2(glyph_at.x + 10.0f, glyph_at.y + ImGui::GetTextLineHeight() * 0.5f), 6.0f, crossing.state, true);
+            ImGui::Dummy(ImVec2(24.0f, 1.0f));
+            ImGui::SameLine();
             ImGui::Text("%s #%u", tr("Crossing"), crossing.uid);
             ImGui::SameLine();
             ImGui::TextColored(crossing.state == 2 ? ImVec4(1.0f, 0.25f, 0.20f, 1.0f)
