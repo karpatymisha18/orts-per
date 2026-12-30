@@ -39,6 +39,8 @@ enum CrossingStateFlag : std::uint8_t {
     crossing_route_reserved = 1u << 7,
 };
 
+enum class CrossingGlyphKind : std::uint8_t { railway_crossing = 1 }; // common railway crossing diagram glyph
+
 enum CrossingDirectionFlag : std::uint8_t {
     crossing_even_direction = 1u << 0,
     crossing_odd_direction = 1u << 1,
@@ -53,6 +55,7 @@ struct CrossingStatePacket {
     float barrier_position{};   // 0 open .. 1 closed
     float close_remaining{};
     float approach_distance = -1.0f; // metres; -1 when no approaching train is tracked
+    CrossingGlyphKind glyph = CrossingGlyphKind::railway_crossing;
 };
 
 [[nodiscard]] inline Bytes encode_crossing_command(const CrossingCommand& command) {
@@ -84,6 +87,7 @@ struct CrossingStatePacket {
     w.f32(state.barrier_position);
     w.f32(state.close_remaining);
     w.f32(state.approach_distance);
+    w.u8(static_cast<std::uint8_t>(state.glyph));
     return w.take();
 }
 
@@ -97,8 +101,9 @@ struct CrossingStatePacket {
     out.barrier_position = r.f32();
     out.close_remaining = r.f32();
     if (r.ok() && !r.at_end()) out.approach_distance = r.f32();
+    if (r.ok() && !r.at_end()) out.glyph = static_cast<CrossingGlyphKind>(r.u8());
     if (!r.ok() || !r.at_end() || out.uid == 0 || out.state > 2 ||
-        out.barrier_position < 0.0f || out.barrier_position > 1.0f || out.close_remaining < 0.0f || out.approach_distance < -1.0f)
+        out.barrier_position < 0.0f || out.barrier_position > 1.0f || out.close_remaining < 0.0f || out.approach_distance < -1.0f || out.glyph != CrossingGlyphKind::railway_crossing)
         return std::nullopt;
     return out;
 }
