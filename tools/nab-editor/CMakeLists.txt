@@ -53,5 +53,5 @@ if(WIN32)
     endif()
 
     target_compile_definitions(openrts_nab_editor PRIVATE OPENRTS_NAB_EDITOR_GUI=1)
-    target_link_libraries(openrts_nab_editor PRIVATE openrts_imgui_gl glfw opengl32 shell32 ole32)
+    target_link_libraries(openrts_nab_editor PRIVATE openrts_imgui_gl openrts_diagram_ui glfw opengl32 shell32 ole32)
 endif()
