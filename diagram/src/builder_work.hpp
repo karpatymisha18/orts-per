@@ -8,8 +8,13 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <limits>
+#include <memory>
+#include <optional>
+#include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace openrts::diagram::detail {
@@ -164,10 +169,26 @@ struct Work {
         int row = 0;
         std::string text;
         double width = 0.0; // columns
+        bool below = false; // under its line: a platform's bar over it (labels_off_platforms)
     };
     std::vector<TrackLabel> track_labels;
     std::vector<std::pair<int, int>> row_edits;    // unit, amount
     std::vector<std::pair<std::uint32_t, int>> column_edits; // node, amount
+    bool keep_blocks = false; // a node's block on its row kept whole (columns.cpp)
+    // Every numbered track at the station's scale (columns.cpp; build.cpp sets it for the
+    // finished drawing's last solution only).
+    bool length_rule = false;
+    // On a console's layout (build.cpp sets it for the last solution): its labels over one another
+    // in its window on the drawing as the columns stand; each try of the length rule kept only where
+    // this does not grow, as its faults.
+    std::function<std::size_t(Work&)> label_pairs;
+    // The labels' order along each row the finished drawing's columns were solved with (build.cpp).
+    std::vector<double> column_order;
+    // A track's labels on the side of its line with no platform's bar near it (labels.cpp,
+    // label_items; build.cpp keeps it where the drawing has no more faults so): by the slice's
+    // signal, drawn on the other side of its track.
+    bool labels_off_platforms = false;
+    std::vector<char> signal_other_side;
     std::vector<std::string> label_edits_track;   // by slice track: its text, empty none
     std::vector<std::pair<std::string, std::string>> label_edits_exit; // beyond, text
     std::vector<std::pair<std::string, std::string>> section_names;   // the builder's name, the author's
@@ -184,6 +205,40 @@ struct Work {
         double strength = 0.0;
     };
     std::vector<Relation> relations;
+    // A unit that came out on a cut's row past the cut and was moved off it (rows.cpp): the cut, the unit.
+    std::vector<std::pair<std::uint32_t, int>> past_cut;
+    // Lines that may step a row (rows.cpp, build.cpp's second way of the rows): with soft_joins
+    // a line is not joined through a dead end's tail or a piece that curves away; the two units
+    // as (the tail's or the curve's, the line's), the first drawn on the second's row where its
+    // relations allow.
+    bool soft_joins = false;
+    std::vector<std::pair<int, int>> soft_links;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> soft_link_runs; // by soft_links: their runs
+    // Runs joined all the same (build.cpp: the line stepped too many rows there), either order.
+    std::set<std::pair<std::uint32_t, std::uint32_t>> joined_runs;
+    // A platform of the slice's (by Slice::platforms; rows.cpp, platform_sides): the side of
+    // its track it stands on, found on the ground (+1 left of the way s grows, drawn above the
+    // track; -1 right, below; 0 not known: room on neither side, or the same on both), the
+    // ground's room that way (metres to the next track), its track's unit, its stretch along s.
+    struct PlatformPlace {
+        int side = 0;
+        double room = 0.0;
+        int unit = -1;
+        double s_lo = 0.0, s_hi = 0.0;
+        // Its bar (rows.cpp, place_platforms; after the rows): the row of its track's line it is
+        // drawn along, its bar's lower and upper edge (rows, y up), its island (-1: a side
+        // platform; else the island's number: the bars of one drawn as one line).
+        bool placed = false;
+        int row = 0;
+        double y0 = 0.0, y1 = 0.0;
+        int island = -1;
+    };
+    std::vector<PlatformPlace> platform_places;
+    // The pairs of edges (the lower first) whose lines cross on site (crossings.cpp,
+    // real_crossing_edges). The plan's lines and the edges' ends stay as prepare() made them, so
+    // build.cpp works them out once and every count_crossings of the station's drawings reads
+    // them (null: count_crossings works them out itself).
+    std::shared_ptr<const std::set<std::pair<std::uint32_t, std::uint32_t>>> real_edge_pairs;
     std::vector<std::vector<std::uint32_t>> adjacent; // node -> edges
     std::vector<bool> placed;                       // a node's row is known
     Report* report = nullptr;
@@ -213,6 +268,27 @@ void find_runs(Work& w);
 // geometry, told from a scissors crossover by which pieces go straight on).
 void find_slips(Work& w);
 void assign_rows(Work& w);
+// The rows' empty rows between neighbours: over the relations, (the empty rows between the
+// two)² / (1 + metres across / 6)², as the rows' descent weighs them.
+// rows_from: the rows taken from that work's units instead, unit by unit through their runs
+// (the same slice's other way of the rows, measured on these relations).
+[[nodiscard]] double row_energy(const Work& w, const Work* rows_from = nullptr);
+// Each platform's side of its track and its unit (Work::platform_places): after the units.
+void platform_sides(Work& w);
+// Each platform's bar (Work::PlatformPlace's placed .. island): after the rows and their edits.
+void place_platforms(Work& w);
+// A platform's gap, its line and the next line on its side, at most two rows where a block of
+// units moved a row closes it (after the rows; dispatchers 2026-12-24): the gaps over two rows
+// on the rows found, the blocks moved, the gaps left over two rows; the rows with the gaps
+// closed where a block moved (nullopt: none moved).
+struct PlatformGapMoves {
+    std::size_t wide = 0, moves = 0, left = 0;
+};
+// The platforms' gaps two rows at most; with island_most 1 an island's (two platforms facing
+// each other from both lines) one row at most (rows.cpp).
+[[nodiscard]] std::optional<Work> close_platform_gaps(const Work& w, PlatformGapMoves& moves, int island_most = 2);
+// The islands' platforms on the rows as they stand whose gap is over one row (rows.cpp).
+[[nodiscard]] std::size_t wide_islands(const Work& w);
 void apply_row_edits(Work& w);
 void place_free_nodes(Work& w);
 // With `level_branches`, a switch's branch that keeps its row leaves it
@@ -225,6 +301,9 @@ struct Polyline {
     std::vector<Point> points;
 };
 [[nodiscard]] std::vector<Polyline> drawn_edges(const Work& w);
+// The pairs of edges (the lower first) whose lines cross on site: the plan's lines, the same for
+// every drawing of the station (Work::real_edge_pairs).
+[[nodiscard]] std::set<std::pair<std::uint32_t, std::uint32_t>> real_crossing_edges(const Work& w);
 void count_crossings(const Work& w, Report& report);
 
 // columns.cpp
@@ -237,6 +316,14 @@ void assign_columns(Work& w, const std::vector<double>* order = nullptr);
 [[nodiscard]] bool has_descender(std::string_view text);
 void label_items(Work& w);
 [[nodiscard]] double signal_head_px(std::size_t lenses, double unit);
+// A label's name in overlapping_labels: a signal's by its name and place, a track's number by its
+// section, text and row (a park's view slides it along its line).
+[[nodiscard]] std::string signal_label_id(const SignalGlyph& s);
+[[nodiscard]] std::string switch_label_id(const SwitchGlyph& s);
+[[nodiscard]] std::string track_label_id(const Label& l);
+// The pairs of overlapping texts count_labels counts, by their labels' names (a switch's number by
+// its number and place, a section's "c", a neighbour's name "e" and its text).
+[[nodiscard]] std::vector<std::pair<std::string, std::string>> overlapping_labels(const Layout& layout, const LabelView& view);
 
 // edits.cpp
 void read_edits(Work& w, std::span<const Edit> edits, Report& report);

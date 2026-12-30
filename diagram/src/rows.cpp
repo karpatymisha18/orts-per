@@ -433,6 +433,477 @@ void find_slips(Work& w) {
     }
 }
 
+double row_energy(const Work& w, const Work* rows_from) {
+    // A unit's row: its own, or the other way's unit's that holds its first run.
+    const auto row_of = [&](const int u) {
+        const auto& U = w.units[static_cast<std::size_t>(u)];
+        if (rows_from && !U.runs.empty() && U.runs.front() < rows_from->runs.size()) {
+            const int o = rows_from->runs[U.runs.front()].unit;
+            if (o >= 0 && static_cast<std::size_t>(o) < rows_from->units.size()) return rows_from->units[static_cast<std::size_t>(o)].row;
+        }
+        return U.row;
+    };
+    double sum = 0.0;
+    for (const auto& r : w.relations) {
+        const int gap = row_of(r.above) - row_of(r.below) - 1;
+        if (gap > 0) sum += static_cast<double>(gap) * gap / std::pow(1.0 + r.distance / 6.0, 2.0);
+    }
+    return sum;
+}
+
+// Each platform's side, from the ground (dispatchers 2026-12-24: «сделаны
+// криво», bars on the wrong side and over the next track): the TDB's items
+// do not say it (Kuban's: the same flags on every one), the room beside the
+// track does. A platform stands where the next track is far: at every 20 m
+// of it the nearest track to its left and to its right (lines within 35° of
+// its own, their nearest point within 15 m along it and 2.5-40 m across);
+// the side whose median room is 7 m or more and the other's less (an island
+// 4 m wide with its clearances, a side platform's edge), or the roomier by
+// half a metre where both have room. Left of the way s grows is above on the
+// diagram (the rows' relations: rows.cpp, unit_point's tangent).
+void platform_sides(Work& w) {
+    const Slice& sl = *w.slice;
+    w.platform_places.assign(sl.platforms.size(), {});
+    struct Seg {
+        std::uint32_t edge;
+        std::array<double, 2> a, b;
+    };
+    std::vector<Seg> segs;
+    for (std::uint32_t e = 0; e < w.edges.size(); ++e) {
+        const auto& L = w.edges[e].line;
+        for (std::size_t i = 1; i < L.size(); ++i) segs.push_back({e, L[i - 1], L[i]});
+    }
+    constexpr double far_away = 1e9;
+    const auto median = [](std::vector<double> v) {
+        if (v.empty()) return far_away;
+        const auto mid = v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2);
+        std::nth_element(v.begin(), mid, v.end());
+        return *mid;
+    };
+    for (std::size_t pi = 0; pi < sl.platforms.size(); ++pi) {
+        const auto& P = sl.platforms[pi];
+        auto& place = w.platform_places[pi];
+        std::vector<double> left, right;
+        std::map<int, double> unit_metres;
+        double s_lo = 1e300, s_hi = -1e300;
+        for (std::uint32_t e = 0; e < w.edges.size(); ++e) {
+            const auto& E = w.edges[e];
+            if (E.a == E.b || E.slice_edge == none || E.line.size() < 2) continue;
+            const auto& se = sl.edges[E.slice_edge];
+            const double pa = se.from + E.from, pb = se.from + E.to; // along the TDB piece at a and b
+            if (std::abs(pb - pa) < 1e-9) continue;
+            double total = 0.0;
+            for (std::size_t i = 1; i < E.line.size(); ++i) total += std::hypot(E.line[i][0] - E.line[i - 1][0], E.line[i][1] - E.line[i - 1][1]);
+            const double sa = w.nodes[E.a].s, sb = w.nodes[E.b].s;
+            const double way = sb >= sa ? 1.0 : -1.0; // s grows along the line (a to b) or against it
+            for (const auto& span : P.spans) {
+                if (span.tdb != se.tdb) continue;
+                const double lo = std::max(span.from, std::min(pa, pb)), hi = std::min(span.to, std::max(pa, pb));
+                if (hi <= lo) continue;
+                const double f0 = (lo - pa) / (pb - pa), f1 = (hi - pa) / (pb - pa); // from a
+                s_lo = std::min({s_lo, sa + (sb - sa) * f0, sa + (sb - sa) * f1});
+                s_hi = std::max({s_hi, sa + (sb - sa) * f0, sa + (sb - sa) * f1});
+                if (E.run != none && w.runs[E.run].unit >= 0) unit_metres[w.runs[E.run].unit] += hi - lo;
+                const int samples = std::max(1, static_cast<int>(std::ceil((hi - lo) / 20.0)));
+                for (int k = 0; k < samples; ++k) {
+                    const double f = std::min(f0, f1) + std::abs(f1 - f0) * (k + 0.5) / samples;
+                    const double d = f * total;
+                    const auto p = along_line(E.line, d);
+                    auto t = unit_vec(along_line(E.line, std::max(0.0, d - 2.0)), along_line(E.line, std::min(total, d + 2.0)));
+                    t = {t[0] * way, t[1] * way};
+                    double to_left = far_away, to_right = far_away;
+                    for (const auto& g : segs) {
+                        if (g.edge == e) continue;
+                        const double dx = g.b[0] - g.a[0], dz = g.b[1] - g.a[1];
+                        const double l = std::hypot(dx, dz);
+                        if (l < 1e-6 || std::abs((dx * t[0] + dz * t[1]) / l) < 0.82) continue; // within 35°
+                        const double along = ((p[0] - g.a[0]) * dx + (p[1] - g.a[1]) * dz) / (l * l);
+                        const double u = along < 0.0 ? 0.0 : along > 1.0 ? 1.0 : along;
+                        const std::array<double, 2> q{g.a[0] + dx * u, g.a[1] + dz * u};
+                        const std::array<double, 2> pq{q[0] - p[0], q[1] - p[1]};
+                        if (std::abs(pq[0] * t[0] + pq[1] * t[1]) > 15.0) continue;
+                        const double c = cross(t, pq);
+                        if (c >= 2.5 && c <= 40.0) to_left = std::min(to_left, c);
+                        if (c <= -2.5 && c >= -40.0) to_right = std::min(to_right, -c);
+                    }
+                    left.push_back(to_left);
+                    right.push_back(to_right);
+                }
+            }
+        }
+        if (unit_metres.empty()) continue;
+        place.unit = std::max_element(unit_metres.begin(), unit_metres.end(), [](const auto& a, const auto& b) { return a.second < b.second; })->first;
+        place.s_lo = s_lo;
+        place.s_hi = s_hi;
+        const double l = median(left), r = median(right);
+        constexpr double room = 7.0; // metres to the next track's centre
+        if (l >= room && r < room) place.side = +1;
+        else if (r >= room && l < room) place.side = -1;
+        else if (l >= room && r >= room && std::abs(l - r) > 0.5) place.side = l > r ? +1 : -1;
+        place.room = place.side > 0 ? l : place.side < 0 ? r : 0.0;
+    }
+}
+
+namespace {
+
+double overlap_of(const double a0, const double a1, const double b0, const double b1) { return std::min(a1, b1) - std::max(a0, b0); }
+
+// Each platform on the rows as they stand (place_platforms, close_platform_gaps): its
+// track's line (its unit's row), its side (platform_sides; a side not known: two such on
+// lines a row apart and overlapping along the station face each other, any other faces
+// the side with no line a row off along it, else the outer side), the rows to the next
+// line that way (0: none; the nearest units overlapping its stretch along s by 10 m or a
+// third of it) and those units.
+struct PlatformFacing {
+    bool valid = false;
+    int row = 0, side = 0;
+    int rows = 0;
+    std::vector<int> faces;
+};
+
+std::vector<PlatformFacing> platform_facing(const Work& w) {
+    const std::size_t P = w.platform_places.size();
+    std::vector<PlatformFacing> f(P);
+    if (P == 0) return f;
+    int lo_all = 1 << 30, hi_all = -(1 << 30);
+    for (const auto& u : w.units) {
+        lo_all = std::min(lo_all, u.row);
+        hi_all = std::max(hi_all, u.row);
+    }
+    const double middle = (lo_all + hi_all) / 2.0;
+    // The rows from `row` to the next line the `way` way along s0..s1 (0: none); its units there.
+    const auto next_line = [&](const int row, const int way, const double s0, const double s1, std::vector<int>* units) {
+        const double need = std::min(10.0, (s1 - s0) / 3.0);
+        int best = 0;
+        for (const auto& u : w.units) {
+            const int d = (u.row - row) * way;
+            if (d <= 0 || (best != 0 && d >= best)) continue;
+            if (overlap_of(u.s_lo, u.s_hi, s0, s1) >= need) best = d;
+        }
+        if (units && best > 0)
+            for (std::size_t u = 0; u < w.units.size(); ++u)
+                if ((w.units[u].row - row) * way == best && overlap_of(w.units[u].s_lo, w.units[u].s_hi, s0, s1) >= need)
+                    units->push_back(static_cast<int>(u));
+        return best;
+    };
+    for (std::size_t i = 0; i < P; ++i) {
+        const auto& pp = w.platform_places[i];
+        if (pp.unit < 0 || static_cast<std::size_t>(pp.unit) >= w.units.size() || pp.s_hi < pp.s_lo) continue;
+        f[i].valid = true;
+        f[i].row = w.units[static_cast<std::size_t>(pp.unit)].row;
+        f[i].side = pp.side;
+    }
+    for (std::size_t i = 0; i < P; ++i)
+        for (std::size_t j = i + 1; j < P; ++j) {
+            const auto& a = w.platform_places[i];
+            const auto& b = w.platform_places[j];
+            if (!f[i].valid || !f[j].valid || a.side != 0 || b.side != 0 || f[i].side != 0 || f[j].side != 0) continue;
+            if (std::abs(f[i].row - f[j].row) != 1 || overlap_of(a.s_lo, a.s_hi, b.s_lo, b.s_hi) <= 0.0) continue;
+            f[i].side = f[j].row > f[i].row ? +1 : -1;
+            f[j].side = -f[i].side;
+        }
+    for (std::size_t i = 0; i < P; ++i) {
+        if (!f[i].valid) continue;
+        const auto& pp = w.platform_places[i];
+        if (f[i].side == 0) {
+            const bool up = next_line(f[i].row, +1, pp.s_lo, pp.s_hi, nullptr) != 1, down = next_line(f[i].row, -1, pp.s_lo, pp.s_hi, nullptr) != 1;
+            f[i].side = up != down ? (up ? +1 : -1) : f[i].row >= middle ? +1 : -1;
+        }
+        f[i].rows = next_line(f[i].row, f[i].side, pp.s_lo, pp.s_hi, &f[i].faces);
+    }
+    return f;
+}
+
+// An island's platform (close_platform_gaps, wide_islands): one facing a platform on the line it
+// faces, which faces back across the same gap, within 30 m of it along the station.
+bool island_at(const Work& w, const std::vector<PlatformFacing>& f, const std::size_t i) {
+    if (!f[i].valid || f[i].rows <= 0) return false;
+    const auto& a = w.platform_places[i];
+    for (std::size_t j = 0; j < f.size(); ++j) {
+        if (j == i || !f[j].valid || f[j].side != -f[i].side || f[j].rows != f[i].rows) continue;
+        const auto& b = w.platform_places[j];
+        if (std::find(f[i].faces.begin(), f[i].faces.end(), b.unit) == f[i].faces.end()) continue;
+        if (overlap_of(a.s_lo, a.s_hi, b.s_lo, b.s_hi) >= -30.0) return true;
+    }
+    return false;
+}
+
+} // namespace
+
+std::size_t wide_islands(const Work& w) {
+    const auto f = platform_facing(w);
+    std::size_t n = 0;
+    for (std::size_t i = 0; i < f.size(); ++i)
+        if (f[i].valid && f[i].rows > 1 && island_at(w, f, i)) ++n;
+    return n;
+}
+
+// Each platform's bar (dispatchers 2026-12-24, «сделаны криво», then: «одна
+// островная - одна линия», no row kept for a bar, the bars in the gaps the
+// rows leave; then «на схеме 3, 4 путь без платформ»: a thin bar alone in the
+// middle of a gap of two rows read as nobody's). Along its track's line, on
+// its side, facing the next line that way (platform_facing). An island: the
+// platforms facing each other from two lines with no line between, two rows
+// apart at most, with every platform on those two lines facing the other
+// within 30 m of them along the station; its bars one bar island_bar thick in
+// the middle of the gap (testers 2026-12-24: «слишком широкие платформы
+// получились посередине, сделай их более узкими»): its edges platform_margin
+// of a row off each line in a gap of one row, 0.72 in a gap of two (where
+// close_platform_gaps could not bring them a row apart). Any other platform a side one, and
+// so is each of an island's in a wider gap (one close_platform_gaps could not
+// close): its bar platform_bar thick, its near edge platform_margin off its
+// line. The labels of a line with a bar near them go to its other side
+// (labels.cpp, label_items).
+void place_platforms(Work& w) {
+    const std::size_t P = w.platform_places.size();
+    if (P == 0) return;
+    const auto facing = platform_facing(w);
+    std::vector<char> valid(P, 0), has_target(P, 0);
+    std::vector<int> side(P, 0), row(P, 0), target(P, 0);
+    for (std::size_t i = 0; i < P; ++i) {
+        auto& pp = w.platform_places[i];
+        pp.placed = false;
+        pp.island = -1;
+        if (!facing[i].valid) continue;
+        valid[i] = 1;
+        row[i] = facing[i].row;
+        side[i] = facing[i].side;
+        if (facing[i].rows > 0) {
+            target[i] = row[i] + side[i] * facing[i].rows;
+            has_target[i] = 1;
+        }
+    }
+    // The platforms facing the same two lines, within 30 m of one another along the station.
+    std::vector<std::size_t> parent(P);
+    std::iota(parent.begin(), parent.end(), std::size_t{0});
+    const auto find = [&](std::size_t x) {
+        while (parent[x] != x) x = parent[x] = parent[parent[x]];
+        return x;
+    };
+    const auto lower = [&](const std::size_t i) { return std::min(row[i], target[i]); };
+    const auto upper = [&](const std::size_t i) { return std::max(row[i], target[i]); };
+    for (std::size_t i = 0; i < P; ++i)
+        for (std::size_t j = i + 1; j < P; ++j) {
+            if (!valid[i] || !valid[j] || !has_target[i] || !has_target[j]) continue;
+            if (lower(i) != lower(j) || upper(i) != upper(j)) continue;
+            const auto& a = w.platform_places[i];
+            const auto& b = w.platform_places[j];
+            if (overlap_of(a.s_lo, a.s_hi, b.s_lo, b.s_hi) >= -30.0) parent[find(i)] = find(j);
+        }
+    // An island where such a group stands on both lines.
+    std::map<std::size_t, std::pair<bool, bool>> lines_of; // the group: on its lower line, on its upper
+    for (std::size_t i = 0; i < P; ++i) {
+        if (!valid[i] || !has_target[i]) continue;
+        auto& on = lines_of[find(i)];
+        (row[i] == lower(i) ? on.first : on.second) = true;
+    }
+    constexpr int widest = 2; // an island's gap, rows (close_platform_gaps)
+    std::map<std::size_t, int> island_of;
+    for (std::size_t i = 0; i < P; ++i) {
+        if (!valid[i]) continue;
+        auto& pp = w.platform_places[i];
+        pp.placed = true;
+        pp.row = row[i];
+        if (has_target[i]) {
+            const auto group = find(i);
+            const auto& on = lines_of[group];
+            if (on.first && on.second && upper(i) - lower(i) <= widest) {
+                const double middle = (lower(i) + upper(i)) / 2.0;
+                pp.y0 = middle - island_bar / 2;
+                pp.y1 = middle + island_bar / 2;
+                pp.island = island_of.try_emplace(group, static_cast<int>(island_of.size())).first->second;
+                continue;
+            }
+        }
+        pp.y0 = side[i] > 0 ? row[i] + platform_margin : row[i] - platform_margin - platform_bar;
+        pp.y1 = pp.y0 + platform_bar;
+    }
+}
+
+// A platform's gap, its line and the next line on its side (platform_facing), at most
+// two rows (dispatchers 2026-12-24, «между 2 и 3 путём междупутье всё ещё большое»:
+// Краснодар-1's island between 2 and 3 three rows high, 2 held up by the lines of the
+// park east of it, 3 on the station's tracks under it; the labels that do not fit an
+// island's gap go on its bar with their backing). After the rows: a block of units
+// moved a row toward the gap's other line, the platform's line or the lines it faces;
+// with it every unit it pushes the way it moves (no row to spare), and every unit it
+// would leave behind badly: a neighbour a row off the other way overlapping it along a
+// platform (or 30 m of one), a neighbour two rows off with a platform between, or one
+// this pass already put a row from it. A neighbour a row off elsewhere may get one empty
+// row. Of the blocks that keep the lowest and the highest row and lower the platforms'
+// rows over two (summed), the one leaving the least length of such rows behind, then the
+// smallest; again while one does (32 times at most).
+// With island_most 1 (testers 2026-12-24: «слишком широкие платформы получились посередине»):
+// an island's gap, a platform facing a platform on the line it faces (facing back across the
+// same gap, within 30 m of it along the station), one row at most, any other platform's two.
+std::optional<Work> close_platform_gaps(const Work& from, PlatformGapMoves& moves, const int island_most) {
+    moves = {};
+    constexpr int most = 2;
+    const auto limit = [&](const std::vector<PlatformFacing>& f, const std::size_t i) {
+        return island_most < most && island_at(from, f, i) ? std::max(island_most, 1) : most;
+    };
+    const auto excess = [&](const std::vector<PlatformFacing>& f, std::size_t* count) {
+        std::size_t sum = 0;
+        for (std::size_t i = 0; i < f.size(); ++i) {
+            if (!f[i].valid) continue;
+            const int cap = limit(f, i);
+            if (f[i].rows > cap) {
+                sum += static_cast<std::size_t>(f[i].rows - cap);
+                if (count) ++*count;
+            }
+        }
+        return sum;
+    };
+    auto facing = platform_facing(from);
+    std::size_t measure = excess(facing, &moves.wide);
+    if (measure == 0) return std::nullopt;
+    Work w = from;
+    const std::size_t U = w.units.size();
+    std::vector<std::vector<std::pair<int, int>>> ups(U), downs(U); // (unit, gap)
+    for (const auto& d : w.dag) {
+        ups[static_cast<std::size_t>(d.below)].emplace_back(d.above, d.gap);
+        downs[static_cast<std::size_t>(d.above)].emplace_back(d.below, d.gap);
+    }
+    const auto along_platform = [&](const double s0, const double s1) {
+        for (const auto& q : w.platform_places)
+            if (q.unit >= 0 && overlap_of(s0, s1, q.s_lo - 30.0, q.s_hi + 30.0) > 0.0) return true;
+        return false;
+    };
+    std::set<std::pair<int, int>> opened; // (lower, upper): a row put between them by this pass
+    std::vector<char> in(U, 0);
+    // What a block (`in`) moving `dir` leaves behind: the unit that must come with it (the
+    // longest alongside of those left badly; -1 none), the length of the rows it puts between
+    // neighbours, and those neighbours (lower, upper).
+    struct Behind {
+        int worst = -1;
+        double length = 0.0;
+        std::vector<std::pair<int, int>> pairs;
+    };
+    std::map<std::pair<int, int>, int> beside; // (lower, upper): a platform between them, the rows its gap may have
+    const auto behind = [&](const std::vector<int>& block, const int dir) {
+        Behind b;
+        double worst_length = -1.0;
+        for (const int x : block) {
+            const auto xs = static_cast<std::size_t>(x);
+            for (const auto& link : dir > 0 ? downs[xs] : ups[xs]) {
+                const int y = link.first;
+                const auto ys = static_cast<std::size_t>(y);
+                if (in[ys]) continue;
+                const int apart = std::abs(w.units[xs].row - w.units[ys].row);
+                const std::pair<int, int> pair = dir > 0 ? std::pair<int, int>{y, x} : std::pair<int, int>{x, y};
+                const double s0 = std::max(w.units[xs].s_lo, w.units[ys].s_lo), s1 = std::min(w.units[xs].s_hi, w.units[ys].s_hi);
+                const double length = std::max(0.0, s1 - s0);
+                bool bad = false;
+                if (const auto cap = beside.find(pair); cap != beside.end() || opened.contains(pair)) {
+                    bad = apart >= (cap != beside.end() ? cap->second : most);
+                } else if (apart == 1) {
+                    if (along_platform(s0, s1)) {
+                        bad = true;
+                    } else {
+                        b.length += length;
+                        b.pairs.push_back(pair);
+                    }
+                }
+                if (bad && length > worst_length) {
+                    worst_length = length;
+                    b.worst = y;
+                }
+            }
+        }
+        return b;
+    };
+    std::vector<int> block, best;
+    for (int round = 0; round < 32 && measure > 0; ++round) {
+        int lo_all = 1 << 30, hi_all = -(1 << 30);
+        for (const auto& u : w.units) {
+            lo_all = std::min(lo_all, u.row);
+            hi_all = std::max(hi_all, u.row);
+        }
+        beside.clear();
+        for (std::size_t i = 0; i < facing.size(); ++i) {
+            if (!facing[i].valid) continue;
+            const int own = w.platform_places[i].unit;
+            const int cap = limit(facing, i);
+            for (const int u : facing[i].faces) {
+                const auto [it, fresh] = beside.try_emplace(std::pair<int, int>{facing[i].side > 0 ? own : u, facing[i].side > 0 ? u : own}, cap);
+                if (!fresh) it->second = std::min(it->second, cap);
+            }
+        }
+        best.clear();
+        int best_dir = 0;
+        double best_length = 0.0;
+        for (std::size_t i = 0; i < facing.size(); ++i) {
+            if (!facing[i].valid || facing[i].rows <= limit(facing, i)) continue;
+            const int own = w.platform_places[i].unit;
+            for (const bool own_moves : {true, false}) {
+                const std::vector<int> start = own_moves ? std::vector<int>{own} : facing[i].faces;
+                const std::vector<int> fixed = own_moves ? facing[i].faces : std::vector<int>{own};
+                const int dir = own_moves ? facing[i].side : -facing[i].side;
+                std::fill(in.begin(), in.end(), 0);
+                block.clear();
+                const auto add = [&](const int u) {
+                    if (in[static_cast<std::size_t>(u)]) return;
+                    in[static_cast<std::size_t>(u)] = 1;
+                    block.push_back(u);
+                };
+                for (const int u : start) add(u);
+                for (int grow = 0; grow < 8; ++grow) {
+                    // Every unit it pushes: the way it moves with no row to spare, and so on.
+                    for (std::size_t k = 0; k < block.size(); ++k) {
+                        const auto x = static_cast<std::size_t>(block[k]);
+                        for (const auto& link : dir > 0 ? ups[x] : downs[x]) {
+                            const auto z = static_cast<std::size_t>(link.first);
+                            if (!in[z] && (w.units[z].row - w.units[x].row) * dir <= link.second) add(link.first);
+                        }
+                    }
+                    bool ok = true;
+                    for (const int u : fixed) ok = ok && !in[static_cast<std::size_t>(u)];
+                    for (const int x : block) {
+                        const int r = w.units[static_cast<std::size_t>(x)].row + dir;
+                        ok = ok && r >= lo_all && r <= hi_all;
+                    }
+                    // A tail or a curve not joined (soft_joins) no further from its line than 6 rows.
+                    for (const auto& [f, l] : w.soft_links) {
+                        const auto fs = static_cast<std::size_t>(f), ls = static_cast<std::size_t>(l);
+                        if (in[fs] == in[ls]) continue;
+                        const int was = std::abs(w.units[fs].row - w.units[ls].row);
+                        const int now = std::abs(w.units[fs].row + (in[fs] ? dir : 0) - w.units[ls].row - (in[ls] ? dir : 0));
+                        ok = ok && now <= std::max(was, 6);
+                    }
+                    if (!ok) break; // more units in it would not mend that
+                    const Behind b = behind(block, dir);
+                    if (b.worst >= 0) {
+                        add(b.worst);
+                        continue;
+                    }
+                    for (const int x : block) w.units[static_cast<std::size_t>(x)].row += dir;
+                    const std::size_t after = excess(platform_facing(w), nullptr);
+                    for (const int x : block) w.units[static_cast<std::size_t>(x)].row -= dir;
+                    if (after < measure &&
+                        (best.empty() || b.length < best_length - 1e-6 || (b.length < best_length + 1e-6 && block.size() < best.size()))) {
+                        best = block;
+                        best_dir = dir;
+                        best_length = b.length;
+                    }
+                    break;
+                }
+            }
+        }
+        if (best.empty()) break;
+        std::fill(in.begin(), in.end(), 0);
+        for (const int x : best) in[static_cast<std::size_t>(x)] = 1;
+        for (const auto& pair : behind(best, best_dir).pairs) opened.insert(pair);
+        for (const int x : best) w.units[static_cast<std::size_t>(x)].row += best_dir;
+        facing = platform_facing(w);
+        measure = excess(facing, nullptr);
+        ++moves.moves;
+    }
+    for (std::size_t i = 0; i < facing.size(); ++i)
+        if (facing[i].valid && facing[i].rows > limit(facing, i)) ++moves.left;
+    if (moves.moves == 0) return std::nullopt;
+    return w;
+}
+
 void assign_rows(Work& w) {
     // Units: bodies in line through a switch's plus (stem to plus, plus to
     // stem), through short runs up to 160 m, the line's curve kept.
@@ -456,6 +927,20 @@ void assign_rows(Work& w) {
     // double slip and a switch, shorter than a body) is the body's line too:
     // it joins its unit, and the walks go on from it.
     constexpr double in_line_length = 40.0;
+    // With soft_joins (dispatchers 2026-12-24, «Что происходит с междупутьем?»:
+    // on Краснодар-1 42-43 and the fan 25-27, short groups at the east end,
+    // held their rows between 1, 4 and 28 across the whole station): a line is
+    // not joined through a dead end's tail (a body ending at a stop) or a piece
+    // that curves away (in line over its first 60 m only), nor at a double
+    // slip's switch. The tail or the curve is a unit of its own, drawn on the
+    // line's row where its relations allow (the descent below), and the line no
+    // longer takes its relations: the line may step a row at that switch.
+    // (tail or curve's run, line's run)
+    std::set<std::pair<std::uint32_t, std::uint32_t>> soft_runs;
+    std::vector<char> slip_node(w.nodes.size(), 0);
+    for (const auto& sp : w.slips)
+        for (const auto v : {sp.lw, sp.le, sp.dw, sp.de})
+            if (v < slip_node.size()) slip_node[v] = 1;
     bool grown = true;
     for (int pass = 0; pass < 4 && grown; ++pass) {
     grown = false;
@@ -489,12 +974,25 @@ void assign_rows(Work& w) {
                     const double lat2 = lateral_past_end(w, R, v, beyond);
                     // In line at its far end, or over its first 60 m (a line
                     // that curves away further on, toward a stretch).
-                    const bool in_line = std::abs(lat2) < 6.0 + R2.length * 0.01 || stray(w, R, v, R2, near_node, 60.0) < 3.0;
+                    const bool far_in_line = std::abs(lat2) < 6.0 + R2.length * 0.01;
+                    const bool in_line = far_in_line || stray(w, R, v, R2, near_node, 60.0) < 3.0;
                     const auto a = find(ri), b = find(r2);
                     if (a != b && std::abs(lat) < 2.5 && in_line && overlap_ok(a, b)) {
-                        parent[a] = b;
-                        members[b].insert(members[b].end(), members[a].begin(), members[a].end());
-                        members[a].clear();
+                        const auto own_far = first_end ? R.last : R.first;
+                        const bool tail2 = w.nodes[far_node].kind == Node::Kind::end, tail1 = w.nodes[own_far].kind == Node::Kind::end;
+                        // Seen from either side the same: R2's far end off R's line, or R's off R2's.
+                        const bool back_in_line =
+                            !w.soft_joins ||
+                            std::abs(lateral_past_end(w, R2, near_node, {w.nodes[own_far].x, w.nodes[own_far].z})) < 6.0 + R.length * 0.01;
+                        const bool joined = w.joined_runs.contains({ri, r2}) || w.joined_runs.contains({r2, ri});
+                        if (w.soft_joins && !joined && !slip_node[v] && !slip_node[near_node] && (tail1 || tail2 || !far_in_line || !back_in_line)) {
+                            if (tail2 || (!tail1 && !far_in_line)) soft_runs.emplace(r2, ri);
+                            else soft_runs.emplace(ri, r2);
+                        } else {
+                            parent[a] = b;
+                            members[b].insert(members[b].end(), members[a].begin(), members[a].end());
+                            members[a].clear();
+                        }
                     }
                     break;
                 }
@@ -548,6 +1046,16 @@ void assign_rows(Work& w) {
             }
         }
     }
+    // The tails and curves not joined (soft_joins): their units, and their lines'.
+    w.soft_links.clear();
+    w.soft_link_runs.clear();
+    for (const auto& [f, l] : soft_runs) {
+        const int uf = w.runs[f].unit, ul = w.runs[l].unit;
+        if (uf < 0 || ul < 0 || uf == ul) continue;
+        if (std::find(w.soft_links.begin(), w.soft_links.end(), std::pair<int, int>{uf, ul}) != w.soft_links.end()) continue;
+        w.soft_links.emplace_back(uf, ul);
+        w.soft_link_runs.emplace_back(f, l);
+    }
 
     // Each double slip's level line: its unit, one line through the slip.
     // Where the lines on its two sides are two units (a line that turns away
@@ -573,8 +1081,11 @@ void assign_rows(Work& w) {
         double distance, strength;
         bool weak;
         int gap = 1;
+        std::uint32_t cut = none; // a unit past a cut (below): the cut, the unit
+        int past = -1;
     };
     std::vector<Candidate> candidates;
+    w.past_cut.clear();
     for (std::size_t i = 0; i < U; ++i)
         for (std::size_t j = i + 1; j < U; ++j) {
             const auto& A = w.units[i];
@@ -666,6 +1177,68 @@ void assign_rows(Work& w) {
                 }
         }
     }
+    // A stretch goes on past its cut on the cut's row (its arrows, then the
+    // next station): a unit past the cut, drawn on that row, would read as
+    // the line going on (testers 2026-12-22: at Краснодар-2 a dead end 50 m
+    // off the line past its entry signal, drawn in the line's row right
+    // after the stretch's arrows). Where it lies beside the line's way on
+    // (taken on from the cut's run, its curve kept, over the unit's first
+    // 150 m past the cut) and near it (from within 500 m past the cut, up to
+    // 150 m to its side: farther, the line's way on is a guess), the side it
+    // lies on: kept for the rows below, and used only where the unit has
+    // come out on the cut's row.
+    std::vector<Candidate> past_cut;
+    {
+        std::set<std::pair<int, int>> known;
+        for (const auto& c : candidates) known.insert({std::min(c.below, c.above), std::max(c.below, c.above)});
+        for (std::uint32_t v = 0; v < w.nodes.size(); ++v) {
+            const auto& n = w.nodes[v];
+            if (n.kind != Node::Kind::cut || w.adjacent[v].empty()) continue;
+            const auto& E = w.edges[w.adjacent[v].front()];
+            if (E.run == none) continue;
+            const auto& R = w.runs[E.run];
+            if (R.unit < 0 || (R.first != v && R.last != v)) continue;
+            const int out = w.nodes[w.other(E, v)].s < n.s ? +1 : -1; // the way the stretch leaves
+            for (std::size_t o = 0; o < U; ++o) {
+                if (static_cast<int>(o) == R.unit) continue;
+                const auto& O = w.units[o];
+                // Wholly past the cut (where it is beside the line's own unit, that unit's geometry tells).
+                if (out > 0 ? O.s_lo < n.s - 15.0 : O.s_hi > n.s + 15.0) continue;
+                if (out > 0 ? O.s_lo > n.s + 500.0 : O.s_hi < n.s - 500.0) continue;
+                const double lo = out > 0 ? std::max(O.s_lo, n.s) : std::max(O.s_lo, std::min(O.s_hi, n.s) - 150.0);
+                const double hi = out > 0 ? std::min(O.s_hi, std::max(O.s_lo, n.s) + 150.0) : std::min(O.s_hi, n.s);
+                if (hi - lo < 5.0) continue;
+                const auto pair = std::pair{std::min(R.unit, static_cast<int>(o)), std::max(R.unit, static_cast<int>(o))};
+                if (known.contains(pair)) continue;
+                double vote = 0.0, weights = 0.0, dist = 0.0;
+                int samples = 0;
+                for (int k = 0; k < 5; ++k) {
+                    const auto up = unit_point(w, O, lo + (hi - lo) * (k + 0.5) / 5.0);
+                    if (!up.ok) continue;
+                    // Left of the way out: above where it leaves to the right, below to the left.
+                    const double lat = lateral_past_end(w, R, v, up.p) * out;
+                    const double d = std::abs(lat);
+                    if (d < 3.0 || d > 150.0) continue; // on the line's own way on, or far off it: no side
+                    const double wt = 1.0 / (1.0 + d / 50.0);
+                    vote += (lat > 0 ? 1.0 : -1.0) * wt;
+                    weights += wt;
+                    dist += d;
+                    ++samples;
+                }
+                if (samples == 0 || std::abs(vote) < 0.5 * weights) continue;
+                known.insert(pair);
+                Candidate cand;
+                cand.below = vote > 0 ? R.unit : static_cast<int>(o);
+                cand.above = vote > 0 ? static_cast<int>(o) : R.unit;
+                cand.distance = dist / samples;
+                cand.strength = std::abs(vote) / weights;
+                cand.weak = false;
+                cand.cut = v;
+                cand.past = static_cast<int>(o);
+                past_cut.push_back(cand);
+            }
+        }
+    }
     // A double slip's crossing line takes the row over its level line at one
     // end and the row under it at the other: a unit beside the slip (running
     // past it on either side) keeps a row free between it and the level line.
@@ -700,100 +1273,254 @@ void assign_rows(Work& w) {
             candidates.push_back(cand);
         }
     }
-    std::sort(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b) {
-        return std::tie(a.weak, a.distance, a.below, a.above) < std::tie(b.weak, b.distance, b.below, b.above);
-    });
-    // The DAG, the nearest first; one closing a cycle is left out.
-    std::vector<Bits> reach(U, Bits(U)); // reach[u]: the units above u
-    w.dag.clear();
-    std::size_t dropped = 0;
-    for (const auto& c : candidates) {
-        w.relations.push_back({c.below, c.above, c.distance, c.strength});
-        if (reach[static_cast<std::size_t>(c.above)].test(static_cast<std::size_t>(c.below)) || c.above == c.below) {
-            ++dropped;
-            continue;
+    // The platforms' sides (platform_sides; their bars use the gaps the rows leave: no row
+    // is kept for one, dispatchers 2026-12-24: the kept rows opened empty bands).
+    platform_sides(w);
+    // The rows from the relations: the DAG, the longest path, the descent.
+    const auto solve = [&](std::vector<Candidate> cands) {
+        w.relations.clear();
+        std::sort(cands.begin(), cands.end(), [](const Candidate& a, const Candidate& b) {
+            return std::tie(a.weak, a.distance, a.below, a.above) < std::tie(b.weak, b.distance, b.below, b.above);
+        });
+        // The DAG, the nearest first; one closing a cycle is left out.
+        std::vector<Bits> reach(U, Bits(U)); // reach[u]: the units above u
+        w.dag.clear();
+        std::size_t dropped = 0;
+        for (const auto& c : cands) {
+            w.relations.push_back({c.below, c.above, c.distance, c.strength});
+            if (reach[static_cast<std::size_t>(c.above)].test(static_cast<std::size_t>(c.below)) || c.above == c.below) {
+                ++dropped;
+                continue;
+            }
+            if (reach[static_cast<std::size_t>(c.below)].test(static_cast<std::size_t>(c.above))) continue; // known already
+            w.dag.push_back({c.below, c.above, c.gap});
+            // Everything that reaches `below` (and it) now reaches `above` and all above it.
+            Bits add = reach[static_cast<std::size_t>(c.above)];
+            add.set(static_cast<std::size_t>(c.above));
+            for (std::size_t x = 0; x < U; ++x)
+                if (x == static_cast<std::size_t>(c.below) || reach[x].test(static_cast<std::size_t>(c.below))) reach[x].merge(add);
         }
-        if (reach[static_cast<std::size_t>(c.below)].test(static_cast<std::size_t>(c.above))) continue; // known already
-        w.dag.push_back({c.below, c.above, c.gap});
-        // Everything that reaches `below` (and it) now reaches `above` and all above it.
-        Bits add = reach[static_cast<std::size_t>(c.above)];
-        add.set(static_cast<std::size_t>(c.above));
-        for (std::size_t x = 0; x < U; ++x)
-            if (x == static_cast<std::size_t>(c.below) || reach[x].test(static_cast<std::size_t>(c.below))) reach[x].merge(add);
-    }
-    if (w.report) w.report->dropped_relations = dropped;
+        if (w.report) w.report->dropped_relations = dropped;
 
-    // The longest path from the bottom.
-    std::vector<std::vector<std::pair<int, int>>> ups(U), downs(U); // (unit, gap)
-    for (const auto& d : w.dag) {
-        ups[static_cast<std::size_t>(d.below)].emplace_back(d.above, d.gap);
-        downs[static_cast<std::size_t>(d.above)].emplace_back(d.below, d.gap);
-    }
-    std::vector<int> indeg(U, 0);
-    for (const auto& d : w.dag) ++indeg[static_cast<std::size_t>(d.above)];
-    std::vector<int> order;
-    {
-        std::priority_queue<int, std::vector<int>, std::greater<>> q;
-        for (std::size_t u = 0; u < U; ++u)
-            if (indeg[u] == 0) q.push(static_cast<int>(u));
-        while (!q.empty()) {
-            const int u = q.top();
-            q.pop();
-            order.push_back(u);
-            for (const auto& [a, gap] : ups[static_cast<std::size_t>(u)])
-                if (--indeg[static_cast<std::size_t>(a)] == 0) q.push(a);
+        // The longest path from the bottom.
+        std::vector<std::vector<std::pair<int, int>>> ups(U), downs(U); // (unit, gap)
+        for (const auto& d : w.dag) {
+            ups[static_cast<std::size_t>(d.below)].emplace_back(d.above, d.gap);
+            downs[static_cast<std::size_t>(d.above)].emplace_back(d.below, d.gap);
         }
-    }
-    for (auto& u : w.units) u.row = 0;
-    for (const int u : order)
-        for (const auto& [a, gap] : ups[static_cast<std::size_t>(u)])
-            w.units[static_cast<std::size_t>(a)].row = std::max(w.units[static_cast<std::size_t>(a)].row, w.units[static_cast<std::size_t>(u)].row + gap);
-    // Then a descent: each unit as close as its order allows to its
-    // neighbours (the near ones weigh most), the main tracks toward the middle.
-    std::vector<std::vector<std::pair<int, double>>> near_below(U), near_above(U);
-    for (const auto& r : w.relations) {
-        const double wt = 1.0 / std::pow(1.0 + r.distance / 6.0, 2.0);
-        near_above[static_cast<std::size_t>(r.below)].emplace_back(r.above, wt);
-        near_below[static_cast<std::size_t>(r.above)].emplace_back(r.below, wt);
-    }
-    for (int sweep = 0; sweep < 40; ++sweep) {
-        bool changed = false;
-        int lo_all = 1 << 30, hi_all = -(1 << 30);
-        for (const auto& u : w.units) {
-            lo_all = std::min(lo_all, u.row);
-            hi_all = std::max(hi_all, u.row);
-        }
-        const double middle = (lo_all + hi_all) / 2.0;
-        for (const int ui : order) {
-            auto& u = w.units[static_cast<std::size_t>(ui)];
-            int lo = -(1 << 30), hi = 1 << 30;
-            for (const auto& [b, gap] : downs[static_cast<std::size_t>(ui)]) lo = std::max(lo, w.units[static_cast<std::size_t>(b)].row + gap);
-            for (const auto& [a, gap] : ups[static_cast<std::size_t>(ui)]) hi = std::min(hi, w.units[static_cast<std::size_t>(a)].row - gap);
-            if (lo > hi) continue;
-            double num = 0.0, den = 0.0;
-            for (const auto& [a, wt] : near_above[static_cast<std::size_t>(ui)]) {
-                num += wt * (w.units[static_cast<std::size_t>(a)].row - 1);
-                den += wt;
-            }
-            for (const auto& [b, wt] : near_below[static_cast<std::size_t>(ui)]) {
-                num += wt * (w.units[static_cast<std::size_t>(b)].row + 1);
-                den += wt;
-            }
-            if (u.main) {
-                num += 0.5 * middle;
-                den += 0.5;
-            }
-            if (den <= 0.0) continue;
-            const double target = num / den;
-            int best = std::clamp(static_cast<int>(std::lround(target)), lo == -(1 << 30) ? -(1 << 29) : lo, hi == (1 << 30) ? (1 << 29) : hi);
-            if (lo != -(1 << 30)) best = std::max(best, lo);
-            if (hi != (1 << 30)) best = std::min(best, hi);
-            if (best != u.row) {
-                u.row = best;
-                changed = true;
+        std::vector<int> indeg(U, 0);
+        for (const auto& d : w.dag) ++indeg[static_cast<std::size_t>(d.above)];
+        std::vector<int> order;
+        {
+            std::priority_queue<int, std::vector<int>, std::greater<>> q;
+            for (std::size_t u = 0; u < U; ++u)
+                if (indeg[u] == 0) q.push(static_cast<int>(u));
+            while (!q.empty()) {
+                const int u = q.top();
+                q.pop();
+                order.push_back(u);
+                for (const auto& [a, gap] : ups[static_cast<std::size_t>(u)])
+                    if (--indeg[static_cast<std::size_t>(a)] == 0) q.push(a);
             }
         }
-        if (!changed) break;
+        // The longest path from the bottom (from_top: from the top, each unit
+        // as high as the units over it allow, the lowest row 0 again).
+        const auto seed = [&](const bool from_top) {
+            for (auto& u : w.units) u.row = 0;
+            if (!from_top) {
+                for (const int u : order)
+                    for (const auto& [a, gap] : ups[static_cast<std::size_t>(u)])
+                        w.units[static_cast<std::size_t>(a)].row = std::max(w.units[static_cast<std::size_t>(a)].row, w.units[static_cast<std::size_t>(u)].row + gap);
+                return;
+            }
+            for (auto it = order.rbegin(); it != order.rend(); ++it)
+                for (const auto& [b, gap] : downs[static_cast<std::size_t>(*it)])
+                    w.units[static_cast<std::size_t>(b)].row = std::min(w.units[static_cast<std::size_t>(b)].row, w.units[static_cast<std::size_t>(*it)].row - gap);
+            int lowest = 0;
+            for (const auto& u : w.units) lowest = std::min(lowest, u.row);
+            for (auto& u : w.units) u.row -= lowest;
+        };
+        // Then a descent: each unit as close as its order allows to its
+        // neighbours (the near ones weigh most), the main tracks toward the middle.
+        std::vector<std::vector<std::pair<int, double>>> near_below(U), near_above(U);
+        for (const auto& r : w.relations) {
+            const double wt = 1.0 / std::pow(1.0 + r.distance / 6.0, 2.0);
+            near_above[static_cast<std::size_t>(r.below)].emplace_back(r.above, wt);
+            near_below[static_cast<std::size_t>(r.above)].emplace_back(r.below, wt);
+        }
+        // A tail or a curve not joined (soft_joins) is drawn on its line's row where its own
+        // relations allow; the line is not drawn toward it.
+        std::vector<std::vector<int>> line_of(U);
+        for (const auto& [f, l] : w.soft_links) line_of[static_cast<std::size_t>(f)].push_back(l);
+        constexpr double keep_in_line = 2.0;
+        const auto descend = [&] {
+            for (int sweep = 0; sweep < 40; ++sweep) {
+                bool changed = false;
+                int lo_all = 1 << 30, hi_all = -(1 << 30);
+                for (const auto& u : w.units) {
+                    lo_all = std::min(lo_all, u.row);
+                    hi_all = std::max(hi_all, u.row);
+                }
+                const double middle = (lo_all + hi_all) / 2.0;
+                for (const int ui : order) {
+                    auto& u = w.units[static_cast<std::size_t>(ui)];
+                    int lo = -(1 << 30), hi = 1 << 30;
+                    for (const auto& [b, gap] : downs[static_cast<std::size_t>(ui)]) lo = std::max(lo, w.units[static_cast<std::size_t>(b)].row + gap);
+                    for (const auto& [a, gap] : ups[static_cast<std::size_t>(ui)]) hi = std::min(hi, w.units[static_cast<std::size_t>(a)].row - gap);
+                    if (lo > hi) continue;
+                    double num = 0.0, den = 0.0;
+                    for (const auto& [a, wt] : near_above[static_cast<std::size_t>(ui)]) {
+                        num += wt * (w.units[static_cast<std::size_t>(a)].row - 1);
+                        den += wt;
+                    }
+                    for (const auto& [b, wt] : near_below[static_cast<std::size_t>(ui)]) {
+                        num += wt * (w.units[static_cast<std::size_t>(b)].row + 1);
+                        den += wt;
+                    }
+                    if (u.main) {
+                        num += 0.5 * middle;
+                        den += 0.5;
+                    }
+                    for (const int l : line_of[static_cast<std::size_t>(ui)]) {
+                        num += keep_in_line * w.units[static_cast<std::size_t>(l)].row;
+                        den += keep_in_line;
+                    }
+                    if (den <= 0.0) continue;
+                    const double target = num / den;
+                    int best = std::clamp(static_cast<int>(std::lround(target)), lo == -(1 << 30) ? -(1 << 29) : lo, hi == (1 << 30) ? (1 << 29) : hi);
+                    if (lo != -(1 << 30)) best = std::max(best, lo);
+                    if (hi != (1 << 30)) best = std::min(best, hi);
+                    if (best != u.row) {
+                        u.row = best;
+                        changed = true;
+                    }
+                }
+                if (!changed) break;
+            }
+        };
+        seed(false);
+        descend();
+        if (!w.soft_joins) return;
+        // Lines that may step a row (soft_joins). The descent moves one unit at a
+        // time: a line held by a group that stands on the floor under it (or hangs
+        // from above) stays where it is. So whole blocks move too: a unit and every
+        // unit tight over it (moving up) or under it (moving down), a row at a time,
+        // where the descent's measure falls: the relations' (rows apart - 1)², the
+        // main tracks' distance from the middle², a tail's or a curve's from its
+        // line's row² (the line itself not drawn toward it). Then the descent again.
+        std::vector<char> in_block(U, 0);
+        std::vector<int> block;
+        std::size_t block_moves = 0;
+        const auto blocks = [&] {
+            bool any = false;
+            for (int round = 0; round < 8; ++round) {
+                int lo_all = 1 << 30, hi_all = -(1 << 30);
+                for (const auto& u : w.units) {
+                    lo_all = std::min(lo_all, u.row);
+                    hi_all = std::max(hi_all, u.row);
+                }
+                const double middle = (lo_all + hi_all) / 2.0;
+                bool moved = false;
+                for (const int first : order)
+                    for (const int dir : {+1, -1}) {
+                        block.assign(1, first);
+                        in_block[static_cast<std::size_t>(first)] = 1;
+                        for (std::size_t k = 0; k < block.size(); ++k) {
+                            const int x = block[k];
+                            const int rx = w.units[static_cast<std::size_t>(x)].row;
+                            for (const auto& [y, gap] : dir > 0 ? ups[static_cast<std::size_t>(x)] : downs[static_cast<std::size_t>(x)]) {
+                                if (in_block[static_cast<std::size_t>(y)]) continue;
+                                const int room = dir > 0 ? w.units[static_cast<std::size_t>(y)].row - rx : rx - w.units[static_cast<std::size_t>(y)].row;
+                                if (room > gap) continue;
+                                in_block[static_cast<std::size_t>(y)] = 1;
+                                block.push_back(y);
+                            }
+                        }
+                        double change = 0.0;
+                        const auto sq = [](const double v) { return v * v; };
+                        for (const int x : block) {
+                            const auto xs = static_cast<std::size_t>(x);
+                            const int rx = w.units[xs].row;
+                            for (const auto& [a, wt] : near_above[xs])
+                                if (!in_block[static_cast<std::size_t>(a)]) {
+                                    const double g = w.units[static_cast<std::size_t>(a)].row - rx - 1;
+                                    change += wt * (sq(g - dir) - sq(g));
+                                }
+                            for (const auto& [bl, wt] : near_below[xs])
+                                if (!in_block[static_cast<std::size_t>(bl)]) {
+                                    const double g = rx - w.units[static_cast<std::size_t>(bl)].row - 1;
+                                    change += wt * (sq(g + dir) - sq(g));
+                                }
+                            if (w.units[xs].main) change += 0.5 * (sq(rx + dir - middle) - sq(rx - middle));
+                            for (const int l : line_of[xs])
+                                if (!in_block[static_cast<std::size_t>(l)]) {
+                                    const double st = rx - w.units[static_cast<std::size_t>(l)].row;
+                                    change += keep_in_line * (sq(st + dir) - sq(st));
+                                }
+                        }
+                        if (change < -1e-9) {
+                            for (const int x : block) w.units[static_cast<std::size_t>(x)].row += dir;
+                            moved = true;
+                            ++block_moves;
+                        }
+                        for (const int x : block) in_block[static_cast<std::size_t>(x)] = 0;
+                    }
+                if (!moved) break;
+                any = true;
+            }
+            return any;
+        };
+        const auto settle = [&] {
+            for (int pass = 0; pass < 4 && blocks(); ++pass) descend();
+        };
+        settle();
+        // Seeded from the top too (a group under a line then hangs from it), the
+        // rows with less energy kept where they are no taller (ties: from the bottom).
+        const auto height = [&] {
+            int lo = 1 << 30, hi = -(1 << 30);
+            for (const auto& u : w.units) {
+                lo = std::min(lo, u.row);
+                hi = std::max(hi, u.row);
+            }
+            return hi - lo;
+        };
+        std::vector<int> from_bottom(U);
+        for (std::size_t u = 0; u < U; ++u) from_bottom[u] = w.units[u].row;
+        const double bottom_energy = row_energy(w);
+        const int bottom_height = height();
+        const std::size_t bottom_moves = block_moves;
+        seed(true);
+        descend();
+        settle();
+        const bool top = row_energy(w) < bottom_energy - 1e-6 && height() <= bottom_height;
+        if (top) {
+            block_moves -= bottom_moves;
+        } else {
+            for (std::size_t u = 0; u < U; ++u) w.units[u].row = from_bottom[u];
+            block_moves = bottom_moves;
+        }
+        if (w.report) {
+            w.report->soft_rows.from_top = top;
+            w.report->soft_rows.block_moves = block_moves;
+        }
+    };
+    solve(candidates);
+    // A unit past a cut on the cut's row: its side of the line, and the rows again (a few rounds:
+    // the new rows may bring another one there).
+    for (int round = 0; round < 3; ++round) {
+        bool added = false;
+        for (auto it = past_cut.begin(); it != past_cut.end();) {
+            if (w.units[static_cast<std::size_t>(it->below)].row == w.units[static_cast<std::size_t>(it->above)].row) {
+                candidates.push_back(*it);
+                w.past_cut.emplace_back(it->cut, it->past);
+                it = past_cut.erase(it);
+                added = true;
+            } else {
+                ++it;
+            }
+        }
+        if (!added) break;
+        solve(candidates);
     }
 }
 
