@@ -27,8 +27,11 @@ gathered; it does not know the train's coordinate.
    slowing down ("strict" Vmax − 10 km/h, "easy" Vmax − 20), stops by
    ticks, standing times in steps of 30 s, the start time, the train's
    number (four digits from 6 or 7, even or odd by the direction). Made in
-   the game, run at once (no restart); kept by openRTS, single player for
-   now. One speeding up and slowing down for every train.
+   the game, run at once (no restart); kept by openRTS, made in single
+   player, taken by its number in a network game too (2026-12-22). One
+   speeding up and slowing down for every multiple unit; a loco-hauled
+   passenger train by its locomotives' traction, its resistance and the
+   grades (2026-12-23, below).
 5. **Tests and documentation** (done 2026-12-14, below); checked on the
    lines with voices.
 6. **Testers' fixes** (2026-12-17, below): openRTS's САВПЭ beside a
@@ -133,7 +136,9 @@ the train's route (each stop's far end from `savpe_stops`):
 
 - at the start it marks done what lies behind the train;
 - standing (below 0.3 m/s) in a stop's zone (from the far end less the
-  platform's length, at least 50 m, and 20 m more, to 50 m beyond it; the
+  platform's length, at least 50 m, and 20 m more, to 200 m beyond it,
+  no further than the next stop's zone, at least 50 m (2026-12-22,
+  testers: another track's platform ends elsewhere); the
   first stop's from 1 km more before it, the starting station: a train at
   its platform short of the stop's mark is there, one from a depot further
   off not, testers 2026-12-21): at
@@ -142,8 +147,8 @@ the train's route (each stop's far end from `savpe_stops`):
   закрываются" by its timer (below);
 - moving, within 200 m before a stop's far end: "А, следующая Б", or "А,
   конечная" at the last one;
-- a stop passed by more than 50 m without standing: "следующая" for the
-  one after it.
+- a stop passed beyond its zone without standing (200 m, nearer by the
+  next stop): "следующая" for the one after it.
 
 The timer of "следующая Б, двери закрываются" (2026-12-21, testers: the
 old САВПЭ's logic): said once, standing at a stop, when all three hold:
@@ -169,7 +174,8 @@ other ПУСК only starts the screen's count of the time and the way to the
 next stop. From 2026-12-19 to 2026-12-21 ПУСК said "следующая" itself and
 the timer was off with the key: not the old one's logic (testers). A cab
 without the key: the welcome after 3 s standing at the first stop, the
-same timer. `SavpeDevice::set_keyed`, `go`.
+same timer (every installed cab with a САВПЭ has the key; a cab without
+a САВПЭ has no voice at all, below). `SavpeDevice::set_keyed`, `go`.
 
 The welcome on choosing the train (2026-12-21, testers: the old one says
 it right after the train is chosen): in a cab with ПУСК, the train's
@@ -210,8 +216,14 @@ its path's track showed no way, no target speed and said nothing):
 1. on its path: where the dispatcher finds it (a path from the start menu
    is the dispatcher's too since 2026-12-18, `paths.md`);
 2. off its path's own track (another track of a station, a junction set
-   otherwise): beside it, the nearest place of the route within 20 m of
-   either end, the farther one (`route_crossings`, twice a second);
+   otherwise; 2026-12-22, testers: a track 100–150 m from the
+   timetable's): counted on from its last place on the path by the way it
+   goes, as the real one by its wheel (`SavpeReckoning`); a place of the
+   route beside its leading end, up to 200 m (`route_crossings`, twice a
+   second), is taken when it is within 200 m of that count, else left
+   (another line near has other metres). Never on its path yet: a place
+   of the route within 20 m of either end, the farther one. Over 5 km off
+   its path with nothing agreeing: not counted on;
 3. away from it (the train put elsewhere): by its coordinate, as the
    installed САВПЭ goes by the picket: the leading end's milepost against
    the stops' pickets (`SavpeDevice::along_by_km`). The DLLs' (the КЛУБ's)
@@ -224,20 +236,45 @@ setting "САВПЭ: openRTS / installed (Usavp.dll)" (remembered as
 `own_savpe`; openRTS's by default since stage 3, see below).
 With openRTS's the next train's `Usavp.dll` (an AuxLibrary, not the
 locomotives' `Usavpl.dll`) is not loaded, and the driven train's route
-gives the stops. A train whose `Usavp.dll` also runs an ИТП (its `ITP_*`
-keys: ЭД4М, ЭД9М, ЭР9, some ЭР2) keeps that `Usavp.dll` for the ИТП
-(`LegacyConsist::savpe_runs_itp`), and since 2026-12-17 openRTS's САВПЭ
-works beside it (`LegacyConsist::savpe_beside`): its screen (the labels'
+gives the stops. A train whose САВПЭ `Usavp.dll` also runs other devices
+(a key not of the САВПЭ's `USAVP_*`: an ИТП's `ITP_*`, ЭД4М, ЭД9М, ЭР9,
+some ЭР2; the roller route board's `PMU_*`, the ЭР9П's drawn with a
+САВПЭ) keeps that `Usavp.dll` for them
+(`LegacyConsist::savpe_runs_other_devices`), and since 2026-12-17 openRTS's
+САВПЭ works beside it (`LegacyConsist::savpe_beside`): its screen (the labels'
 texts, the screen's objects as the cab file starts them), lamp, keys and
-voice are openRTS's, the ИТП's screen and keys the DLL's; the DLL's own
-stop announcements, if it makes any, are not played
-(`savpe_announcement_codes`). The log says `САВПЭ: у поезда есть ИТП — его
-ведёт установленная Usavp.dll, САВПЭ openRTS работает рядом с ней`. Before,
+voice are openRTS's, the ИТП's or route board's screens and keys the DLL's;
+the DLL's own stop announcements, if it makes any, are not played
+(`savpe_announcement_codes`). The log says `САВПЭ: Usavp.dll поезда ведёт и
+его ИТП или маршрутоуказатель — она оставлена, САВПЭ openRTS работает рядом
+с ней`. Until 2026-12-24 only the ИТП's keys counted: on the ЭР9П with a
+САВПЭ (31 `.eng`) that `Usavp.dll` was not loaded, and the route board's
+rollers stood still on «Рулон вверх» / «Рулон вниз» (testers; the DLL
+turns them, writing the route into the cab's SCREEN displays `PMU_DISP1`,
+`PMU_DISP2` and lighting the car's route lights). Before,
 such a train had the installed САВПЭ alone, and under openRTS that one
 (run by train-check on the ЭД4М and ЭД2Т, the route and train entered by
 its keys) stops at «ошибка / нет файла / параметров» till a key is
 pressed, shows 0 for the way all along, ПУСК or not, and announces no
 stop: the testers' "no distance, no announcements".
+A train has a САВПЭ where its cab's `Usavp.dll` names the САВПЭ's
+«Сеть» or screen (`USAVP_SW`, `USAVP_DISP`; `LegacyConsist::is_savpe_library`),
+as every cab drawn with one does (the ЭД4М, ЭД2Т, ЭД9М, ЭР2Р, ЭР2Т,
+ЭР9М, ЭР9Т, the ЭР9П's drawn with one: 377 `.eng` of the installed
+content). The same `Usavp.dll` and its script also come in cabs without
+one, for other devices alone (46 `.eng`): the ЭР9 and ЭР9П cabs with the
+ПМУ alone (`PMU_*`: ЭР9-03, ЭР9П-195, -218, -336 and others), the ЭП2Д
+(`USAVP_MODE` alone). There openRTS's САВПЭ neither speaks nor shows
+anything nor takes the DLL's place: that `Usavp.dll` runs as installed
+(train-check: it plays nothing there), and the log says `САВПЭ: у поезда
+её нет (в кабинах нет ни её «Сети», ни экрана) — его Usavp.dll работает
+как установлена, САВПЭ openRTS молчит`. With the DLLs the voice is the
+driven cab's, as its screen and keys. Until 2026-12-24 any train with
+that `Usavp.dll` had openRTS's САВПЭ: in a cab without its screen and
+ПУСК it was not driven by ПУСК, so the welcome came 3 s after the start
+at the first stop (testers: "the welcome plays as if I had entered the
+train, on any electric train without a САВПЭ"), and the ПМУ's
+`Usavp.dll` was not loaded.
 The stops come from the dispatcher's (an activity, a timetable, Track
 control's path), else the path the player was put on. The voices: the
 installed `Usavp.sms`'s (the AuxLibrarySound of the car with `Usavp.dll`,
@@ -301,16 +338,18 @@ PCM 16 bits".
 - `<stop>.wav` — the stop's name alone ("Нара"). Its name as the route
   has it; "о.п.", "пл.", "ст." in front, case, ё/е, spaces, dashes and dots
   do not matter (`Калачево.wav` for "о.п. Калачёво", `343км.wav` for "о.п.
-  343 км"); a file named by the first words of a name serves it too
-  (`Москва-Сорт.wav` for "Москва-Сорт-Киевская");
+  343 км", `зип.wav` for "о.п. ЗИП"); a file named by the first words of a
+  name, 4 letters at least, serves it too (`Москва-Сорт.wav` for
+  "Москва-Сорт-Киевская");
 - `сл<stop>.wav` — optional, a whole "Следующая остановка — Нара, двери
   закрываются" said leaving the stop before; without it the three parts;
 - `следующая.wav`, `двери закрываются.wav`, `конечная.wav`, `добро
   пожаловать.wav` (said with the last stop's name at the start), `со всеми
-  остановками.wav` (after it), `кроме.wav` (below); or in Latin `next`,
-  `doors`, `terminus`, `welcome`, `all_stops`, `except`; or in Ukrainian
-  `наступна`, `двері зачиняються`, `кінцева`, `ласкаво просимо`, `з усіма
-  зупинками`, `крім`;
+  остановками.wav` (after it), `кроме.wav`, `без остановок.wav`, `с
+  остановками.wav` (below); or in Latin `next`, `doors`, `terminus`,
+  `welcome`, `all_stops`, `except`, `no_stops`, `with_stops`; or in
+  Ukrainian `наступна`, `двері зачиняються`, `кінцева`, `ласкаво просимо`,
+  `з усіма зупинками`, `крім`, `без зупинок`, `із зупинками`;
 - the last stop (2026-12-21, testers): `перед конечной.wav` before its
   name ("Уважаемые пассажиры, наш поезд прибывает на конечную станцию"),
   `вещи.wav` after it all ("При выходе из поезда не забывайте свои
@@ -330,6 +369,30 @@ and the log tells, once, what is missing: `САВПЭ: поезд 7161 прос�
 остановками», нет: файла кроме.wav (или except.wav, крім.wav) в
 SOUND/OPENRTS/SAVPE/Kievskij_hod_RTS`; with them: `... приветствие скажет
 «со всеми остановками, кроме» них`.
+
+"Без остановок, кроме" and the express (2026-12-22, testers): of the
+stops between the first and the last (those two not counted), when the
+train passes more than it makes, the welcome says `без остановок.wav`,
+then `кроме.wav` and each stop it makes by its voice; none made: `без
+остановок` alone. Such a train may be made an express in the maker (the
+"Express" tick under the number, open only then): its welcome says `с
+остановками.wav` and the stops it makes. As many made as passed or more:
+«со всеми остановками, кроме» as above, an express or not
+(`savpe_stops_files`). A file missing falls back a step, the log telling
+what is missing: no `с остановками.wav`, «без остановок, кроме»; no `без
+остановок.wav`, `кроме.wav` or a stop's voice, «со всеми остановками,
+кроме» the stops passed. The installed lines have neither phrase: own
+files in the route's folder, as the other phrases.
+
+An installed line's welcomes give these phrases (2026-12-22, testers): of
+three files (`welcome`, the last stop, `welcomeAll`) the third is «со всеми
+остановками»; of more, the third is said before the stops after it, and
+when the train stops at none of them it is «со всеми остановками, кроме»
+in one recording (Pavlovsk's `welcomeExcept.wav`). It is said in place of
+the two files when there is no `кроме.wav`; an own file of it: `со всеми
+остановками кроме.wav` (or `all_stops_except`, `з усіма зупинками крім`).
+Before, Pavlovsk's first train (6061: `welcome`, Немцово, `welcomeExcept`,
+726 км, Остров) gave its last file, Остров, for «со всеми остановками».
 
 A stop with an own file takes it over the installed voice; the rest keep
 theirs. Example, Kievskij_hod_RTS in a mod:
@@ -358,7 +421,11 @@ voiced from line 33; standing at the start, "следующая о.п. 343 км"
 
 Tests: `openrts.savpe` (`device_checks`: welcome and departure at the
 start, arrival, departure, the terminus, a stop passed without standing, a
-stop without a voice, the way by km).
+stop without a voice, the way by km, the zone to the next stop;
+`reckoning_checks`: the count off its path, a place beside taken or left;
+`fitted_checks`: a САВПЭ by its «Сеть» or screen, none for the ПМУ or
+`USAVP_MODE` alone; `itp_checks`: its `Usavp.dll` kept for an ИТП or a
+route board).
 
 ### A train's own recordings
 
@@ -456,7 +523,7 @@ counted), `USAVP_TRAIN` (the series it shows). The screen is the cab's own
     "следующая" waits while it is lit;
   - 4 the way to the next stop in hundreds of metres, counted from ПУСК at
     a stop (or between two, to the one ahead); 0 before ПУСК and once that
-    stop is passed by 50 m. With a ПУСК key the first ПУСК since the power
+    stop is passed beyond its zone (200 m). With a ПУСК key the first ПУСК since the power
     came is the welcome's and counts nothing; before it 8 and 9 show no
     times ("*", "00:00*"), as without a timetable. As the real device: it knows its stops by the
     train's number, so without one "0" (testers 2026-12-18; for a day the
@@ -497,10 +564,19 @@ can choose it again.
 - **Where**: the Train window's "САВПЭ" section, "Make a САВПЭ
   timetable..."; or the start menu's "САВПЭ: timetable window"
   (`savpe_maker_on_spawn`), which opens it once the train stands on its
-  path. Single player for now: in a network game neither.
-- **The window**: the path, the voices' line, the number, the start (the
-  departure from the first stop, hh:mm), strict or easy, the stops (tick,
-  platform, km, standing −/+, arrives, leaves). The times follow every
+  path. Single player only: in a network game neither. There a saved
+  timetable is taken by its number on the "поезд" page (2026-12-22,
+  testers): the server sends no path, so the САВПЭ builds the route of the
+  path the timetable was made on (`path`) and finds the train on it by its
+  place, as on a path from the start menu; a path not on the route: the
+  log says so, nothing announced.
+- **The window**: the path, the voices' line, the number (and the express
+  tick, above), the start (the
+  departure from the first stop, hh:mm), the train («Электропоезд» or
+  «Пассажирский», below), strict or easy, the stops (tick,
+  platform, km, standing −/+, arrives, leaves; above them «Выбрать все»
+  ticks every stop, «Убрать все» all but the first and the last, for an
+  express, 2026-12-24, testers). The times follow every
   change. "Make" saves it, and the САВПЭ goes by it at once: an unticked
   stop is passed (not announced, not counted to), the screen shows the
   times.
@@ -510,8 +586,53 @@ can choose it again.
   of 5 m. The speed aimed at: the limit less 10 km/h (strict) or 20
   (easy), at least half the limit, at most the train's top speed (the
   lowest of its engines', 120 km/h when none says). A higher limit only
-  once the whole train is past its post. Speeding up and slowing down 0.6
-  m/s² (strict) or 0.45 (easy), the same for every train (testers' figures).
+  once the whole train is past its post. A multiple unit speeds up and
+  slows down at 0.6 m/s² (strict) or 0.45 (easy), the same for every one
+  (testers' figures).
+- **A passenger train** (2026-12-23, testers: a loco-hauled one speeds up
+  far slower than a multiple unit). «Пассажирский: ЭП2К-025 + 16 ваг.,
+  1063 т» in the window: the driven train when it is loco-hauled (not a
+  multiple unit as the brake journal tells it, `tape::multiple_unit`),
+  else what this timetable was saved with; with neither the choice is
+  grey («нужен поезд с локомотивом»). Chosen by default for a loco-hauled
+  train. Cell by cell (5 m) it speeds up at the timetable's rate, 0.15
+  m/s² strict and 0.1 easy (testers' runs, 2026-12-24,
+  `savpe_passenger_acceleration_*`), but no quicker than its traction
+  allows, a = (F(v) − W(v) − G) / (m (1 + γ)):
+  - F(v), the traction: each engine that pulls (MaxPower 10 kW and more)
+    gives min(MaxForce, MaxPower / v) (v at least 0.5 m/s, 300 kN without
+    MaxForce: the keyboard controller's rule), summed; no adhesion limit
+    (testers: an ЭП2К seldom goes past half of its adhesion). A DLL
+    engine's MaxForce is often far
+    above what its DLL pulls (3880 kN in the ЭП2К's .eng, 6600 kN in a
+    ЧС2's), so the window shows the summed force as «Сила тяги, кН» to be
+    typed over (MaxPower beside it); the typed force is saved and kept
+    for the same locomotive.
+  - W(v): every car's running resistance, its Friction as the train's
+    step takes it (`running_resistance`, rts1.exe's law), tabled every 10
+    km/h up to 200 (beyond: along the last step). Curves are not counted.
+  - G: the grade's force on the whole train, m g × (the height at its
+    front − at its rear) / its length; the heights are the track's at
+    every joint of its sections along the path (`SavpeLimits::heights`,
+    a section is of one grade). A multiple unit's times take no grades.
+  - γ = 0.06, the rotating masses' usual share for a passenger train (the
+    game's own train has none: a small margin).
+  - Slowing down at one rate: 0.4 m/s² strict, 0.25 easy (testers' runs)
+    (`savpe_passenger_braking_*`). The speed aimed at as above (10 or 20
+    km/h under the limit).
+  - A train too weak for a grade is taken to crawl at 5 km/h there, not
+    to stall.
+
+  Worked out so for 16 cars of 58 t (a coach's Friction of the installed
+  content, 785 N/m/s, −0.1, 5, 10.6, 1.55), 0 to 100 km/h on the flat,
+  strict / easy: at the rate alone 185 s, 2.57 km / 278 s, 3.86 km; an
+  ЭП2К by its .eng (135 t, 3880 kN, 3200 kW) 223 s, 3.50 km / 289 s,
+  4.15 km (its traction below 0.15 m/s² above about 60 km/h); a ЧС2
+  (126 t, 6600 kN, 4180 kW) 196 s, 2.86 km / 278 s, 3.86 km. The ЭП2К
+  with 120 kN typed in (about what F5 shows while it speeds up, testers)
+  323 s, 4.68 km either way: its traction is below both rates. A
+  passenger train without a locomotive's figures runs at the rates
+  alone.
 - **Stations and halts** (2026-12-20, testers: every platform came out a
   station): a stop whose name is one of the route's station base's
   stations (the `.rtsdb`'s route points, `savpe_mark_halts`; a name one
@@ -553,7 +674,10 @@ can choose it again.
   `stop <1 stops, 0 passed> <standing, s> <km> <s station, h halt>
   <arrival> <departure> <name>` (a time "-": none), after a stop
   `arrive hh:mm:ss` for its arrival set by hand (older openRTS skips the
-  line), `end`.
+  line), `end`. A passenger train's (2026-12-23; older openRTS skips
+  them): `kind passenger`, `hauled <cars> <mass, t> <force, kN> <power,
+  kW> <locomotive>` and `resistance <N at 0 km/h> <at 10> ... <at 200>`,
+  what its times were worked out with.
 - **A saved game** (2026-12-21, testers) keeps the number the train goes
   by (`savpe_train=` in its `[engineer]` part); loading it takes that
   timetable again from the file. A save without it, or of a network game,
@@ -601,10 +725,16 @@ late 15 s after the stop, the pause, no timetable, without the key, a
 stop left before its time; the power off and on with and without the key, the screen before
 and after the first ПУСК), `station_base_checks` (halts by the base, the
 marks, a letter off, the standing), `hand_arrival_checks` (kept, too
-early, past midnight, the `arrive` line), `key_beep_checks`, `except_checks`
+early, past midnight, the `arrive` line), 2026-12-23 `hauled_checks` (an
+ЭП2К with 16 cars from their definitions: the cars, mass, traction and
+resistance; the flat strict and easy against the worked-out figures,
+slower than a multiple unit; 10 ‰ up and down; too weak for 30 ‰: a
+crawl; the times by the traction, none without it; the `kind`, `hauled`
+and `resistance` lines), `key_beep_checks`, `except_checks`
 («кроме» by its names; 0, 1 and several stops left out; no `кроме`
 file; a stop without a voice; left out only between the start and the
-end; the welcome at the first ПУСК). `openrts.sound`:
+end; the welcome at the first ПУСК; «без остановок, кроме» and the
+express, their names, fallbacks and the `express` line). `openrts.sound`:
 `test_wav_kinds` (every WAV kind above decodes to its tone, the odd
 layouts, what is not read says why), `test_announcer` (a voice not given
 its volume is silent; the announcer's file reaches the mixer at full

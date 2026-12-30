@@ -60,7 +60,7 @@ Extend `docs/reverse/runtime-overview.md`, or a new `docs/reverse/train.md`:
 - **Brakes in the engine:** done, see `docs/reverse/brakes.md` (pipes and
   segments, venting, triple valve with graduated release, EP, independent
   brake, main reservoir, brake force). Left: initial pressures, the
-  emergency flag source, `TrainPipeLeakRate`.
+  emergency flag source.
 - **Trains without a DLL:** how RTS drives AI trains (force and braking
   model). It is the closest RTS reference for the keyboard controller.
 - **Car geometry and animation:**
@@ -550,7 +550,10 @@ same constants. It keeps the equalising reservoir in
   I, II release; "Realistic pneumatics" below).
 
 **As in RTS:**
-- RTS does not use `TrainPipeLeakRate` (no reader in `rts1.exe`). So the
+- RTS does not use `TrainPipeLeakRate` (no reader in `rts1.exe`), and
+  openRTS does not either (since 2026-12-22, testers: the 2ВЛ60's 3.01
+  psi/s, 0.2 atm/s, emptied its pipe in 25 s once a cab with its 367 shut
+  was entered; RTS's held 4.9). So the
   stabiliser only works while the reservoirs draw air. An overcharge from I
   then stays until the next application.
 - It does not brake the train.
@@ -631,8 +634,8 @@ built, against the proposal below:
   between two cars' centres a line with the air's inertia and the pipe's
   friction, `dq/dt = (Δp − R·q) / I`, `I = L / (c²·A)` (c = 330 m/s),
   `R = 0.006 · L + 4.0 · L · |q| / p` (p absolute; 0.025 · L alone until
-  2026-12-04); about 30 sub-steps per 0.05 s, open ends venting,
-  `TrainPipeLeakRate`. A change goes down the pipe no faster than sound (a
+  2026-12-04); about 30 sub-steps per 0.05 s, open ends venting, the
+  cars' leaks. A change goes down the pipe no faster than sound (a
   closed end reflects it); the distributors' quick service carries the
   brake wave on. Until then the flow was `q = k · V · Δp` (k = 200 1/s)
   alone, with no front. The resistance is set by a 100-car loaded freight
@@ -729,7 +732,9 @@ built, against the proposal below:
   down. A rise of the pipe 0.15 over the ЗК moves the plunger, which lets
   the РК into the ЗК (hole 21, 0.6 mm); from 0.15 to 0.3 over it the
   plunger also opens holes 27 (two of 1 mm), the pipe into the ЗК and the
-  РК into the pipe. The plunger goes back with the ЗК within 0.05 of the
+  РК into the pipe; a pipe over the РК fills the ЗК alone (testers
+  2026-12-23: until then it charged the РК too, and after I on a lone
+  engine the drop to the УР in II braked it again). The plunger goes back with the ЗК within 0.05 of the
   pipe (the lap's stability). Once the ЗК is within 0.2 of the РК the main
   piston goes back: the car releases fully, the two chambers joined. At
   the head, the pipe rising fast, the ЗК fills from the pipe while the РК
@@ -738,9 +743,15 @@ built, against the proposal below:
   (Крылов p. 156). A rise held releases fully at 40–48 % of the reduction
   before it (Крылов: about 40 %; table 9: 0.015–0.03 MPa by the step); a
   rise of 0.1 releases nothing, nor a rise while the cylinder still fills
-  (the quick service's dip filling back). Released, the РК charges from
-  the pipe and the ЗК follows it through hole 40 (0.65 mm), both with the
-  pipe's air. On a slow fall they give it back (the softness, Крылов
+  (the quick service's dip filling back). Released, the ЗК charges from
+  the pipe through hole 40 (0.65 mm) and the РК from the ЗК through 0.5 mm
+  in the main part, in flat mode above 2.75 atm through hole 21 (0.6 mm)
+  too (Крылов p. 153; on the stand, from empty with the pipe at 5.0, the
+  ЗК 1.2 atm in 20–35 s, the РК in 65–95 s), both with the pipe's air.
+  Until 2026-12-23 the РК charged from the pipe itself (60 s, 3 min to
+  95 %; mountain 80 s): after I on a lone engine (2ЭС4К, 4–5 s) its pipe at
+  the main reservoir's 8.9 charged the РК 0.4 over the УР, and the fall to
+  it in II braked the engine (testers). On a slow fall they give it back (the softness, Крылов
   p. 154; testers 2026-12-13): up to 0.02 MPa in 50 s the РК's air (by
   the ЗК, hole 44) and the ЗК's go into the pipe through hole 40, the
   diaphragm not moved; hole 40 passes that with the ЗК about 0.14 over the
@@ -1037,7 +1048,7 @@ built, against the proposal below:
     over the cars at 6 as with the 3 x⁴, 0.25 x² and 0.4 x² before, so 1
     leaks about twice what 6 does, not fifteen times):
     - its pipe leaks 0.01 + 0.448 x atm/min by itself at 5 atm (with the
-      pressure), over the file's `TrainPipeLeakRate`. The leaks are fed
+      pressure) (the file's `TrainPipeLeakRate` is not used). The leaks are fed
       through the whole pipe, so the tail stands lower: 60 cars in II,
       0.03 atm at 10, 0.18 at 4, 0.29 at 1 (`train_test`; 0.004, 0.03 and
       0.04 before the joints' resistance of 2026-12-10, "Pipe" above); a
@@ -1341,7 +1352,7 @@ built, against the proposal below:
     a hand sets it, it is chosen by the car's mass as before;
   - 483 flat / mountain: mountain releases in steps (the ТЦ comes down to
     what the pipe's shortfall below РК gives; a rise under 0.03 releases
-    nothing) and the РК charges in 4 min instead of 3;
+    nothing) and the РК charges from the ЗК without hole 21 (slower);
   - 292 plug (the 305's pneumatic part too): К — fill 0.5, release 0.35,
     emergency fill 0.5 atm/s (release 9–12 s, emergency to 3.5 in 6–9 s);
     Д — 0.25 / 0.16 / 0.25 (19–24 s, 12–16 s; the slower service fill is
@@ -1652,7 +1663,34 @@ of MaDaDev's Brakes.dll:
   no air in the ЗР nothing sounds, whatever the ЭПТ is commanded; with air
   they come as before, the release lasting until the cylinder is let out
   (the realistic air's 305 lets it out slower than the ЭПТ's level falls).
-  Test `openrts.cab_brakes` (`ept_sounds_by_air`).
+  Since 2026-12-23 an engine with an ЭВР 305 (the realistic air) has them
+  go by its working chamber, not its cylinder (testers, the ЭП2К: the
+  cylinder let off by the ОТ button under the ЭПТ silenced the hiss while
+  the train went on braking): the chamber fills from the ЗР and lets out
+  whatever the cylinder is let off to (the ОТ button, the 254's I); with
+  no air in the ЗР it stays empty, still silent. Without an ЭВР, by the
+  cylinder as before (`CabBrakeAir::ep_chamber`, `EngineInputs::ep_chamber`).
+  Test `openrts.cab_brakes` (`ept_sounds_by_air`);
+- the blocking device 367 (2026-12-23, testers: on the ВЛ10 without
+  Brakes.dll its key turned with the pipe charged, and its 254 braked and
+  released with the lock off; RTS's does neither). Its key turns only with
+  at most 0.2 atm in the brake pipe at the car and no other cab's key in
+  (`trainplugin::brake_lock_refuses`), as Brakes.dll's lock in RTS and as
+  the real 367M's locking piston (Крылов 1983, §28, p. 117: the handle
+  comes off only after a braking with the pipe fully vented by the
+  driver's valve). Not on an engine with a separating cock
+  (`BR_RAZOBSHK`): its «Кран НМ» stands in the 367's place (the ЭД4М, the
+  ЭД2Т, the ЧС7) and turns freely. Where Brakes.dll is loaded its own lock
+  works as before. Off, the 367 shuts its three valves: the driver's valve
+  off the main reservoir's line and off the pipe, and the independent brake
+  valve's (254, 224, 4ВК) line to the cylinders, which keep what they had
+  whatever its handle does (the independent brake's target held). A «Кран
+  НМ» in its place shuts the driver's valve's feed only, its 254 working on.
+  The valve's УР still goes down in VЭ, V and VI with the 367 off or the
+  cocks shut: the 395 lets it out through its own ports (Крылов 1983,
+  pp. 101–102), and neither the 367's valves nor the cocks stand on the
+  УР's pipe; nothing refills it. Tests `openrts.dll_air`,
+  `openrts.cab_brakes`.
 
 Brakes.dll goes on running for the КЛУБ, the ЭПК, its springs and sounds:
 its ЭПК's trip (`var + 8` `0x01000000`, protocol 16's `AuxExchange::flags`)
@@ -2100,7 +2138,7 @@ fixes it like the coupler sub-steps.
 - **Pipe** (`BrakePipe`): per-car segments with a volume `V_i` (pipe length ×
   area; the area is set from the pipe bore, the 34.3 mm in one source is
   unverified). Flow between neighbours is `q = G · (p_i − p_{i+1})`, with `G`
-  from the hose and pipe resistance. Each car leaks at `TrainPipeLeakRate`.
+  from the hose and pipe resistance. Each car leaks by its condition.
   Explicit integration needs `Δt < V/G`, so the pipe gets its own sub-steps
   inside the 0.05 s step (as the coupler solver does). `G` is calibrated so
   that an emergency reaches the tail of a 100-car train in about 5–6 s and the
@@ -2129,7 +2167,9 @@ table, marked there with their confidence.
   292: 130–180 s). The air taken is subtracted from the pipe segment
   (`ΔV·ΔZR`, volume-weighted).
 - **ВР 483:**
-  - РК charges from the pipe with τ_RK (flat 3 min, mountain 4 min to 4.6).
+  - РК charges from the ЗК, the ЗК from the pipe (holes 40, 0.5 mm, 21;
+    above), since 2026-12-23; before, from the pipe with τ_RK (flat 3 min,
+    mountain 4 min to 4.6).
   - Stability: while the pipe falls slower than `s₄₈₃ = 0.3 atm/min`, РК and
     ЗК follow it: `RK = max(p, RK − s₄₈₃·dt)`.
   - Application: when `RK − p ≥ δ = 0.15 atm`, the quick-service valve
