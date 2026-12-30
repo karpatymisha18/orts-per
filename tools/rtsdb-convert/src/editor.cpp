@@ -10,6 +10,7 @@
 #include <openrts/formats/route_database.hpp>
 #include <openrts/formats/route_world.hpp>
 #include <openrts/formats/track_database.hpp>
+#include "../common/diagram_canvas.hpp"
 
 #include <algorithm>
 #include <array>
@@ -108,6 +109,7 @@ struct Editor {
     std::uint32_t rdb_found = 0;
     bool loaded = false;
     bool changed = false;
+    openrts::tools::DiagramCanvasView scheme_view;
 
     void select_row(std::size_t index) {
         if (index >= rows.size()) return;
@@ -257,6 +259,98 @@ struct Editor {
         return true;
     }
 
+    void draw_tdb_scheme() {
+        ImGui::TextDisabled("Колесо — масштаб · середня кнопка миші — переміщення · подвійне клацання — скинути вид.");
+        const float width = std::max(520.0f, ImGui::GetContentRegionAvail().x);
+        const float height = 300.0f;
+        const ImVec2 origin = ImGui::GetCursorScreenPos();
+        const bool hovered = scheme_view.begin("##rtsdb_tdb_scheme", ImVec2(width, height));
+        auto* draw = ImGui::GetWindowDrawList();
+        const ImVec2 lo = origin, hi(origin.x + width, origin.y + height);
+        draw->AddRectFilled(lo, hi, IM_COL32(18, 25, 34, 255), 5.0f);
+        draw->PushClipRect(lo, hi, true);
+
+        struct XY { double x, z; };
+        const auto world = [](std::int32_t tile, float local) {
+            return static_cast<double>(tile) * 2048.0 + static_cast<double>(local);
+        };
+        std::vector<std::vector<XY>> lines;
+        double min_x = 0, max_x = 0, min_z = 0, max_z = 0;
+        bool have = false;
+        const auto include = [&](XY p) {
+            if (!have) { min_x = max_x = p.x; min_z = max_z = p.z; have = true; }
+            else { min_x = std::min(min_x, p.x); max_x = std::max(max_x, p.x);
+                   min_z = std::min(min_z, p.z); max_z = std::max(max_z, p.z); }
+        };
+        for (const auto& node : tdb.nodes) {
+            if (node.kind != TrackNodeKind::vector || node.sections.empty()) continue;
+            std::vector<XY> points;
+            points.reserve(node.sections.size());
+            for (const auto& section : node.sections) {
+                XY p{world(section.tile_x, section.x), world(section.tile_z, section.z)};
+                points.push_back(p);
+                include(p);
+            }
+            lines.push_back(std::move(points));
+        }
+        for (const auto& node : tdb.nodes) if (node.uid) {
+            include({world(node.uid->tile_x, node.uid->x), world(node.uid->tile_z, node.uid->z)});
+        }
+        for (const auto& item : tdb.items) if (item.has_position &&
+                (item.kind == TrackItemKind::signal || item.kind == TrackItemKind::level_crossing))
+            include({world(item.tile_x, item.x), world(item.tile_z, item.z)});
+
+        if (!have) {
+            draw->AddText(ImVec2(origin.x + 14, origin.y + 14), IM_COL32(235, 190, 110, 255),
+                          "У TDB немає геометрії для схеми.");
+        } else {
+            if (max_x - min_x < 1.0) { min_x -= 0.5; max_x += 0.5; }
+            if (max_z - min_z < 1.0) { min_z -= 0.5; max_z += 0.5; }
+            const double fit = std::min((width - 36.0) / (max_x - min_x),
+                                        (height - 36.0) / (max_z - min_z));
+            const double scale = fit * scheme_view.zoom;
+            const double used_w = (max_x - min_x) * scale, used_h = (max_z - min_z) * scale;
+            const double left = origin.x + (width - used_w) * 0.5 + scheme_view.pan.x;
+            const double top = origin.y + (height - used_h) * 0.5 + scheme_view.pan.y;
+            const auto screen = [&](XY p) {
+                return ImVec2(static_cast<float>(left + (p.x - min_x) * scale),
+                              static_cast<float>(top + (max_z - p.z) * scale));
+            };
+            for (const auto& points : lines)
+                for (std::size_t i = 1; i < points.size(); ++i)
+                    draw->AddLine(screen(points[i-1]), screen(points[i]), IM_COL32(100, 180, 220, 220), 2.0f);
+            for (const auto& node : tdb.nodes) if (node.kind == TrackNodeKind::junction && node.uid) {
+                const auto p = screen({world(node.uid->tile_x, node.uid->x), world(node.uid->tile_z, node.uid->z)});
+                draw->AddCircleFilled(p, 3.5f, IM_COL32(245, 215, 120, 255));
+            }
+            for (const auto& item : tdb.items) if (item.has_position &&
+                    (item.kind == TrackItemKind::signal || item.kind == TrackItemKind::level_crossing)) {
+                const auto p = screen({world(item.tile_x, item.x), world(item.tile_z, item.z)});
+                const bool signal = item.kind == TrackItemKind::signal;
+                const ImU32 color = signal ? IM_COL32(245, 95, 95, 255) : IM_COL32(245, 175, 65, 255);
+                draw->AddCircleFilled(p, signal ? 4.5f : 5.0f, color);
+                if (signal) {
+                    char label[24]{};
+                    std::snprintf(label, sizeof(label), "%u", item.id);
+                    draw->AddText(ImVec2(p.x + 5, p.y - 11), IM_COL32(255, 225, 225, 240), label);
+                    if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
+                        ImGui::IsMouseHoveringRect(ImVec2(p.x-8,p.y-8), ImVec2(p.x+8,p.y+8))) {
+                        const auto row = std::find_if(rows.begin(), rows.end(),
+                            [&](const SignalRow& candidate) { return candidate.item == item.id; });
+                        if (row != rows.end()) select_row(static_cast<std::size_t>(row - rows.begin()));
+                    }
+                }
+            }
+        }
+        draw->PopClipRect();
+        if (hovered) {
+            ImGui::BeginTooltip();
+            ImGui::TextUnformatted("Блакитні лінії — вектори TDB · жовті точки — стрілочні вузли.");
+            ImGui::TextUnformatted("Червоні точки — сигнали (натисніть, щоб вибрати у таблиці) · помаранчеві — переїзди.");
+            ImGui::EndTooltip();
+        }
+    }
+
     void draw() {
         ImGui::SetNextWindowSize(ImVec2(1180, 820), ImGuiCond_FirstUseEver);
         ImGui::Begin("openRTS · Графічний конвертер RTSDB");
@@ -298,6 +392,8 @@ struct Editor {
         ImGui::Text("WORLD: %u тайлів · %u об'єктів сигналів · %u голів · %u переїздів · rail/road refs %u/%u · RDB %s",
                     world_tiles, world_signals, world_heads, world_crossings,
                     world_crossing_rail_refs, world_crossing_road_refs, rdb_found ? "знайдено" : "немає");
+        ImGui::Separator();
+        if (ImGui::CollapsingHeader("Повна схема колій TDB", ImGuiTreeNodeFlags_DefaultOpen)) draw_tdb_scheme();
         ImGui::Separator();
         if (ImGui::BeginTable("##rtsdb_signals", 6,
                 ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable |
