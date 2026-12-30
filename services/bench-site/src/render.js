@@ -135,6 +135,20 @@ function bound(summary) {
     return summary.wait_ms > 0.25 * (1000 / summary.fps) ? 'gpu' : 'cpu';
 }
 
+// The processor and the video card by turns (2026-12-23): the frame about
+// their two times added up (within 15 %) and half as long again as the
+// longer of them, where they would overlap (a frame about as long as the
+// longer). Seen on one computer in all its parts: something there makes
+// the processor wait for the video card each frame (a driver's setting, its
+// way of showing the window). Not without the card's timers; a frame held
+// to the monitor is far longer than the two (the game's own note).
+export function byTurns(summary) {
+    if (!(summary.fps > 0) || !(summary.gpu_ms > 0) || !(summary.cpu_ms > 0)) return false;
+    const frame = 1000 / summary.fps;
+    const sum = summary.cpu_ms + summary.gpu_ms;
+    return frame >= 1.5 * Math.max(summary.cpu_ms, summary.gpu_ms) && frame >= 0.85 * sum && frame <= 1.15 * sum;
+}
+
 function tiles(tr, s) {
     const { t, num } = tr;
     const tile = (label, value, unit = '') =>
@@ -156,7 +170,8 @@ function partBlock(tr, page, s, index, full) {
     if (full) html += `<section class="card" id="part-${esc(s.segment)}"><h2>${esc(label)}</h2>`;
     else html += '<section class="card">';
     html += tiles(tr, sm);
-    if (b) html += `<p class="bound"><strong>${esc(t(b === 'gpu' ? 'boundGpu' : 'boundCpu'))}</strong> <span class="note">(${esc(t('boundNote'))})</span></p>`;
+    if (byTurns(sm)) html += `<p class="bound"><strong>${esc(t('byTurns', num(1000 / sm.fps, 1), num(sm.cpu_ms, 1), num(sm.gpu_ms, 1)))}</strong></p>`;
+    else if (b) html += `<p class="bound"><strong>${esc(t(b === 'gpu' ? 'boundGpu' : 'boundCpu'))}</strong> <span class="note">(${esc(t('boundNote'))})</span></p>`;
     if (sm.background_s >= 1 && !outOfFocusNoted(s.notes)) html += `<p class="bound">${esc(t('background', num(sm.background_s)))}</p>`;
     for (const note of s.notes) html += `<p class="bound">${esc(tr.note(note))}</p>`;
     // The full benchmark's part: its graph in the same card (the parts one
@@ -178,6 +193,11 @@ function partBlock(tr, page, s, index, full) {
         [t('worst'), ms(sm.worst_ms, 2)],
         [t('tableFrames'), `${num(sm.frames)} · ${t('sec', num(sm.seconds, 1))}`],
         [t('cpuFrame'), `${ms(sm.cpu_ms, 2)} (${t('update')} ${ms(sm.update_ms, 2)})`],
+        // Its stages, the longest first (0.05 ms and more).
+        s.cpu_stages
+            ? [t('cpuStages'), Object.entries(s.cpu_stages).filter(([, v]) => v >= 0.05).sort((a, b) => b[1] - a[1])
+                  .map(([name, v]) => `${tr.stage(name)} ${num(v, 2)}`).join(' · ') || '–']
+            : null,
         [t('wait'), ms(sm.wait_ms, 2)],
         [t('gpuFrame'), sm.gpu_ms > 0 ? ms(sm.gpu_ms, 2) : t('gpuNotTimed')],
     ]);
@@ -249,14 +269,20 @@ function partsTable(tr, page) {
         `<th class="num">${esc(t('vramPeak'))}</th><th>${esc(t('costliest'))}</th></tr></thead><tbody>${rows.join('')}</tbody></table></div></section>`;
 }
 
+// A PCI id as the tables write it: "10DE".
+const hex4 = (id) => id.toString(16).toUpperCase().padStart(4, '0');
+
 function computerCard(tr, c) {
     const { t, num } = tr;
     return `<section class="card"><h2>${esc(t('computer'))}</h2>${kv([
         [t('processor'), c.cpu],
+        c.cpu_vendor ? [t('cpuId'), t('cpuIdValue', c.cpu_vendor, c.cpu_family, c.cpu_model, c.cpu_stepping)] : null,
         [t('threads'), num(c.processors)],
         [t('ram'), t('gb', num(c.ram_mb / 1024, 0))],
         [t('os'), c.os],
         [t('videoCard'), c.gpu],
+        c.refresh_hz ? [t('monitor'), t('hz', num(c.refresh_hz))] : null,
+        c.gpu_vendor_id ? [t('pciId'), `${hex4(c.gpu_vendor_id)}:${hex4(c.gpu_device_id)}`] : null,
         [t('api'), c.api],
         [t('driver'), c.driver],
         [t('vram'), c.vram_mb > 0 ? t('gb', num(c.vram_mb / 1024, 1)) : '–'],
@@ -295,6 +321,10 @@ export function resultPage({ tr, page, row, origin, path, query, nonce }) {
     ].filter(Boolean).join(' · ');
     let body = `<h1>${esc(title)}</h1><p class="sub">${esc(sub)}</p>`;
     body += `<p class="sub">${esc(page.computer.gpu)} · ${esc(page.computer.cpu)} · ${esc(`${page.segments[0].settings.width}×${page.segments[0].settings.height}`)}</p>`;
+    // Most parts by turns: said once at the top, with what to check.
+    const timed = page.segments.filter((s) => s.summary.gpu_ms > 0);
+    if (timed.length > 0 && timed.filter((s) => byTurns(s.summary)).length * 2 > timed.length)
+        body += `<p class="bound"><strong>${esc(t('byTurnsRun'))}</strong></p>`;
     if (full) body += partsTable(tr, page);
     page.segments.forEach((s, i) => {
         body += partBlock(tr, page, s, i, full);

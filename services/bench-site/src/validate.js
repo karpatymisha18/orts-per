@@ -44,10 +44,11 @@ const fail = (field, problem) => {
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
-function keys(value, field, wanted) {
+// `optional`: the keys it may have besides.
+function keys(value, field, wanted, optional = []) {
     if (!isObject(value)) fail(field, 'must be an object');
     for (const key of Object.keys(value))
-        if (!wanted.includes(key)) fail(field ? `${field}.${key}` : key, 'unknown field');
+        if (!wanted.includes(key) && !optional.includes(key)) fail(field ? `${field}.${key}` : key, 'unknown field');
     for (const key of wanted)
         if (!(key in value)) fail(field ? `${field}.${key}` : key, 'missing');
 }
@@ -102,12 +103,29 @@ function matches(value, field, pattern, what) {
     return value;
 }
 
+const CPU_ID = ['cpu_vendor', 'cpu_family', 'cpu_model', 'cpu_stepping'];
+// The computer's facts besides (the game from 2026-12-23): the monitor's refresh rate.
+const COMPUTER_MORE = ['refresh_hz'];
+const GPU_ID = ['gpu_vendor_id', 'gpu_device_id'];
+
 const MS = 100000; // the longest time in ms anything may say (100 s)
 const MB = 1 << 24; // 16 TB in MB
 const U32 = 0xffffffff;
 
 function checkSegment(s, field, kind, state) {
-    keys(s, field, ['segment', 'settings', 'settle', 'notes', 'summary', 'gpu_timers', 'passes', 'draws', 'loading', 'series']);
+    keys(s, field, ['segment', 'settings', 'settle', 'notes', 'summary', 'gpu_timers', 'passes', 'draws', 'loading', 'series'], ['cpu_stages']);
+    // The CPU's frame by its stages (the game from 2026-12-23): each one's
+    // mean in ms by its English key ("update", "prepare" ... "submit").
+    if ('cpu_stages' in s) {
+        const cs = s.cpu_stages;
+        if (!isObject(cs)) fail(`${field}.cpu_stages`, 'must be an object');
+        const names = Object.keys(cs);
+        if (names.length > 32) fail(`${field}.cpu_stages`, 'at most 32 stages');
+        for (const name of names) {
+            matches(name, `${field}.cpu_stages`, /^[a-z][a-z0-9_ ]{0,23}$/, 'stages named in lower-case English');
+            number(cs[name], `${field}.cpu_stages.${name}`, 0, MS);
+        }
+    }
     if (kind === 'normal') {
         if (s.segment !== '') fail(`${field}.segment`, 'must be "" in an ordinary result');
     } else {
@@ -247,7 +265,8 @@ export function checkResult(doc) {
     whole(doc.measure_s, 'measure_s', 1, 600);
 
     const c = doc.computer;
-    keys(c, 'computer', ['cpu', 'processors', 'ram_mb', 'os', 'gpu', 'api', 'driver', 'vram_mb', 'vram_budget_mb']);
+    keys(c, 'computer', ['cpu', 'processors', 'ram_mb', 'os', 'gpu', 'api', 'driver', 'vram_mb', 'vram_budget_mb'], [...CPU_ID, ...GPU_ID, ...COMPUTER_MORE]);
+    if ('refresh_hz' in c) whole(c.refresh_hz, 'computer.refresh_hz', 1, 1000);
     c.cpu = text(c.cpu, 'computer.cpu', 128, state);
     whole(c.processors, 'computer.processors', 0, 4096);
     whole(c.ram_mb, 'computer.ram_mb', 0, MB);
@@ -257,6 +276,23 @@ export function checkResult(doc) {
     c.driver = text(c.driver, 'computer.driver', 64, state);
     whole(c.vram_mb, 'computer.vram_mb', 0, 1 << 20);
     whole(c.vram_budget_mb, 'computer.vram_budget_mb', 0, 1 << 20);
+    // The processor as it reports itself (CPUID) and the video card's PCI
+    // ids (the game from 2026-12-23): each group whole or not there.
+    const group = (names) => {
+        const there = names.filter((name) => name in c);
+        if (there.length > 0 && there.length < names.length) fail(`computer.${names.find((name) => !(name in c))}`, 'missing');
+        return there.length > 0;
+    };
+    if (group(CPU_ID)) {
+        matches(c.cpu_vendor, 'computer.cpu_vendor', /^[\x20-\x7e]{1,12}$/, 'a vendor of 12 characters at most ("AuthenticAMD")');
+        whole(c.cpu_family, 'computer.cpu_family', 0, 4095);
+        whole(c.cpu_model, 'computer.cpu_model', 0, 4095);
+        whole(c.cpu_stepping, 'computer.cpu_stepping', 0, 15);
+    }
+    if (group(GPU_ID)) {
+        whole(c.gpu_vendor_id, 'computer.gpu_vendor_id', 0, 0xffffffff);
+        whole(c.gpu_device_id, 'computer.gpu_device_id', 0, 0xffffffff);
+    }
 
     if (!Array.isArray(doc.segments)) fail('segments', 'must be an array');
     if (doc.segments.length < 1) fail('segments', 'must have at least one part');

@@ -53,6 +53,7 @@ export function buildPage(doc) {
             settings: s.settings,
             settle: s.settle,
             notes: s.notes,
+            cpu_stages: s.cpu_stages,
             summary: s.summary,
             gpu_timers: s.gpu_timers,
             passes: s.passes,

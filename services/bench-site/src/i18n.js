@@ -30,6 +30,7 @@ const RU = {
     frameTitle: 'Кадр',
     frameTimes: 'Время кадра',
     cpuFrame: 'Процессор',
+    cpuStages: 'Процессор по шагам, мс',
     cpuFrameNote: 'стадии кадра, кроме ожидания картинки окна',
     update: 'из них обновление сцены',
     wait: 'Ожидание видеокарты',
@@ -39,8 +40,15 @@ const RU = {
     boundGpu: 'Скорее всего, упирается в видеокарту',
     boundCpu: 'Скорее всего, упирается в процессор',
     boundNote: 'по средним временам кадра: подсказка, не профиль',
+    byTurns: 'Процессор и видеокарта работают по очереди: кадр {0} мс ≈ процессор {1} + видеокарта {2} мс, обычно они перекрываются.',
+    byTurnsRun: 'Диагностика: почти во всех частях процессор ждёт видеокарту каждый кадр. Проверьте в панели NVIDIA «Режим низкой задержки» (не «Ультра») и «Способ презентации Vulkan/OpenGL» (не «слоями через DXGI»), сравните полный экран и DirectX 12.',
     computer: 'Компьютер',
     processor: 'Процессор',
+    cpuId: 'Процессор по CPUID',
+    cpuIdValue: '{0}, семейство {1}, модель {2}, степпинг {3}',
+    pciId: 'PCI ID видеокарты',
+    monitor: 'Монитор',
+    hz: '{0} Гц',
     threads: 'Потоков',
     ram: 'Оперативная память',
     os: 'Система',
@@ -190,6 +198,7 @@ const EN = {
     frameTitle: 'The frame',
     frameTimes: 'Frame time',
     cpuFrame: 'Processor',
+    cpuStages: 'Processor by stages, ms',
     cpuFrameNote: 'the frame\'s stages but the wait for the window\'s image',
     update: 'of it the scene\'s update',
     wait: 'Waiting for the video card',
@@ -199,8 +208,15 @@ const EN = {
     boundGpu: 'Most likely held back by the video card',
     boundCpu: 'Most likely held back by the processor',
     boundNote: 'from the frame\'s mean times: a hint, not a profile',
+    byTurns: 'The processor and the video card take turns: a frame of {0} ms ≈ processor {1} + video card {2} ms, where they usually overlap.',
+    byTurnsRun: 'Diagnostics: in nearly every part the processor waits for the video card each frame. Check NVIDIA\'s "Low latency mode" (not "Ultra") and "Vulkan/OpenGL present method" (not "Prefer layered on DXGI swapchain"), compare full screen and DirectX 12.',
     computer: 'The computer',
     processor: 'Processor',
+    cpuId: 'Processor by CPUID',
+    cpuIdValue: '{0}, family {1}, model {2}, stepping {3}',
+    pciId: 'Video card\'s PCI ID',
+    monitor: 'Monitor',
+    hz: '{0} Hz',
     threads: 'Threads',
     ram: 'Memory',
     os: 'System',
@@ -386,6 +402,27 @@ const NOTES_RU = {
         'Встроенная видеокарта: рисует в общей памяти компьютера.',
     'Measured on battery: Windows may slow a laptop then.':
         'Замер от батареи: Windows может замедлять ноутбук.',
+    // viewer/src/benchmark.hpp: vsync_note (2026-12-23).
+    "The FPS was held at the monitor's refresh rate: vertical sync or a frame cap is on in the video card's settings (NVIDIA, AMD). Turn them off there for the benchmark.":
+        'FPS упёрся в частоту монитора: в настройках видеокарты (NVIDIA, AMD) включена вертикальная синхронизация или ограничение кадров. Для бенчмарка выключите их там.',
+};
+// The CPU's stages (viewer/src/window_viewer.cpp: frame_stage_names).
+const STAGES = {
+    update: { ru: 'обновление сцены', en: 'scene update' },
+    panel: { ru: 'панель', en: 'panel' },
+    wait: { ru: 'ожидание картинки окна', en: 'waiting for the window\'s image' },
+    begin: { ru: 'начало кадра', en: 'frame start' },
+    backgr: { ru: 'небо и рельеф', en: 'sky and terrain' },
+    cull: { ru: 'отбор', en: 'culling' },
+    prepare: { ru: 'подготовка', en: 'preparing' },
+    effects: { ru: 'эффекты', en: 'effects' },
+    models: { ru: 'модели', en: 'models' },
+    foregr: { ru: 'передний план', en: 'overlays' },
+    end: { ru: 'конец прохода', en: 'main pass end' },
+    post: { ru: 'после прохода', en: 'after the pass' },
+    encode: { ru: 'запись команд', en: 'encoding' },
+    join: { ru: 'ожидание потоков', en: 'waiting for workers' },
+    submit: { ru: 'отправка и показ', en: 'submit and present' },
 };
 // An integrated card's shared memory, and a pause with the window out of
 // focus (viewer/src/benchmark_site.cpp, 2026-12-21).
@@ -442,6 +479,7 @@ export function translator(lang) {
     const scene = (key) => SCENES[key]?.[lang] ?? key;
     const preset = (key) => PRESETS[key]?.[lang] ?? (key === 'custom' ? t('ownSettings') : key === 'default' ? t('defaults') : key);
     const pass = (name) => (lang === 'en' ? name : PASSES_RU[name] ?? name);
+    const stage = (name) => STAGES[name]?.[lang] ?? name;
     const note = (text) =>
         lang === 'en' ? text : NOTES_RU[text] ?? foreignLoadRu(text) ?? outOfFocusRu(text) ?? integratedRu(text) ?? pausedRu(text) ?? text;
     const windowName = (key) => t(key === 'fullscreen' ? 'fullscreen' : key === 'borderless' ? 'borderless' : 'windowed');
@@ -459,5 +497,5 @@ export function translator(lang) {
         if (settings.renderer !== 'new') return t('rtsRenderer');
         return PRESETS[settings.preset] ? t('newRendererPreset', preset(settings.preset)) : t('newRenderer');
     };
-    return { lang, t, num, scene, preset, pass, note, windowName, aa, part };
+    return { lang, t, num, scene, preset, pass, stage, note, windowName, aa, part };
 }
