@@ -300,6 +300,21 @@ Fonts add_fonts() {
     return fonts;
 }
 
+void draw_crossing_glyph(ImDrawList* list, const ImVec2 centre, const float size, const std::uint8_t state, const bool known) {
+    if (!list) return;
+    const float s = (std::max)(size, 5.0f);
+    const ImU32 rail = rgb(205, 211, 218), road = rgb(164, 139, 104), dark = rgb(20, 23, 27);
+    const ImU32 lamp = !known ? rgb(125, 132, 142) : state >= 2 ? rgb(235, 55, 55) : state == 1 ? rgb(245, 190, 45) : rgb(55, 205, 105);
+    list->AddLine({centre.x - s * 1.8f, centre.y - s * 0.45f}, {centre.x + s * 1.8f, centre.y - s * 0.45f}, rail, (std::max)(1.5f, s * 0.22f));
+    list->AddLine({centre.x - s * 1.8f, centre.y + s * 0.45f}, {centre.x + s * 1.8f, centre.y + s * 0.45f}, rail, (std::max)(1.5f, s * 0.22f));
+    list->AddLine({centre.x, centre.y - s * 1.8f}, {centre.x, centre.y + s * 1.8f}, road, (std::max)(2.0f, s * 0.42f));
+    list->AddLine({centre.x - s * 0.9f, centre.y - s * 1.25f}, {centre.x - s * 0.25f, centre.y - s * 0.65f}, dark, (std::max)(2.0f, s * 0.28f));
+    list->AddLine({centre.x + s * 0.9f, centre.y + s * 1.25f}, {centre.x + s * 0.25f, centre.y + s * 0.65f}, dark, (std::max)(2.0f, s * 0.28f));
+    list->AddCircleFilled(centre, s * 0.58f, dark, 20);
+    list->AddCircleFilled(centre, s * 0.36f, lamp, 20);
+    list->AddCircle(centre, s * 0.58f, rail, 20, (std::max)(1.0f, s * 0.12f));
+}
+
 void draw_icon(ImDrawList* list, const std::string_view name, const ImVec2 c, const float s, const ImU32 col, const ImU32 bg) {
     const float w = std::max(1.4f, s * 0.12f);
     if (name == "lock") {
