@@ -2533,24 +2533,11 @@ void GameServer::login(const ConnectionId connection, const std::string& address
         }
         return refuse(0, RefuseReason::bad_nick, trf("a nickname of %zu characters", static_cast<std::size_t>(ask.nick.size())));
     }
-    // A console: openRTS's (rts_server_DSP.exe expects 0x4501.. replies
-    // that are not read yet). From this computer any; from another with
-    // the dispatcher password (and a nick allowed, when nicks are given).
+    // A dispatcher console is admitted immediately on its RTS login request
+    // (0x4500), as the RTS pult expects: there is no separate "admit" command,
+    // password challenge or --dispatcher nickname gate. The server-wide
+    // --no-consoles switch still disables dispatcher consoles altogether.
     if (ask.console && !options_.consoles) return refuse(P(Package::not_admitted), RefuseReason::consoles_off, tr("a dispatcher console: not taken"));
-    if (ask.console) {
-        const bool local = address.rfind("127.", 0) == 0 || address.rfind("::1", 0) == 0 || address.rfind("::ffff:127.", 0) == 0;
-        if (!local) {
-            if (options_.dispatcher_password.empty()) {
-                return refuse(P(Package::not_admitted), RefuseReason::consoles_off,
-                              tr("a dispatcher console from another computer: the server has no dispatcher password"));
-            }
-            if (utf8(ask.password) != options_.dispatcher_password)
-                return refuse(P(Package::wrong_password), RefuseReason::wrong_password, tr("a dispatcher console: a wrong password"));
-            bool allowed = options_.dispatchers.empty();
-            for (const auto& name : options_.dispatchers) allowed = allowed || name == utf8(ask.nick);
-            if (!allowed) return refuse(P(Package::not_admitted), RefuseReason::not_a_dispatcher, tr("a console that is not a dispatcher (--dispatcher)"));
-        }
-    }
     auto* user = impl.user_named(ask.nick);
     if (user && user->console != ask.console && user->connection) return refuse(P(Package::nick_busy), RefuseReason::nick_busy, tr("the nick is taken"));
     if (!user && !options_.admit && !ask.console) return refuse(P(Package::not_admitted), RefuseReason::not_admitted, tr("no new players"));
