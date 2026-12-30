@@ -365,6 +365,10 @@ void equalise(std::vector<CarState>& cars, const std::size_t a, const std::size_
 
 } // namespace
 
+float running_resistance(const formats::WagonDefinition& wagon, const float speed) {
+    return rolling_resistance(wagon, speed);
+}
+
 // ---------------------------------------------------------------------------
 // Keyboard controller
 
@@ -979,6 +983,7 @@ void Train::set_air(const std::size_t car, const Air& air) {
     c.control = (std::max)(air.control, 0.0f);
     if (c.definition && c.definition->engine) c.main_reservoir = (std::max)(air.main_reservoir, 0.0f);
     if (settings_.physical_air) impl_->physical.set_car_air(car, c);
+    impl_->air.set_car_air(car, c);
     asleep_ = false;
 }
 
@@ -1692,6 +1697,9 @@ void Train::step() {
             .equalising_leak = realistic_air ? equalising_leak(brake_condition_) : 0.0f,
             .distributor_channel = car.distributor_channel,
             .distributor_discharge = car.distributor_discharge,
+            .ep_chamber = realistic_air && (car.definition->brakes.system & 2) && is_evr305(distributor_kind(*car.definition))
+                              ? car.ep_pressure
+                              : -1.0f,
             .other_sections_418 = other_sections_418(i),
             .flipped = car.flipped,
             .definition = car.definition,
