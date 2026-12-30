@@ -191,6 +191,19 @@ struct WorldObjectPlacement {
     std::vector<ShapeLight> lights;
 };
 
+// The dispatcher, server and viewer must agree on which WORLD LevelCr
+// objects are railway crossings. Keep only the R-rrcros family; unrelated
+// gate/depot scenery (for example tsrCr_Depo002 and tsrCross_VorotaDG)
+// must never become controllable crossings.
+[[nodiscard]] inline bool is_railway_level_crossing(const WorldObjectPlacement& object) {
+    if (object.kind != WorldObjectKind::level_crossing) return false;
+    auto name = object.shape_file.filename().string();
+    for (auto& ch : name) {
+        if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+    }
+    return name.starts_with("r-rrcros_");
+}
+
 struct WorldTile {
     std::int32_t tile_x{};
     std::int32_t tile_z{};
