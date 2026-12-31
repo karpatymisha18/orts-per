@@ -942,7 +942,9 @@ void World::Impl::conditions(const Command& command, std::vector<Reason>& reason
                                                         in.at(c.stretch).tracks[c.track].sections.end(),
                                                         [&](SectionId section) { return occupied(section); });
                 if (c.action == 0) {
-                    if (consent || opposite_consent || departed || opposite_departed || departure_route || occupied_track)
+                    // A new consent replaces a stale consent for the opposite direction.
+                    // Never allow both НАБ consent relays to remain energized together.
+                    if (consent || departed || opposite_departed || departure_route || occupied_track)
                         reasons.push_back(reason(ReasonCode::stretch_departure, ref(c.stretch, c.track)));
                 } else if (c.action == 1) {
                     if (!consent) reasons.push_back(reason(ReasonCode::already_so));
@@ -1296,8 +1298,16 @@ void World::Impl::execute(const Command& command, Reply& reply) {
                 const auto neighbour_name = neighbour == StationId::none ? std::string("кінець лінії") : in.at(neighbour).name;
                 switch (c.action) {
                 case 0:
-                    if (from_a) track.nab_consent_b_to_a = true;
-                    else track.nab_consent_a_to_b = true;
+                    // The station granting consent is the receiving end of the
+                    // requested movement. Set its direction and clear the opposite
+                    // relay so stale state cannot light both ДС/ПС lamp pairs.
+                    if (from_a) {
+                        track.nab_consent_b_to_a = true;
+                        track.nab_consent_a_to_b = false;
+                    } else {
+                        track.nab_consent_a_to_b = true;
+                        track.nab_consent_b_to_a = false;
+                    }
                     say(JournalKind::command, c.station,
                         trf("НАБ: %s gives consent to station %s, track %s", in.at(c.station).name.c_str(), neighbour_name.c_str(), track_name.c_str()), by);
                     break;
