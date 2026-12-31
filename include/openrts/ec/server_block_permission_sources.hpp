@@ -13,7 +13,7 @@ namespace openrts::ec {
 // state machines. They must not submit commands or mutate either system.
 // Empty callbacks and exceptions are converted to control_lost/unknown.
 using AbPermissionReader = std::function<ExternalBlockPermission(
-    const std::string& stretch_id, std::uint8_t track)>;
+    const std::string& stretch_id, std::uint8_t track, BlockDirection direction)>;
 using NabPermissionReader = std::function<ExternalBlockPermission(
     const std::string& stretch_id, std::uint8_t track)>;
 
@@ -22,12 +22,12 @@ public:
     explicit CallbackAbPermissionSource(AbPermissionReader reader)
         : reader_(std::move(reader)) {}
     [[nodiscard]] ExternalBlockPermission query_ab(
-        const std::string& stretch_id, std::uint8_t track) const override {
+        const std::string& stretch_id, std::uint8_t track, BlockDirection direction) const override {
         if (!reader_) return {ExternalBlockSystem::automatic_block,
                               ExternalPermissionState::control_lost, 0,
                               "Джерело стану АБ не підключене."};
         try {
-            auto value = reader_(stretch_id, track);
+            auto value = reader_(stretch_id, track, direction);
             if (value.system != ExternalBlockSystem::automatic_block)
                 return {ExternalBlockSystem::automatic_block, ExternalPermissionState::unknown,
                         value.revision, "Джерело повернуло не систему АБ."};
