@@ -255,7 +255,6 @@ struct UserSummary {
     bool connected = false;
     bool playing = false;
     bool console = false; // the dispatcher's console
-    bool rts_dsp_waiting = false; // RTS DSP is connected and awaits the dispatcher's manual 0x4503 admission.
     // The player's locally assigned maneuver column (0: none).
     std::uint32_t maneuver_column{};
     std::string maneuver_column_name;
@@ -849,8 +848,6 @@ public:
     // console_next answered.
     [[nodiscard]] net::ConsoleNext next_routes(std::uint32_t train, bool back) const;
     void set_admit(bool admit) noexcept { options_.admit = admit; }
-    // Admit a connected legacy RTS DSP after the dispatcher presses the server-window button.
-    bool admit_rts_dsp(std::uint32_t user, std::string& error);
     // Fast positions on or off (ServerOptions::fast_positions): the openRTS
     // players are told at once.
     void set_fast_positions(bool on);
@@ -1005,7 +1002,6 @@ private:
     struct LoginAsk {
         std::u16string nick;
         bool console = false;
-        bool rts_dsp = false; // the RTS DSP pult sends no password field in its 0x4500 login
         std::u16string password;
         bool v2 = false;
         std::uint32_t revision = 0;
