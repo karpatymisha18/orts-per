@@ -22,6 +22,7 @@ struct TrackCircuitView {
     float x2 = 1.0f;
     float y = 0.0f;
     std::vector<DiagramSegment> geometry;
+    bool draw = true;
 };
 
 struct TurnoutView {
@@ -32,6 +33,7 @@ struct TurnoutView {
     float y = 0.0f;
     DiagramSegment stem, plus, minus;
     bool has_geometry = false;
+    bool controllable = true;
 };
 
 struct SignalView {
