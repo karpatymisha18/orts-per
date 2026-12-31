@@ -374,7 +374,8 @@ void game() {
         remote.connected(1, "10.0.0.5:1");
         remote.received(1, P(Package::console_login), console_login(u"RemoteDSP", u""));
         check(remote_out.closed.contains(1) && remote_out.out[1].size() == 2 &&
-              remote_out.out[1][0] == 0x02 && remote_out.out[1][1] == 0x47,
+              remote_out.out[1][0] == static_cast<std::uint8_t>(P(Package::wrong_password) & 0xff) &&
+              remote_out.out[1][1] == static_cast<std::uint8_t>(P(Package::wrong_password) >> 8),
               "a remote dispatcher console without the v0.81.0 password is refused");
         remote.connected(2, "10.0.0.5:2");
         remote.received(2, P(Package::console_login), console_login(u"RemoteDSP", u"secret"));
