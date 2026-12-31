@@ -282,6 +282,7 @@ struct GameServer::User {
     std::u16string nick;
     std::string address;
     bool console = false;      // logged in as the dispatcher's console (0x4500)
+    bool rts_dsp_waiting = false; // RTS DSP awaits manual 0x4503 admission.
     std::uint32_t maneuver_column{}; // locally assigned column; 0: none
     net::RadioZone radio_zone; // a dispatcher's, his console's (net/voice.hpp); none: the whole route
     ConnectionId connection{}; // 0: not connected
