@@ -15,7 +15,6 @@ add_library(openrts_server STATIC
     src/server_route.cpp
     src/signalling_route_host.cpp
     src/server_ec_route_controller.cpp
-    src/server_station_control_port.cpp
     src/tcp_server.cpp
     src/voice_recorder.cpp)
 openrts_configure_target(openrts_server)
