@@ -2614,7 +2614,7 @@ void GameServer::login(const ConnectionId connection, const std::string& address
             // sending those IDs again as network packages duplicates route
             // initialization. The server only sends 0x4503 to admit the DSP,
             // after its reader has had time to process the login reply.
-            impl.dsp_admission_due[connection] = impl.now + 0.25;
+            // The dispatcher sends 0x4503 manually from the server window.
         }
     }
     const std::string how = ask.v2 ? trf("protocol 2 rev. %u, %s", static_cast<unsigned>(ask.revision), ask.program.empty() ? "?" : ask.program.c_str())
