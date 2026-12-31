@@ -840,6 +840,9 @@ struct GameServer::Impl {
     };
     std::map<std::uint64_t, std::map<std::uint32_t, LoadTold>> loads;
     std::map<std::uint32_t, User> users;
+    // RTS DSP handles its login packets on the UI thread; do not send the
+    // admission transition in the same TCP burst as the waiting-state packet.
+    std::map<ConnectionId, double> dsp_admission_due;
     struct ManeuverColumn {
         std::string name;
         std::set<std::uint32_t> junctions;
@@ -2619,7 +2622,7 @@ void GameServer::login(const ConnectionId connection, const std::string& address
                 w.u32(options_.counts.substations);
                 w.u32(options_.counts.sections);
             }));
-            transport_.send(connection, package(P(Package::console_loading), [](net::WireWriter&) {}));
+            impl.dsp_admission_due[connection] = impl.now + 0.25;
         }
     }
     const std::string how = ask.v2 ? trf("protocol 2 rev. %u, %s", static_cast<unsigned>(ask.revision), ask.program.empty() ? "?" : ask.program.c_str())
@@ -4579,6 +4582,18 @@ void GameServer::tick(const double now) {
     const double dt = impl.last_tick < 0.0 ? 0.0 : std::clamp(now - impl.last_tick, 0.0, 0.5);
     impl.last_tick = now;
     impl.now = now;
+    // Let the RTS DSP UI consume 0x4501/0x4502 and enter its waiting state
+    // before admitting it with 0x4503. The legacy client drops an early
+    // transition when all three are delivered in one receive burst.
+    for (auto it = impl.dsp_admission_due.begin(); it != impl.dsp_admission_due.end();) {
+        if (now < it->second) {
+            ++it;
+            continue;
+        }
+        if (impl.by_connection.contains(it->first))
+            transport_.send(it->first, package(P(Package::console_loading), [](net::WireWriter&) {}));
+        it = impl.dsp_admission_due.erase(it);
+    }
     // Protocol v2, paused or not: pings, the silent closed, the trains'
     // structure (the dispatcher's changes since the last tick) and its digest.
     {
