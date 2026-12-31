@@ -9672,6 +9672,31 @@ void GameServer::clear_ponab_bearing_faults(const std::uint32_t train_id) {
     impl_->note(trf("ПОНАБ-3: test bearing faults cleared for train %u", train_id));
 }
 
+bool GameServer::admit_rts_dsp(const std::uint32_t user_id, std::string& error) {
+    auto& impl = *impl_;
+    const auto found = impl.users.find(user_id);
+    if (found == impl.users.end()) {
+        error = tr("no such dispatcher");
+        return false;
+    }
+    auto& user = found->second;
+    if (!user.connection || impl.dropped.contains(user.connection)) {
+        error = tr("RTS DSP is not connected");
+        return false;
+    }
+    if (!user.console || !user.rts_dsp_waiting) {
+        error = tr("this dispatcher is not waiting for RTS DSP admission");
+        return false;
+    }
+
+    // 0x4503 (console_loading) moves the legacy client from
+    // "Waiting for admission..." to "Loading startup data...".
+    transport_.send(user.connection, package(P(Package::console_loading), [](net::WireWriter&) {}));
+    user.rts_dsp_waiting = false;
+    impl.note(trf("RTS DSP %s admitted by the dispatcher", utf8(user.nick).c_str()));
+    return true;
+}
+
 std::vector<UserSummary> GameServer::users() const {
     std::vector<UserSummary> out;
     for (const auto& [id, user] : impl_->users) {
