@@ -20,16 +20,6 @@ const char* turnout_name(TurnoutPosition position) {
     return "немає контролю";
 }
 
-const char* track_name(TrackState state) {
-    switch (state) {
-    case TrackState::free: return "Вільна";
-    case TrackState::occupied: return "Зайнята";
-    case TrackState::fault: return "Несправність";
-    case TrackState::unknown: return "Немає контролю";
-    }
-    return "Немає контролю";
-}
-
 ImU32 lamp_color(SignalAspect aspect) {
     switch (aspect) {
     case SignalAspect::red: return IM_COL32(220, 48, 42, 255);
@@ -213,8 +203,10 @@ void draw_psb2_panel(PanelState& panel, const StationSnapshot& snapshot) {
     ImGui::EndDisabled();
 
     ImGui::SameLine();
-    if (ImGui::Button("Скасувати маршрут") && !snapshot.locked_route_id.empty())
+    ImGui::BeginDisabled(snapshot.locked_route_id.empty());
+    if (ImGui::Button("Скасувати маршрут"))
         panel.commands.push_back({PanelCommandKind::cancel_route, snapshot.locked_route_id});
+    ImGui::EndDisabled();
 
     ImGui::Separator();
     ImGui::TextUnformatted("Стрілки · фактичне положення");
@@ -262,9 +254,10 @@ void draw_psb2_panel(PanelState& panel, const StationSnapshot& snapshot) {
     draw_lamp("Несправність ЕЦ", snapshot.panel_fault, IM_COL32(220, 50, 45, 255));
     draw_lamp("Штучне розмикання дозволене", snapshot.artificial_release_allowed,
               IM_COL32(245, 194, 35, 255));
-    if (ImGui::Button("Штучне розмикання") && snapshot.artificial_release_allowed &&
-        !snapshot.locked_route_id.empty())
+    ImGui::BeginDisabled(!snapshot.artificial_release_allowed || snapshot.locked_route_id.empty());
+    if (ImGui::Button("Штучне розмикання"))
         panel.commands.push_back({PanelCommandKind::artificial_release, snapshot.locked_route_id});
+    ImGui::EndDisabled();
 
     if (!snapshot.interlocking_state_known)
         ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.25f, 1.0f),
