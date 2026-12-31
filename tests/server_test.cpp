@@ -344,32 +344,62 @@ void game() {
                    g.id == P(Package::console_loading);
         });
     check(dsp_login_reply.has_value() && !rec.closed.contains(10),
-          "a console from elsewhere is admitted immediately without a password");
+          "a console from elsewhere connects and waits for manual admission");
     check(dsp_login_data_ok, "RTS DSP metadata comes from the raw 0x4600 login reply");
     check(no_duplicate_dsp_events, "RTS DSP receives no duplicate 0x4501/0x4502 network packages");
-    game.tick(0.30);
+    const auto waiting_users = game.users();
+    const auto waiting_dsp = std::find_if(waiting_users.begin(), waiting_users.end(),
+        [](const server::UserSummary& user) { return user.id == 10; });
+    check(waiting_dsp != waiting_users.end() && waiting_dsp->console && waiting_dsp->rts_dsp_waiting,
+          "RTS DSP is listed as waiting for manual admission");
+    const auto before_manual_admission = take(rec, 10);
+    check(std::none_of(before_manual_admission.begin(), before_manual_admission.end(),
+                       [](const Got& packet) { return packet.id == P(Package::console_loading); }),
+          "RTS DSP does not receive 0x4503 before dispatcher approval");
+    check(game.admit_rts_dsp(10, error), "the dispatcher can manually admit the waiting RTS DSP");
     const auto dsp_admission = take(rec, 10);
-    check(dsp_admission.size() >= 1 && dsp_admission.front().id == P(Package::console_loading) && dsp_admission.front().body.empty(),
-          "RTS DSP receives 0x4503 only after its login events can be processed");
+    check(dsp_admission.size() == 1 && dsp_admission.front().id == P(Package::console_loading) &&
+          dsp_admission.front().body.empty(), "manual admission sends exactly one empty 0x4503 package");
+    const auto admitted_users = game.users();
+    const auto admitted_dsp = std::find_if(admitted_users.begin(), admitted_users.end(),
+        [](const server::UserSummary& user) { return user.id == 10; });
+    check(admitted_dsp != admitted_users.end() && !admitted_dsp->rts_dsp_waiting,
+          "manual admission clears the waiting status");
     {
-        // RTS DSP pults are admitted on their login request, regardless of
-        // whether a dispatcher password is configured or supplied.
+        // The legacy RTS DSP console login is independent of the configured
+        // dispatcher password; each connected DSP still waits for explicit approval.
         Recorder guarded_out;
         auto guarded_options = options;
         guarded_options.dispatcher_password = "пароль-7";
         server::GameServer guarded(guarded_out, guarded_options, *network, nullptr);
+        const auto check_waiting = [&](const server::ConnectionId id, const char* description) {
+            const auto users = guarded.users();
+            const auto found = std::find_if(users.begin(), users.end(),
+                [&](const server::UserSummary& user) { return user.id == id; });
+            check(found != users.end() && found->console && found->rts_dsp_waiting && found->connected, description);
+            std::string admission_error;
+            check(guarded.admit_rts_dsp(id, admission_error), "a waiting RTS DSP can be manually admitted");
+            const auto packets = take(guarded_out, id);
+            check(std::count_if(packets.begin(), packets.end(),
+                                [](const Got& packet) { return packet.id == P(Package::console_loading); }) == 1,
+                  "manual approval sends one 0x4503 package");
+        };
         guarded.connected(1, "10.0.0.5:1");
         guarded.received(1, P(Package::console_login), login(u"DSP"));
-        check(take_reply(guarded_out, 1).has_value() && !guarded_out.closed.contains(1), "a console from elsewhere without a password: admitted");
+        check(take_reply(guarded_out, 1).has_value() && !guarded_out.closed.contains(1), "a console from elsewhere without a password connects");
+        check_waiting(1, "a console without a password waits for approval");
         guarded.connected(2, "10.0.0.5:2");
         guarded.received(2, P(Package::console_login), console_login(u"DSP", u"пароль-8"));
-        check(take_reply(guarded_out, 2).has_value() && !guarded_out.closed.contains(2), "a console with an obsolete/wrong password field: admitted");
+        check(take_reply(guarded_out, 2).has_value() && !guarded_out.closed.contains(2), "a console with an obsolete/wrong password field connects");
+        check_waiting(2, "a console with an obsolete/wrong password waits for approval");
         guarded.connected(3, "10.0.0.5:3");
         guarded.received(3, P(Package::console_login), console_login(u"DSP", u"пароль-7"));
-        check(take_reply(guarded_out, 3).has_value() && !guarded_out.closed.contains(3), "a console with a password field: admitted");
+        check(take_reply(guarded_out, 3).has_value() && !guarded_out.closed.contains(3), "a console with a password field connects");
+        check_waiting(3, "a console with a password waits for approval");
         guarded.connected(4, "127.0.0.1:4");
         guarded.received(4, P(Package::console_login), login(u"DSP2"));
-        check(take_reply(guarded_out, 4).has_value() && !guarded_out.closed.contains(4), "a console from this computer: no password needed");
+        check(take_reply(guarded_out, 4).has_value() && !guarded_out.closed.contains(4), "a console from this computer connects without a password");
+        check_waiting(4, "a local console waits for approval too");
         guarded.connected(5, "10.0.0.6:5");
         guarded.received(5, P(Package::login), login(u"Bob"));
         check(take_reply(guarded_out, 5).has_value(), "a player needs no password");
