@@ -227,9 +227,18 @@ std::optional<Reply> take_reply(Recorder& rec, const server::ConnectionId c, con
     for (auto& v : reply.counts) v = r.u32();
     if (!r.ok()) return std::nullopt;
     bytes.erase(bytes.begin(), bytes.begin() + static_cast<std::ptrdiff_t>(r.position()));
-    // Most tests model openRTS's own console and only need the common login
-    // reply. The DSP-specific 0x4501..0x4503 handshake is checked separately.
-    if (!keep_console_handshake && bytes.size() >= 2 && bytes[0] == 0x01 && bytes[1] == 0x45) bytes.clear();
+    // Most tests only need the common login reply. Consume exactly the
+    // three DSP handshake frames, not the chat history and radio-zone
+    // packages which follow them (the dispatcher needs those too).
+    if (!keep_console_handshake) {
+        const auto frames = net::split_frames(bytes);
+        if (frames.frames.size() >= 3 && frames.frames[0].id == P(Package::console_login_reply) &&
+            frames.frames[1].id == P(Package::console_wait_admin) && frames.frames[2].id == P(Package::console_loading)) {
+            const auto& last = frames.frames[2];
+            const auto consumed = last.offset + 6 + last.body.size();
+            bytes.erase(bytes.begin(), bytes.begin() + static_cast<std::ptrdiff_t>(consumed));
+        }
+    }
     return reply;
 }
 
@@ -325,7 +334,7 @@ void game() {
     const auto dsp_login_reply = take_reply(rec, 10, true);
     const auto dsp_handshake = take(rec, 10);
     bool dsp_description_ok = false, dsp_metadata_ok = false;
-    if (dsp_handshake.size() == 3 && dsp_handshake[0].id == P(Package::console_login_reply) &&
+    if (dsp_handshake.size() >= 3 && dsp_handshake[0].id == P(Package::console_login_reply) &&
         dsp_handshake[1].id == P(Package::console_wait_admin) && dsp_handshake[2].id == P(Package::console_loading) &&
         dsp_handshake[2].body.empty()) {
         net::WireReader description_reader(dsp_handshake[0].body);
@@ -343,7 +352,7 @@ void game() {
     }
     check(dsp_login_reply.has_value() && !rec.closed.contains(10),
           "a console from elsewhere is admitted immediately without a password");
-    check(dsp_description_ok && dsp_metadata_ok && dsp_handshake.size() == 3,
+    check(dsp_description_ok && dsp_metadata_ok && dsp_handshake.size() >= 3,
           "RTS DSP handshake: 0x4501 route description, 0x4502 route metadata, 0x4503 immediate admission");
     {
         // RTS DSP pults are admitted on their login request, regardless of
