@@ -3174,9 +3174,27 @@ private:
             }
         }
 
+        for (const auto section_id : station.sections) {
+            if (section_id == sg::SectionId::none || sg::ix(section_id) >= state.sections.size()) continue;
+            const auto key = static_cast<std::uint32_t>(section_id);
+            if (track_rows.contains(key)) continue;
+            const auto& section = in.at(section_id);
+            ec::TrackCircuitView view;
+            view.id = std::to_string(key);
+            view.label = section.name;
+            view.draw = false;
+            const auto occupancy = state.sections[sg::ix(section_id)].occupancy;
+            view.state = occupancy == sg::Occupancy::free ? ec::TrackState::free
+                : occupancy == sg::Occupancy::occupied ? ec::TrackState::occupied : ec::TrackState::unknown;
+            track_rows.emplace(key, out.tracks.size());
+            out.tracks.push_back(std::move(view));
+        }
+
+        std::set<std::uint32_t> shown_switches;
         for (const auto& glyph : station_layout.switches) {
             const auto switch_id = in.sw(station.name + ":" + glyph.number);
             if (switch_id == sg::SwitchId::none || sg::ix(switch_id) >= state.switches.size()) continue;
+            shown_switches.insert(static_cast<std::uint32_t>(switch_id));
             const auto& actual = state.switches[sg::ix(switch_id)];
             ec::TurnoutView view;
             view.id = std::to_string(sg::ix(switch_id));
@@ -3191,6 +3209,26 @@ private:
             view.plus = {root.x, root.y, plus.x, plus.y};
             view.minus = {root.x, root.y, minus.x, minus.y};
             view.has_geometry = true;
+            view.controllable = actual.position != sg::Position::moving && actual.position != sg::Position::lost &&
+                actual.locked_by == sg::RouteInstanceId::none && !actual.blocked && !actual.local && !actual.run_through;
+            if (view.actual == ec::TurnoutPosition::fault) out.panel_fault = true;
+            out.turnouts.push_back(std::move(view));
+        }
+
+        for (const auto switch_id : station.switches) {
+            if (switch_id == sg::SwitchId::none || sg::ix(switch_id) >= state.switches.size() ||
+                shown_switches.contains(static_cast<std::uint32_t>(switch_id))) continue;
+            const auto& sw = in.at(switch_id);
+            const auto& actual = state.switches[sg::ix(switch_id)];
+            ec::TurnoutView view;
+            view.id = std::to_string(sg::ix(switch_id));
+            view.label = sw.number;
+            view.actual = actual.position == sg::Position::plus ? ec::TurnoutPosition::plus
+                : actual.position == sg::Position::minus ? ec::TurnoutPosition::minus
+                : actual.position == sg::Position::moving ? ec::TurnoutPosition::moving
+                : ec::TurnoutPosition::fault;
+            view.controllable = actual.position != sg::Position::moving && actual.position != sg::Position::lost &&
+                actual.locked_by == sg::RouteInstanceId::none && !actual.blocked && !actual.local && !actual.run_through;
             if (view.actual == ec::TurnoutPosition::fault) out.panel_fault = true;
             out.turnouts.push_back(std::move(view));
         }
