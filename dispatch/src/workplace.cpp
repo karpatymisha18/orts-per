@@ -2482,7 +2482,7 @@ struct Workplace::Impl {
                 const ImVec4 white(0.96f, 0.96f, 0.98f, 1.0f);
                 const ImVec4 red(1.0f, 0.22f, 0.18f, 1.0f);
                 const ImVec4 dim(0.20f, 0.22f, 0.24f, 1.0f);
-                const bool line_free = occupied == 0 && unknown == 0 &&
+                const bool line_free = !track.sections.empty() && occupied == 0 && unknown == 0 &&
                     !current.nab_departed_a_to_b && !current.nab_departed_b_to_a;
                 ImGui::SeparatorText(tr("Індикація НАБ"));
                 // Every relay is shown as a left-hand abbreviation and a right-hand
