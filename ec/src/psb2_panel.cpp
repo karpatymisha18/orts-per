@@ -197,22 +197,36 @@ void draw_psb2_panel(PanelState& panel, const StationSnapshot& snapshot) {
     ImGui::TextUnformatted("Вибір маршруту");
     const char* kinds[] = {"Приймання", "Відправлення", "Маневровий"};
     int kind = static_cast<int>(panel.route_kind);
-    if (ImGui::Combo("Тип маршруту", &kind, kinds, IM_ARRAYSIZE(kinds)))
+    if (ImGui::Combo("Тип маршруту", &kind, kinds, IM_ARRAYSIZE(kinds))) {
         panel.route_kind = static_cast<RouteKind>(kind);
+        panel.selected_route_id.clear();
+    }
 
     if (!snapshot.routes.empty()) {
+        std::vector<const RouteCandidate*> available;
+        for (const auto& candidate : snapshot.routes)
+            if (candidate.kind == panel.route_kind) available.push_back(&candidate);
+        if (available.empty())
+            for (const auto& candidate : snapshot.routes) available.push_back(&candidate);
         std::vector<const char*> labels;
-        labels.reserve(snapshot.routes.size() + 1);
+        labels.reserve(available.size());
         int selected = 0;
-        for (std::size_t i = 0; i < snapshot.routes.size(); ++i) {
-            labels.push_back(snapshot.routes[i].label.empty() ? snapshot.routes[i].id.c_str()
-                                                               : snapshot.routes[i].label.c_str());
-            if (snapshot.routes[i].id == panel.selected_route_id) selected = static_cast<int>(i);
+        for (std::size_t i = 0; i < available.size(); ++i) {
+            labels.push_back(available[i]->label.empty() ? available[i]->id.c_str() : available[i]->label.c_str());
+            if (available[i]->id == panel.selected_route_id) selected = static_cast<int>(i);
         }
-        if (ImGui::Combo("Варіант маршруту", &selected, labels.data(), static_cast<int>(labels.size())))
-            panel.selected_route_id = snapshot.routes[static_cast<std::size_t>(selected)].id;
-        if (panel.selected_route_id.empty())
-            panel.selected_route_id = snapshot.routes.front().id;
+        if (panel.selected_route_id.empty() || std::none_of(available.begin(), available.end(),
+            [&](const auto* candidate) { return candidate->id == panel.selected_route_id; })) {
+            panel.selected_route_id = available.front()->id;
+            selected = 0;
+        }
+        if (ImGui::Combo("Варіант маршруту", &selected, labels.data(), static_cast<int>(labels.size()))) {
+            const auto* candidate = available[static_cast<std::size_t>(selected)];
+            panel.selected_route_id = candidate->id;
+            panel.start_signal = candidate->start_signal;
+            panel.end_signal = candidate->end_signal;
+            panel.route_kind = candidate->kind;
+        }
     }
 
     ImGui::Text("Початок: %s", panel.start_signal.empty() ? "не вибрано" : panel.start_signal.c_str());
@@ -235,9 +249,9 @@ void draw_psb2_panel(PanelState& panel, const StationSnapshot& snapshot) {
     ImGui::EndDisabled();
 
     ImGui::SameLine();
-    ImGui::BeginDisabled(snapshot.locked_route_id.empty());
-    if (ImGui::Button("Скасувати маршрут"))
-        panel.commands.push_back({PanelCommandKind::cancel_route, snapshot.locked_route_id});
+    ImGui::BeginDisabled(!route || !route->locked);
+    if (ImGui::Button("Скасувати маршрут") && route)
+        panel.commands.push_back({PanelCommandKind::cancel_route, route->id});
     ImGui::EndDisabled();
 
     ImGui::Separator();
