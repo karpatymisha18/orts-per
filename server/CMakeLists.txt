@@ -13,6 +13,7 @@ add_library(openrts_server STATIC
     src/session_mods.cpp
     src/server_log.cpp
     src/server_route.cpp
+    src/server_ec_route_controller.cpp
     src/server_station_control_port.cpp
     src/tcp_server.cpp
     src/voice_recorder.cpp)
