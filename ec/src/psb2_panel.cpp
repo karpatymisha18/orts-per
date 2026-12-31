@@ -241,7 +241,14 @@ void draw_psb2_panel(PanelState& panel, const StationSnapshot& snapshot, bool* o
     else
         draw_lamp("Залежність АБ", false, IM_COL32(55, 190, 90, 255));
 
-    ImGui::BeginDisabled(!ready || !route);
+    // Route setting is allowed once the path and its dependencies are safe.
+    // The yellow "ready" repeater remains dark until the field confirms every
+    // required turnout in its actual position.
+    const bool request_permitted = route && snapshot.interlocking_state_known &&
+        snapshot.interlocking_healthy && !snapshot.panel_fault && route->conflicts_clear &&
+        route->ec_dependencies_ok && !route->locked &&
+        (!route->ab_required || (route->ab_state_known && route->ab_departure_permitted));
+    ImGui::BeginDisabled(!request_permitted);
     if (ImGui::Button("Задати маршрут"))
         panel.commands.push_back({PanelCommandKind::request_route, route ? route->id : std::string{},
                                   panel.start_signal, panel.end_signal, panel.route_kind});
