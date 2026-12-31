@@ -2475,40 +2475,42 @@ struct Workplace::Impl {
                 const bool own_call = from_a ? current.nab_call_a : current.nab_call_b;
                 const ImVec4 amber(1.0f, 0.78f, 0.20f, 1.0f);
                 const ImVec4 green(0.25f, 0.90f, 0.42f, 1.0f);
-                const ImVec4 red(1.0f, 0.25f, 0.22f, 1.0f);
                 const ImVec4 white(0.96f, 0.96f, 0.98f, 1.0f);
-                const ImVec4 dim(0.48f, 0.52f, 0.55f, 1.0f);
-                const auto nab_lamp = [&](const char* label, bool on, const ImVec4& colour) {
-                    ImGui::TextColored(on ? colour : dim, "%s %s", on ? "●" : "○", label);
-                    ImGui::SameLine();
-                };
+                const ImVec4 dim(0.20f, 0.22f, 0.24f, 1.0f);
                 ImGui::SeparatorText(tr("Індикація НАБ"));
-                // Both directional groups are shown together on the same stretch,
-                // regardless of which station's DSP is currently logged in.
-                // Odd: НДС / НПС / ЧПО / ЧПП. Even: ЧДС / ЧПС / НПО / НПП.
+                // Every relay is shown as a left-hand abbreviation and a right-hand
+                // round lens. The dark lens is the inactive state; no status text
+                // is added. Both directional groups use the same mapping as the
+                // dispatcher desk and remain visible at either station.
                 const auto directional_lamp = [&](const char* label, bool on, const ImVec4& colour) {
-                    ImGui::TextColored(on ? colour : dim, "%s %s", on ? "●" : "○", label);
+                    const ImVec2 start = ImGui::GetCursorScreenPos();
+                    const float right = start.x + ImGui::GetContentRegionAvail().x;
+                    ImGui::TextUnformatted(label);
+                    const ImVec2 lo = ImGui::GetItemRectMin();
+                    const ImVec2 hi = ImGui::GetItemRectMax();
+                    ImGui::GetWindowDrawList()->AddCircleFilled(
+                        ImVec2(right - 8.0f, (lo.y + hi.y) * 0.5f), 5.5f,
+                        ImGui::ColorConvertFloat4ToU32(on ? colour : dim), 16);
                 };
                 if (ImGui::BeginTable("##nab_direction_groups", 2, ImGuiTableFlags_SizingStretchSame)) {
                     ImGui::TableSetupColumn(tr("Непарний напрямок"));
                     ImGui::TableSetupColumn(tr("Парний напрямок"));
                     ImGui::TableHeadersRow();
                     ImGui::TableNextColumn();
-                    // Odd direction A→B: ДС is shown at station A, ПС at station B.
-                    // Departure indication is likewise split between the two station ends.
-                    directional_lamp("НДС", !from_a && current.nab_consent_a_to_b, amber);
-                    directional_lamp("НПС", from_a && current.nab_consent_a_to_b, green);
-                    directional_lamp("НПО", from_a && current.nab_departed_a_to_b, red);
-                    directional_lamp("НПП", !from_a && current.nab_departed_a_to_b, red);
+                    // Odd direction: НДС / НПС / ЧПО / ЧПП.
+                    directional_lamp("НДС", current.nab_consent_b_to_a, amber);
+                    directional_lamp("НПС", current.nab_consent_a_to_b, green);
+                    directional_lamp("ЧПО", current.nab_departed_b_to_a, white);
+                    directional_lamp("ЧПП", current.nab_departed_a_to_b, white);
                     ImGui::TableNextColumn();
-                    // Even direction B→A: swap only consent lamp locations; departure stays station-specific.
-                    directional_lamp("ЧДС", from_a && current.nab_consent_b_to_a, amber);
-                    directional_lamp("ЧПС", !from_a && current.nab_consent_b_to_a, green);
-                    directional_lamp("ЧПО", !from_a && current.nab_departed_b_to_a, red);
-                    directional_lamp("ЧПП", from_a && current.nab_departed_b_to_a, red);
+                    // Even direction: ЧДС / ЧПС / НПО / НПП.
+                    directional_lamp("ЧДС", current.nab_consent_a_to_b, amber);
+                    directional_lamp("ЧПС", current.nab_consent_b_to_a, green);
+                    directional_lamp("НПО", current.nab_departed_a_to_b, white);
+                    directional_lamp("НПП", current.nab_departed_b_to_a, white);
                     ImGui::EndTable();
                 }
-                nab_lamp("КВ", own_call, amber);
+                directional_lamp("КВ", own_call, amber);
                 ImGui::NewLine();
 
                 const bool can_control = client->link && client->commands(station);
