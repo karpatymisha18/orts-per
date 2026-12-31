@@ -1272,10 +1272,13 @@ void World::Impl::execute(const Command& command, Reply& reply) {
                     const auto& section = in.at(entry.behind);
                     if (section.stretch != StretchId::none && section.stretch_track < st.stretches[ix(section.stretch)].size()) {
                         auto& track = st.stretches[ix(section.stretch)][section.stretch_track];
-                        if (entry.dir > 0) {
+                        // The arrival entry belongs to the receiving station. Clear the
+                        // direction in which the train actually arrived, not the entry
+                        // signal's facing direction (which points back along the stretch).
+                        if (entry.station == in.at(section.stretch).b) {
                             track.nab_departed_a_to_b = false;
                             track.nab_consent_a_to_b = false;
-                        } else {
+                        } else if (entry.station == in.at(section.stretch).a) {
                             track.nab_departed_b_to_a = false;
                             track.nab_consent_b_to_a = false;
                         }
@@ -1352,10 +1355,13 @@ void World::Impl::execute(const Command& command, Reply& reply) {
                         nab_detectors[ix(proved_entry)].reset();
                         touch(proved_entry);
                         const auto& entry = in.at(proved_entry);
-                        if (entry.dir > 0) {
+                        // ДП is operated at the receiving station: clear the
+                        // departure direction that ended here, not the entry signal's
+                        // facing direction.
+                        if (entry.station == stretch.b) {
                             track.nab_departed_a_to_b = false;
                             track.nab_consent_a_to_b = false;
-                        } else {
+                        } else if (entry.station == stretch.a) {
                             track.nab_departed_b_to_a = false;
                             track.nab_consent_b_to_a = false;
                         }
