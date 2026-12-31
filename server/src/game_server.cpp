@@ -2603,6 +2603,24 @@ void GameServer::login(const ConnectionId connection, const std::string& address
         reply.u32(options_.counts.substations);
         reply.u32(options_.counts.sections);
         transport_.send(connection, reply.take());
+        if (ask.console && ask.rts_dsp) {
+            // RTS DSP's legacy handshake: route description (0x4501), then
+            // season/weather, route id and the four route counts (0x4502).
+            // It waits for 0x4503 before loading the startup snapshot. Admit
+            // it at once: send that transition immediately, with no manual
+            // dispatcher approval step.
+            transport_.send(connection, package(P(Package::console_login_reply), [&](net::WireWriter& w) { w.text_u16(options_.description); }));
+            transport_.send(connection, package(P(Package::console_wait_admin), [&](net::WireWriter& w) {
+                w.u8(options_.season);
+                w.u8(options_.weather);
+                w.text_u16(net::from_utf8(options_.route_id));
+                w.u32(options_.counts.nodes);
+                w.u32(options_.counts.items);
+                w.u32(options_.counts.substations);
+                w.u32(options_.counts.sections);
+            }));
+            transport_.send(connection, package(P(Package::console_loading), [](net::WireWriter&) {}));
+        }
     }
     const std::string how = ask.v2 ? trf("protocol 2 rev. %u, %s", static_cast<unsigned>(ask.revision), ask.program.empty() ? "?" : ask.program.c_str())
                                    : std::string(tr("RTS's protocol"));
@@ -3133,7 +3151,8 @@ void GameServer::handle_package(const ConnectionId connection, const std::uint16
         if (!r.ok()) return refuse(P(Package::drop_bad), tr("a short login"));
         // openRTS's console: its password after the nick's zero.
         if (console && r.remaining() >= 2) {
-            r.u16();
+            r.u16(); // the nickname's zero
+            ask.rts_dsp = r.remaining() == 0; // RTS DSP pult has no password field; openRTS's own console sends one, even when empty
             if (r.remaining() >= 2) ask.password = r.text_u16();
         }
         if (version != protocol_version) return refuse(P(Package::bad_version), trf("protocol %u", static_cast<unsigned>(version)));
