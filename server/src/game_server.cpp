@@ -282,7 +282,6 @@ struct GameServer::User {
     std::u16string nick;
     std::string address;
     bool console = false;      // logged in as the dispatcher's console (0x4500)
-    bool rts_dsp_waiting = false; // RTS DSP awaits manual 0x4503 admission.
     std::uint32_t maneuver_column{}; // locally assigned column; 0: none
     net::RadioZone radio_zone; // a dispatcher's, his console's (net/voice.hpp); none: the whole route
     ConnectionId connection{}; // 0: not connected
@@ -2478,7 +2477,6 @@ void GameServer::closed(const ConnectionId connection) {
     const bool console = user->console;
     user->radio_zone = {};
     user->connection = 0;
-    user->rts_dsp_waiting = false;
     // The consoles' list of the dispatchers' radio zones without his.
     if (console) send_radio_zones();
     user->playing = false;
@@ -2537,10 +2535,7 @@ void GameServer::login(const ConnectionId connection, const std::string& address
         }
         return refuse(0, RefuseReason::bad_nick, trf("a nickname of %zu characters", static_cast<std::size_t>(ask.nick.size())));
     }
-    // Accept the dispatcher console login (0x4500). RTS DSP's final
-    // transition into startup loading is a separate 0x4503 command, now
-    // deliberately controlled by the server operator. The server-wide
-    // --no-consoles switch still disables dispatcher consoles altogether.
+    // Accept the dispatcher console login (0x4500), as in openRTS v0.81.0.
     if (ask.console && !options_.consoles) return refuse(P(Package::not_admitted), RefuseReason::consoles_off, tr("a dispatcher console: not taken"));
     auto* user = impl.user_named(ask.nick);
     if (user && user->console != ask.console && user->connection) return refuse(P(Package::nick_busy), RefuseReason::nick_busy, tr("the nick is taken"));
@@ -2566,7 +2561,6 @@ void GameServer::login(const ConnectionId connection, const std::string& address
     user->playing = false;
     user->away_told = 0;
     user->console = ask.console;
-    user->rts_dsp_waiting = ask.console && ask.rts_dsp;
     user->radio_zone = {};
     user->v2 = ask.v2;
     user->revision = ask.v2 ? ask.revision : 0;
@@ -3136,19 +3130,11 @@ void GameServer::handle_package(const ConnectionId connection, const std::uint16
         LoginAsk ask{.console = console};
         for (std::uint16_t i = 0; i < length && r.ok(); ++i) ask.nick.push_back(static_cast<char16_t>(r.u16()));
         if (!r.ok()) return refuse(P(Package::drop_bad), tr("a short login"));
-        // RTS DSP and openRTS's own console encode the nickname terminator
-        // differently: it may be included in the length above, or follow it.
-        // DSP has no password field; openRTS's console always sends one,
-        // including an empty password (a u16 length).
-        if (console) {
+        // The console may include a nickname terminator before its password.
+        if (console && r.remaining() >= 2) {
             if (!ask.nick.empty() && ask.nick.back() == u'\0') ask.nick.pop_back();
-            if (r.remaining() == 0) {
-                ask.rts_dsp = true;
-            } else if (r.remaining() >= 2) {
-                r.u16(); // optional nickname terminator
-                ask.rts_dsp = r.remaining() == 0;
-                if (r.remaining() >= 2) ask.password = r.text_u16();
-            }
+            r.u16(); // optional nickname terminator
+            if (r.remaining() >= 2) ask.password = r.text_u16();
         }
         if (version != protocol_version) return refuse(P(Package::bad_version), trf("protocol %u", static_cast<unsigned>(version)));
         login(connection, address, ask);
@@ -9663,38 +9649,12 @@ void GameServer::clear_ponab_bearing_faults(const std::uint32_t train_id) {
     impl_->note(trf("ПОНАБ-3: test bearing faults cleared for train %u", train_id));
 }
 
-bool GameServer::admit_rts_dsp(const std::uint32_t user_id, std::string& error) {
-    auto& impl = *impl_;
-    const auto found = impl.users.find(user_id);
-    if (found == impl.users.end()) {
-        error = tr("no such dispatcher");
-        return false;
-    }
-    auto& user = found->second;
-    if (!user.connection || impl.dropped.contains(user.connection)) {
-        error = tr("RTS DSP is not connected");
-        return false;
-    }
-    if (!user.console || !user.rts_dsp_waiting) {
-        error = tr("this dispatcher is not waiting for RTS DSP admission");
-        return false;
-    }
-
-    // 0x4503 (console_loading) moves the legacy client from
-    // "Waiting for admission..." to "Loading startup data...".
-    transport_.send(user.connection, package(P(Package::console_loading), [](net::WireWriter&) {}));
-    user.rts_dsp_waiting = false;
-    impl.note(trf("RTS DSP %s admitted by the dispatcher", utf8(user.nick).c_str()));
-    return true;
-}
-
 std::vector<UserSummary> GameServer::users() const {
     std::vector<UserSummary> out;
     for (const auto& [id, user] : impl_->users) {
         UserSummary s{.id = id, .nick = utf8(user.nick), .address = user.address, .connected = user.connection != 0, .playing = user.playing,
                       .console = user.console};
         s.openrts = user.openrts;
-        s.rts_dsp_waiting = user.rts_dsp_waiting;
         s.maneuver_column = user.maneuver_column;
         if (const auto column = impl_->maneuver_columns.find(user.maneuver_column);
             column != impl_->maneuver_columns.end()) s.maneuver_column_name = column->second.name;
