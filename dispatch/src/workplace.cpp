@@ -2476,7 +2476,6 @@ struct Workplace::Impl {
                 const ImVec4 amber(1.0f, 0.78f, 0.20f, 1.0f);
                 const ImVec4 green(0.25f, 0.90f, 0.42f, 1.0f);
                 const ImVec4 white(0.96f, 0.96f, 0.98f, 1.0f);
-                const ImVec4 red(0.95f, 0.18f, 0.16f, 1.0f);
                 const ImVec4 dim(0.20f, 0.22f, 0.24f, 1.0f);
                 ImGui::SeparatorText(tr("Індикація НАБ"));
                 // Every relay is shown as a left-hand abbreviation and a right-hand
@@ -2507,7 +2506,7 @@ struct Workplace::Impl {
                     // Even direction B→A: consent is granted at A and received at B.
                     directional_lamp("ЧДС", from_a && current.nab_consent_b_to_a, amber);
                     directional_lamp("ЧПС", !from_a && current.nab_consent_b_to_a, green);
-                    directional_lamp("ЧПО", departed_in, red);
+                    directional_lamp("ЧПО", departed_in, white);
                     directional_lamp("ЧПП", from_a && current.nab_departed_b_to_a, white);
                     ImGui::EndTable();
                 }
