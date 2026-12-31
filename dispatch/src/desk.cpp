@@ -935,14 +935,14 @@ std::vector<Desk::Act> Desk::acts(const diagram::Pick& pick) const {
                             return ix(section) < in.sections.size() && in.at(section).kind == sg::SectionKind::block;
                         });
                 const std::string ids = std::to_string(ix(info.stretch)) + ":" + std::to_string(info.stretch_track) + ":";
-                // Both directional groups stay visible. Free-line lamps are green;
-                // ПО/ПП are red and follow the sending/receiving station respectively.
-                add("НДС", "", false, {}, false, !from_a && t.nab_consent_a_to_b ? "lamp_yellow" : "lamp_off");
-                add("НПС", "", false, {}, false, t.nab_consent_a_to_b ? "lamp_green" : "lamp_off");
+                // Both directional groups stay visible. ДС lights only at the station giving consent;
+                // the matching ПС lights only at the neighbouring station receiving it.
+                add("НДС", "", false, {}, false, from_a && t.nab_consent_a_to_b ? "lamp_yellow" : "lamp_off");
+                add("НПС", "", false, {}, false, !from_a && t.nab_consent_a_to_b ? "lamp_green" : "lamp_off");
                 add("НПО", "", false, {}, false, t.nab_departed_a_to_b && from_a ? "lamp_red" : "lamp_off");
                 add("НПП", "", false, {}, false, t.nab_departed_a_to_b && !from_a ? "lamp_red" : "lamp_off");
-                add("ЧДС", "", false, {}, false, from_a && t.nab_consent_b_to_a ? "lamp_yellow" : "lamp_off");
-                add("ЧПС", "", false, {}, false, t.nab_consent_b_to_a ? "lamp_green" : "lamp_off");
+                add("ЧДС", "", false, {}, false, !from_a && t.nab_consent_b_to_a ? "lamp_yellow" : "lamp_off");
+                add("ЧПС", "", false, {}, false, from_a && t.nab_consent_b_to_a ? "lamp_green" : "lamp_off");
                 add("ЧПО", "", false, {}, false, t.nab_departed_b_to_a && !from_a ? "lamp_red" : "lamp_off");
                 add("ЧПП", "", false, {}, false, t.nab_departed_b_to_a && from_a ? "lamp_red" : "lamp_off");
                 if (continuous_circuits)
