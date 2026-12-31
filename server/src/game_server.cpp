@@ -2565,6 +2565,7 @@ void GameServer::login(const ConnectionId connection, const std::string& address
     user->playing = false;
     user->away_told = 0;
     user->console = ask.console;
+    user->rts_dsp_waiting = ask.console && ask.rts_dsp;
     user->radio_zone = {};
     user->v2 = ask.v2;
     user->revision = ask.v2 ? ask.revision : 0;
