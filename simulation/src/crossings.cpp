@@ -912,7 +912,7 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
         update_rts(trains, elapsed);
         update_rts_zg_interlocking(signals);
         update_repeater_flashing(signals);
-            return;
+        return;
     }
     for (auto& [_, crossing] : crossings_) {
         crossing.info.signal_controls_available = signals && signals->dispatched();
@@ -1338,7 +1338,6 @@ void CrossingSystem::update(const std::span<const Train* const> trains, const do
             crossing.info.signal_blocked = crossing.manual_signal_block;
         update_repeater_flashing(signals);
     }
-    update_panel_signal_interlocks(signals);
 }
 
 void CrossingSystem::apply_server_state(const std::uint32_t uid, const std::uint8_t state, const std::uint8_t flags,
