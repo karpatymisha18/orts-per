@@ -10,7 +10,7 @@ class AbPermissionSource {
 public:
     virtual ~AbPermissionSource() = default;
     [[nodiscard]] virtual ExternalBlockPermission query_ab(
-        const std::string& stretch_id, std::uint8_t track) const = 0;
+        const std::string& stretch_id, std::uint8_t track, BlockDirection direction) const = 0;
 };
 
 class AbPermissionAdapter final : public ExternalBlockPermissionProvider {
