@@ -2436,6 +2436,10 @@ struct Workplace::Impl {
                         return ix(sec) < st.sections.size() && st.sections[ix(sec)].occupancy != sg::Occupancy::free;
                     });
                 });
+                const bool continuous_track_circuits = !track.sections.empty() &&
+                    std::all_of(track.sections.begin(), track.sections.end(), [&](const sg::SectionId sec) {
+                        return ix(sec) < in.sections.size() && in.at(sec).kind == sg::SectionKind::block;
+                    });
                 // A compact Ukrainian-style block-apparatus face. These lamps are
             // deliberately driven only by facts present in the interlocking
             // state; no simulated "arrival" or "consent" is inferred here.
@@ -2476,7 +2480,10 @@ struct Workplace::Impl {
                 const ImVec4 amber(1.0f, 0.78f, 0.20f, 1.0f);
                 const ImVec4 green(0.25f, 0.90f, 0.42f, 1.0f);
                 const ImVec4 white(0.96f, 0.96f, 0.98f, 1.0f);
+                const ImVec4 red(1.0f, 0.22f, 0.18f, 1.0f);
                 const ImVec4 dim(0.20f, 0.22f, 0.24f, 1.0f);
+                const bool line_free = occupied == 0 && unknown == 0 &&
+                    !current.nab_departed_a_to_b && !current.nab_departed_b_to_a;
                 ImGui::SeparatorText(tr("Індикація НАБ"));
                 // Every relay is shown as a left-hand abbreviation and a right-hand
                 // round lens. The dark lens is the inactive state; no status text
@@ -2497,20 +2504,23 @@ struct Workplace::Impl {
                     ImGui::TableSetupColumn(tr("Парний напрямок"));
                     ImGui::TableHeadersRow();
                     ImGui::TableNextColumn();
-                    // Odd direction A→B: restore the original station-relative relay mapping.
+                    // Odd direction A→B: НПО is at the sending station A,
+                    // НПП is at the receiving station B. НПС is the free-line lamp.
                     directional_lamp("НДС", !from_a && current.nab_consent_a_to_b, amber);
-                    directional_lamp("НПС", from_a && current.nab_consent_a_to_b, green);
-                    directional_lamp("НПО", from_a && current.nab_departed_a_to_b, white);
-                    directional_lamp("НПП", !from_a && current.nab_departed_a_to_b, white);
+                    directional_lamp("НПС", from_a && line_free, green);
+                    directional_lamp("НПО", from_a && current.nab_departed_a_to_b, red);
+                    directional_lamp("НПП", !from_a && current.nab_departed_a_to_b, red);
                     ImGui::TableNextColumn();
-                    // Even direction B→A: consent is granted at A and received at B.
+                    // Even direction B→A: ЧПО is at B, ЧПП is at A.
                     directional_lamp("ЧДС", from_a && current.nab_consent_b_to_a, amber);
-                    directional_lamp("ЧПС", !from_a && current.nab_consent_b_to_a, green);
-                    directional_lamp("ЧПО", departed_in, white);
-                    directional_lamp("ЧПП", from_a && current.nab_departed_b_to_a, white);
+                    directional_lamp("ЧПС", !from_a && line_free, green);
+                    directional_lamp("ЧПО", !from_a && current.nab_departed_b_to_a, red);
+                    directional_lamp("ЧПП", from_a && current.nab_departed_b_to_a, red);
                     ImGui::EndTable();
                 }
                 directional_lamp("КВ", own_call, amber);
+                if (continuous_track_circuits)
+                    directional_lamp("КПН", line_free, white);
                 ImGui::NewLine();
 
                 const bool can_control = client->link && client->commands(station);
@@ -2552,11 +2562,24 @@ struct Workplace::Impl {
                                             signal_state.shown == sg::Aspect::red && can_control;
                     ImGui::SeparatorText(tr("Підтвердження прибуття"));
                     ImGui::Text("%s · %s", entry.name.c_str(), entry.dir > 0 ? "непарний напрямок" : "парний напрямок");
-                    ImGui::TextColored(signal_state.arrival_pedal_seen ? white : dim, "%s НП/ЧП",
+                    const char* arrival_lamp = entry.dir > 0 ? "НП" : "ЧП";
+                    directional_lamp(arrival_lamp, signal_state.arrival_proved, white);
+                    ImGui::SameLine();
+                    ImGui::TextColored(signal_state.arrival_pedal_seen ? white : dim, "%s ПЕДАЛЬ",
                                        signal_state.arrival_pedal_seen ? "●" : "○");
                     ImGui::SameLine();
                     ImGui::TextColored(signal_state.arrival_proved ? white : dim, "%s ФП",
                                        signal_state.arrival_proved ? "●" : "○");
+                    bool approach_occupied = false;
+                    bool approach_unknown = false;
+                    for (const auto sec : entry.approach) {
+                        if (ix(sec) >= st.sections.size()) continue;
+                        const auto occupancy = st.sections[ix(sec)].occupancy;
+                        approach_occupied = approach_occupied || occupancy == sg::Occupancy::occupied;
+                        approach_unknown = approach_unknown || occupancy == sg::Occupancy::unknown;
+                    }
+                    directional_lamp(entry.dir > 0 ? "ПН" : "ПЧ",
+                                     approach_occupied, approach_occupied ? red : approach_unknown ? amber : dim);
                     ImGui::BeginDisabled(!can_arrive || !desk);
                     if (ImGui::Button(arrival_name, ImVec2(-FLT_MIN, 0.0f)))
                         desk->perform("desk.nab-arrival:" + entry.key);
