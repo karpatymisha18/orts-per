@@ -2537,9 +2537,9 @@ void GameServer::login(const ConnectionId connection, const std::string& address
         }
         return refuse(0, RefuseReason::bad_nick, trf("a nickname of %zu characters", static_cast<std::size_t>(ask.nick.size())));
     }
-    // A dispatcher console is admitted immediately on its RTS login request
-    // (0x4500), as the RTS pult expects: there is no separate "admit" command,
-    // password challenge or --dispatcher nickname gate. The server-wide
+    // Accept the dispatcher console login (0x4500). RTS DSP's final
+    // transition into startup loading is a separate 0x4503 command, now
+    // deliberately controlled by the server operator. The server-wide
     // --no-consoles switch still disables dispatcher consoles altogether.
     if (ask.console && !options_.consoles) return refuse(P(Package::not_admitted), RefuseReason::consoles_off, tr("a dispatcher console: not taken"));
     auto* user = impl.user_named(ask.nick);
