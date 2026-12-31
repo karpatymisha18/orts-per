@@ -70,7 +70,7 @@ bool route_ready(const RouteCandidate& route, const StationSnapshot& snapshot) {
 
     for (const auto& required : route.turnouts) {
         const auto* turnout = find_turnout(snapshot, required.turnout_id);
-        if (!turnout || required.required == TurnoutPosition::unknown ||
+        if (!turnout || !turnout->controllable || required.required == TurnoutPosition::unknown ||
             turnout->actual != required.required)
             return false;
     }
