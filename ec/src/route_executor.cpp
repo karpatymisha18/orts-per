@@ -74,6 +74,10 @@ bool RouteExecutor::local_path_safe(const RouteCandidate& route,
         reason = "Маршрут або його конфлікт уже замкнений.";
         return false;
     }
+    if (route.track_circuits.empty()) {
+        reason = "Маршрут не має повного прив'язування колійних ділянок.";
+        return false;
+    }
     if (!route.conflicts_clear || !route.ec_dependencies_ok) {
         reason = "Є конфлікт або не виконані залежності ЕЦ.";
         return false;
