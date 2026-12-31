@@ -3143,11 +3143,19 @@ void GameServer::handle_package(const ConnectionId connection, const std::uint16
         LoginAsk ask{.console = console};
         for (std::uint16_t i = 0; i < length && r.ok(); ++i) ask.nick.push_back(static_cast<char16_t>(r.u16()));
         if (!r.ok()) return refuse(P(Package::drop_bad), tr("a short login"));
-        // openRTS's console: its password after the nick's zero.
-        if (console && r.remaining() >= 2) {
-            r.u16(); // the nickname's zero
-            ask.rts_dsp = r.remaining() == 0; // RTS DSP pult has no password field; openRTS's own console sends one, even when empty
-            if (r.remaining() >= 2) ask.password = r.text_u16();
+        // RTS DSP and openRTS's own console encode the nickname terminator
+        // differently: it may be included in the length above, or follow it.
+        // DSP has no password field; openRTS's console always sends one,
+        // including an empty password (a u16 length).
+        if ( (console) ) {
+            if (!ask.nick.empty() && ask.nick.back() == u'\\0') ask.nick.pop_back();
+            if (r.remaining() == 0) {
+                ask.rts_dsp = true;
+            } else if (r.remaining() >= 2) {
+                r.u16(); // optional nickname terminator
+                ask.rts_dsp = r.remaining() == 0;
+                if (r.remaining() >= 2) ask.password = r.text_u16();
+            }
         }
         if (version != protocol_version) return refuse(P(Package::bad_version), trf("protocol %u", static_cast<unsigned>(version)));
         login(connection, address, ask);
