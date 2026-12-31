@@ -86,6 +86,7 @@ private:
     [[nodiscard]] const ServerSignalBinding* signal_binding(const std::string& id) const;
     [[nodiscard]] TrackState circuit_state(const ServerTrackCircuitBinding& binding) const;
     [[nodiscard]] bool route_circuits_free(const LockedRoute& route) const;
+    [[nodiscard]] bool route_junctions_clear(const LockedRoute& route) const;
 
     server::GameServer& game_;
     simulation::TrackNetwork& network_;
