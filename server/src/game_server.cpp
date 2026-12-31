@@ -2607,21 +2607,12 @@ void GameServer::login(const ConnectionId connection, const std::string& address
         reply.u32(options_.counts.sections);
         transport_.send(connection, reply.take());
         if (ask.console && ask.rts_dsp) {
-            // RTS DSP's legacy handshake: route description (0x4501), then
-            // season/weather, route id and the four route counts (0x4502).
-            // It waits for 0x4503 before loading the startup snapshot. Admit
-            // it at once: send that transition immediately, with no manual
-            // dispatcher approval step.
-            transport_.send(connection, package(P(Package::console_login_reply), [&](net::WireWriter& w) { w.text_u16(options_.description); }));
-            transport_.send(connection, package(P(Package::console_wait_admin), [&](net::WireWriter& w) {
-                w.u8(options_.season);
-                w.u8(options_.weather);
-                w.text_u16(net::from_utf8(options_.route_id));
-                w.u32(options_.counts.nodes);
-                w.u32(options_.counts.items);
-                w.u32(options_.counts.substations);
-                w.u32(options_.counts.sections);
-            }));
+            // The raw 0x4600 login reply above already carries the description,
+            // season/weather, route id and four route counts. RTS DSP's reader
+            // turns those fields into its own 0x4501 and 0x4502 UI events;
+            // sending those IDs again as network packages duplicates route
+            // initialization. The server only sends 0x4503 to admit the DSP,
+            // after its reader has had time to process the login reply.
             impl.dsp_admission_due[connection] = impl.now + 0.25;
         }
     }
