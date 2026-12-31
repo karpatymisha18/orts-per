@@ -849,6 +849,8 @@ public:
     // console_next answered.
     [[nodiscard]] net::ConsoleNext next_routes(std::uint32_t train, bool back) const;
     void set_admit(bool admit) noexcept { options_.admit = admit; }
+    // Admit a connected legacy RTS DSP after the dispatcher presses the server-window button.
+    bool admit_rts_dsp(std::uint32_t user, std::string& error);
     // Fast positions on or off (ServerOptions::fast_positions): the openRTS
     // players are told at once.
     void set_fast_positions(bool on);
