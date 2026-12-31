@@ -12,6 +12,14 @@ namespace openrts::ui {
 namespace {
 
 constexpr TextPair texts[] = {
+    // Manual RTS DSP admission (the server window and GameServer).
+    {"no such dispatcher", "Нет такого диспетчера"},
+    {"RTS DSP is not connected", "RTS DSP не подключён"},
+    {"this dispatcher is not waiting for RTS DSP admission", "Этот диспетчер не ожидает допуска RTS DSP"},
+    {"RTS DSP %s admitted by the dispatcher", "RTS DSP %s допущен диспетчером"},
+    {"waiting for admission", "ожидает допуска"},
+    {"Admit RTS DSP", "Допустить RTS DSP"},
+    {"RTS DSP %s admitted", "RTS DSP %s допущен"},
     // The per-stretch НАБ panel.
     {"towards the odd end", "в нечётном направлении"},
     {"towards the even end", "в чётном направлении"},
