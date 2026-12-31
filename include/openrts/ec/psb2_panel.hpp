@@ -51,6 +51,8 @@ struct RouteCandidate {
     RouteKind kind = RouteKind::arrival;
     std::vector<TurnoutRequirement> turnouts;
     std::vector<std::string> track_circuits;
+    // One or two central white occupancy repeaters; dead-end routes provide one.
+    std::vector<std::string> occupancy_lamp_circuits;
     bool conflicts_clear = false;
     bool ec_dependencies_ok = false;
     bool ab_required = false;
