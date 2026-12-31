@@ -378,7 +378,7 @@ void game() {
                 [&](const server::UserSummary& user) { return user.connection == id; });
             check(found != users.end() && found->console && found->rts_dsp_waiting && found->connected, description);
             std::string admission_error;
-            check(guarded.admit_rts_dsp(id, admission_error), "a waiting RTS DSP can be manually admitted");
+            check(guarded.admit_rts_dsp(found != users.end() ? found->id : 0, admission_error), "a waiting RTS DSP can be manually admitted");
             const auto packets = take(guarded_out, id);
             check(std::count_if(packets.begin(), packets.end(),
                                 [](const Got& packet) { return packet.id == P(Package::console_loading); }) == 1,
