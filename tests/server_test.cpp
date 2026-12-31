@@ -316,7 +316,7 @@ void game() {
     double now = 0.0;
     game.tick(now);
 
-    // Refusals: a wrong version, a dispatcher console (not yet), not a login.
+    // Refusals: a wrong version, a console while consoles are disabled, not a login.
     game.connected(9, "127.0.0.1:9");
     game.received(9, P(Package::login), login(u"Old", 100));
     check(rec.out[9].size() == 2 && rec.out[9][0] == 0x05 && rec.out[9][1] == 0x47 && rec.closed.contains(9), "protocol 100: 0x4705 and closed");
