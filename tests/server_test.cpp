@@ -388,18 +388,30 @@ void game() {
         guarded.received(1, P(Package::console_login), login(u"DSP"));
         check(take_reply(guarded_out, 1).has_value() && !guarded_out.closed.contains(1), "a console from elsewhere without a password connects");
         check_waiting(1, "a console without a password waits for approval");
+        const auto check_not_waiting = [&](const server::ConnectionId id, const char* description) {
+            const auto users = guarded.users();
+            const auto found = std::find_if(users.begin(), users.end(),
+                [&](const server::UserSummary& user) { return user.id == id; });
+            check(found != users.end() && found->console && !found->rts_dsp_waiting && found->connected, description);
+            std::string admission_error;
+            check(!guarded.admit_rts_dsp(id, admission_error), "an ordinary dispatcher console cannot use RTS DSP admission");
+            const auto packets = take(guarded_out, id);
+            check(std::none_of(packets.begin(), packets.end(),
+                               [](const Got& packet) { return packet.id == P(Package::console_loading); }),
+                  "an ordinary dispatcher console receives no RTS DSP 0x4503");
+        };
         guarded.connected(2, "10.0.0.5:2");
         guarded.received(2, P(Package::console_login), console_login(u"DSP", u"пароль-8"));
         check(take_reply(guarded_out, 2).has_value() && !guarded_out.closed.contains(2), "a console with an obsolete/wrong password field connects");
-        check_waiting(2, "a console with an obsolete/wrong password waits for approval");
+        check_not_waiting(2, "a password-bearing console is not classified as legacy RTS DSP");
         guarded.connected(3, "10.0.0.5:3");
         guarded.received(3, P(Package::console_login), console_login(u"DSP", u"пароль-7"));
         check(take_reply(guarded_out, 3).has_value() && !guarded_out.closed.contains(3), "a console with a password field connects");
-        check_waiting(3, "a console with a password waits for approval");
+        check_not_waiting(3, "an authenticated dispatcher console is not classified as legacy RTS DSP");
         guarded.connected(4, "127.0.0.1:4");
         guarded.received(4, P(Package::console_login), login(u"DSP2"));
         check(take_reply(guarded_out, 4).has_value() && !guarded_out.closed.contains(4), "a console from this computer connects without a password");
-        check_waiting(4, "a local console waits for approval too");
+        check_waiting(4, "a local legacy RTS DSP waits for approval too");
         guarded.connected(5, "10.0.0.6:5");
         guarded.received(5, P(Package::login), login(u"Bob"));
         check(take_reply(guarded_out, 5).has_value(), "a player needs no password");
