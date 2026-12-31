@@ -922,7 +922,8 @@ std::vector<Desk::Act> Desk::acts(const diagram::Pick& pick) const {
                 const bool calling = from_a ? t.nab_call_a : t.nab_call_b;
                 const bool incoming = from_a ? t.nab_call_b : t.nab_call_a;
                 const auto& stretch_track = stretch.tracks[info.stretch_track];
-                const bool circuits_free = std::all_of(stretch_track.sections.begin(), stretch_track.sections.end(),
+                const bool circuits_free = !stretch_track.sections.empty() &&
+                    std::all_of(stretch_track.sections.begin(), stretch_track.sections.end(),
                     [&](const sg::SectionId section) {
                         return ix(section) < st.sections.size() &&
                                st.sections[ix(section)].occupancy == sg::Occupancy::free;
@@ -936,11 +937,11 @@ std::vector<Desk::Act> Desk::acts(const diagram::Pick& pick) const {
                 const std::string ids = std::to_string(ix(info.stretch)) + ":" + std::to_string(info.stretch_track) + ":";
                 // Both directional groups stay visible. Free-line lamps are green;
                 // ПО/ПП are red and follow the sending/receiving station respectively.
-                add("НДС", "", false, {}, false, t.nab_consent_a_to_b ? "lamp_yellow" : "lamp_off");
+                add("НДС", "", false, {}, false, !from_a && t.nab_consent_a_to_b ? "lamp_yellow" : "lamp_off");
                 add("НПС", "", false, {}, false, from_a && line_free ? "lamp_green" : "lamp_off");
                 add("НПО", "", false, {}, false, t.nab_departed_a_to_b && from_a ? "lamp_red" : "lamp_off");
                 add("НПП", "", false, {}, false, t.nab_departed_a_to_b && !from_a ? "lamp_red" : "lamp_off");
-                add("ЧДС", "", false, {}, false, t.nab_consent_b_to_a ? "lamp_yellow" : "lamp_off");
+                add("ЧДС", "", false, {}, false, from_a && t.nab_consent_b_to_a ? "lamp_yellow" : "lamp_off");
                 add("ЧПС", "", false, {}, false, !from_a && line_free ? "lamp_green" : "lamp_off");
                 add("ЧПО", "", false, {}, false, t.nab_departed_b_to_a && !from_a ? "lamp_red" : "lamp_off");
                 add("ЧПП", "", false, {}, false, t.nab_departed_b_to_a && from_a ? "lamp_red" : "lamp_off");
