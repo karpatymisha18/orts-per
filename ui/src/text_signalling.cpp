@@ -1427,6 +1427,17 @@ std::span<const TextPair> signalling_texts() {
         {"НАБ: ДП at %s acknowledges the complete arrival from %s on track %s; ФП and arrival lamps reset", "НАБ: ДП на станции %s подтверждает полное прибытие со станции %s по пути %s; ФП и лампы прибытия сброшены"},
         {"НАБ: arrival acknowledgement received from %s on track %s", "НАБ: получено подтверждение прибытия от станции %s по пути %s"},
         {"entry signal %s is not closed", "входной светофор %s не закрыт"},
+        {"invalid EC route", "неверный маршрут ЭЦ"},
+        {"the PSB-2 EC panel", "пульт ЭЦ ПСБ-2"},
+        {"the selected route is no longer available", "выбранный маршрут больше недоступен"},
+        {"%s, PSB-2 route %s", "%s, маршрут ПСБ-2 %s"},
+        {"%s: route request sent to the interlocking", "%s: запрос маршрута передан в ЭЦ"},
+        {"%s, PSB-2 cancel of route %s", "%s, отмена маршрута ПСБ-2 %s"},
+        {"%s: route cancellation sent to the interlocking", "%s: команда отмены маршрута передана в ЭЦ"},
+        {"the selected route is not locked", "выбранный маршрут не замкнут"},
+        {"invalid EC switch", "неверная стрелка ЭЦ"},
+        {"%s, PSB-2 switch %s to %s", "%s, перевод стрелки ПСБ-2 %s в положение %s"},
+        {"switch %s: command sent to the interlocking", "стрелка %s: команда передана в ЭЦ"},
     };
     return texts;
 }
