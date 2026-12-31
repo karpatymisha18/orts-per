@@ -11,6 +11,7 @@ enum class RouteKind : std::uint8_t { arrival, departure, shunting };
 enum class TurnoutPosition : std::uint8_t { unknown, plus, minus, moving, fault };
 enum class TrackState : std::uint8_t { unknown, free, occupied, fault };
 enum class SignalAspect : std::uint8_t { unknown, red, yellow, green, white, dark };
+enum class AbPermission : std::uint8_t { not_required, permitted, denied, unknown };
 
 struct DiagramSegment { float ax = 0.0f, ay = 0.0f, bx = 0.0f, by = 0.0f; };
 
@@ -63,9 +64,7 @@ struct RouteCandidate {
     std::vector<std::string> occupancy_lamp_circuits;
     bool conflicts_clear = false;
     bool ec_dependencies_ok = false;
-    bool ab_required = false;
-    bool ab_state_known = false;
-    bool ab_departure_permitted = false;
+    AbPermission ab_permission = AbPermission::not_required;
     bool locked = false;
 };
 
