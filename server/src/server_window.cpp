@@ -3536,8 +3536,7 @@ private:
                 ImGui::TableNextColumn();
                 if (ImGui::Selectable((user.nick + "##user").c_str(), player_ == user.nick, ImGuiSelectableFlags_SpanAllColumns)) player_ = user.nick;
                 ImGui::TableNextColumn();
-                ImGui::TextUnformatted(user.rts_dsp_waiting ? tr("waiting for admission") :
-                                       user.console ? tr("dispatcher") : !user.connected ? tr("away") : user.playing ? tr("playing") : tr("in the menu"));
+                ImGui::TextUnformatted(user.console ? tr("dispatcher") : !user.connected ? tr("away") : user.playing ? tr("playing") : tr("in the menu"));
                 ImGui::TableNextColumn();
                 std::string trains;
                 for (const auto t : user.trains) trains += (trains.empty() ? "" : ", ") + std::to_string(t);
@@ -3661,12 +3660,6 @@ private:
             ImGui::TextDisabled("%s: %u (%s)", tr("Assigned column"),
                                 selected_user->maneuver_column, selected_user->maneuver_column_name.c_str());
         }
-        ImGui::BeginDisabled(selected_user == listed_users.end() || !selected_user->rts_dsp_waiting);
-        if (ImGui::Button(tr("Admit RTS DSP"))) {
-            const bool ok = game.admit_rts_dsp(selected_user->id, error);
-            report(ok, trf("RTS DSP %s admitted", player_.c_str()), error);
-        }
-        ImGui::EndDisabled();
         ImGui::Separator();
         ImGui::InputTextWithHint("##message", tr("a message"), message_, sizeof message_);
         const auto send = [&](const std::string& to) {
