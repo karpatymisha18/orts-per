@@ -4,7 +4,13 @@
 namespace openrts::ec {
 enum class ExternalBlockSystem : std::uint8_t { none, automatic_block, semi_automatic_block };
 enum class ExternalPermissionState : std::uint8_t { not_required, permitted, denied, control_lost, unknown };
-struct ExternalBlockRequest { ExternalBlockSystem system = ExternalBlockSystem::none; std::string stretch_id; std::uint8_t track = 0; };
+enum class BlockDirection : std::uint8_t { unknown, a_to_b, b_to_a };
+struct ExternalBlockRequest {
+    ExternalBlockSystem system = ExternalBlockSystem::none;
+    std::string stretch_id;
+    std::uint8_t track = 0;
+    BlockDirection direction = BlockDirection::unknown;
+};
 struct ExternalBlockPermission {
     ExternalBlockSystem system = ExternalBlockSystem::none;
     ExternalPermissionState state = ExternalPermissionState::unknown;
