@@ -3192,6 +3192,23 @@ private:
             out.tracks.push_back(std::move(view));
         }
 
+        for (const auto route_id : station.routes) {
+            for (const auto section_id : in.at(route_id).sections) {
+                if (section_id == sg::SectionId::none || sg::ix(section_id) >= state.sections.size()) continue;
+                const auto key = static_cast<std::uint32_t>(section_id);
+                if (track_rows.contains(key)) continue;
+                const auto& section = in.at(section_id);
+                ec::TrackCircuitView view;
+                view.id = std::to_string(key);
+                view.label = section.name;
+                view.draw = false;
+                const auto occupancy = state.sections[sg::ix(section_id)].occupancy;
+                view.state = occupancy == sg::Occupancy::free ? ec::TrackState::free
+                    : occupancy == sg::Occupancy::occupied ? ec::TrackState::occupied : ec::TrackState::unknown;
+                track_rows.emplace(key, out.tracks.size());
+                out.tracks.push_back(std::move(view));
+            }
+        }
         std::set<std::uint32_t> shown_switches;
         for (const auto& glyph : station_layout.switches) {
             const auto switch_id = in.sw(station.name + ":" + glyph.number);
