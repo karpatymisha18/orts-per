@@ -15,7 +15,7 @@ namespace openrts::ec {
 using AbPermissionReader = std::function<ExternalBlockPermission(
     const std::string& stretch_id, std::uint8_t track, BlockDirection direction)>;
 using NabPermissionReader = std::function<ExternalBlockPermission(
-    const std::string& stretch_id, std::uint8_t track)>;
+    const std::string& stretch_id, std::uint8_t track, BlockDirection direction)>;
 
 class CallbackAbPermissionSource final : public AbPermissionSource {
 public:
@@ -46,12 +46,12 @@ public:
     explicit CallbackNabPermissionSource(NabPermissionReader reader)
         : reader_(std::move(reader)) {}
     [[nodiscard]] ExternalBlockPermission query_nab(
-        const std::string& stretch_id, std::uint8_t track) const override {
+        const std::string& stretch_id, std::uint8_t track, BlockDirection direction) const override {
         if (!reader_) return {ExternalBlockSystem::semi_automatic_block,
                               ExternalPermissionState::control_lost, 0,
                               "Джерело стану НАБ не підключене."};
         try {
-            auto value = reader_(stretch_id, track);
+            auto value = reader_(stretch_id, track, direction);
             if (value.system != ExternalBlockSystem::semi_automatic_block)
                 return {ExternalBlockSystem::semi_automatic_block, ExternalPermissionState::unknown,
                         value.revision, "Джерело повернуло не систему НАБ."};
