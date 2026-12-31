@@ -214,7 +214,7 @@ std::u16string reply_text(net::WireReader& r) {
 }
 
 // The raw login reply at the front of a connection's bytes (no length field); consumed.
-std::optional<Reply> take_reply(Recorder& rec, const server::ConnectionId c) {
+std::optional<Reply> take_reply(Recorder& rec, const server::ConnectionId c, const bool keep_console_handshake = false) {
     auto& bytes = rec.out[c];
     net::WireReader r(bytes);
     if (r.u16() != P(Package::login)) return std::nullopt;
@@ -227,6 +227,9 @@ std::optional<Reply> take_reply(Recorder& rec, const server::ConnectionId c) {
     for (auto& v : reply.counts) v = r.u32();
     if (!r.ok()) return std::nullopt;
     bytes.erase(bytes.begin(), bytes.begin() + static_cast<std::ptrdiff_t>(r.position()));
+    // Most tests model openRTS's own console and only need the common login
+    // reply. The DSP-specific 0x4501..0x4503 handshake is checked separately.
+    if (!keep_console_handshake && bytes.size() >= 2 && bytes[0] == 0x01 && bytes[1] == 0x45) bytes.clear();
     return reply;
 }
 
@@ -319,8 +322,29 @@ void game() {
     check(rec.out[9].size() == 2 && rec.out[9][0] == 0x05 && rec.out[9][1] == 0x47 && rec.closed.contains(9), "protocol 100: 0x4705 and closed");
     game.connected(10, "10.0.0.5:10");
     game.received(10, P(Package::console_login), login(u"DSP"));
-    check(take_reply(rec, 10).has_value() && !rec.closed.contains(10),
+    const auto dsp_login_reply = take_reply(rec, 10, true);
+    const auto dsp_handshake = take(rec, 10);
+    bool dsp_description_ok = false, dsp_metadata_ok = false;
+    if (dsp_handshake.size() == 3 && dsp_handshake[0].id == P(Package::console_login_reply) &&
+        dsp_handshake[1].id == P(Package::console_wait_admin) && dsp_handshake[2].id == P(Package::console_loading) &&
+        dsp_handshake[2].body.empty()) {
+        net::WireReader description_reader(dsp_handshake[0].body);
+        dsp_description_ok = reply_text(description_reader) == options.description && description_reader.at_end();
+        net::WireReader metadata_reader(dsp_handshake[1].body);
+        const auto season = metadata_reader.u8();
+        const auto weather = metadata_reader.u8();
+        const auto route = reply_text(metadata_reader);
+        const auto nodes = metadata_reader.u32();
+        const auto items = metadata_reader.u32();
+        const auto substations = metadata_reader.u32();
+        const auto sections = metadata_reader.u32();
+        dsp_metadata_ok = metadata_reader.at_end() && season == options.season && weather == options.weather && route == u"testroute" &&
+                          nodes == 20 && items == 0 && substations == 1 && sections == 2;
+    }
+    check(dsp_login_reply.has_value() && !rec.closed.contains(10),
           "a console from elsewhere is admitted immediately without a password");
+    check(dsp_description_ok && dsp_metadata_ok && dsp_handshake.size() == 3,
+          "RTS DSP handshake: 0x4501 route description, 0x4502 route metadata, 0x4503 immediate admission");
     {
         // RTS DSP pults are admitted on their login request, regardless of
         // whether a dispatcher password is configured or supplied.
