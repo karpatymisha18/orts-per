@@ -170,12 +170,12 @@ void draw_station_diagram(const StationSnapshot& snapshot, PanelState& panel) {
         if (signal.selectable_as_start) {
             ImGui::SameLine();
             const std::string label = std::string("Початок ") + signal.id;
-            if (ImGui::SmallButton(label.c_str())) panel.start_signal = signal.id;
+            if (ImGui::SmallButton(label.c_str())) { panel.start_signal = signal.id; panel.selected_route_id.clear(); }
         }
         if (signal.selectable_as_end) {
             ImGui::SameLine();
             const std::string label = std::string("Кінець ") + signal.id;
-            if (ImGui::SmallButton(label.c_str())) panel.end_signal = signal.id;
+            if (ImGui::SmallButton(label.c_str())) { panel.end_signal = signal.id; panel.selected_route_id.clear(); }
         }
     }
 }
