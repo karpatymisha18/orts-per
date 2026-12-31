@@ -787,6 +787,8 @@ private:
         if (ImGui::Checkbox(tr("Take new players"), &admit)) game.set_admit(admit);
         ImGui::SameLine();
         if (ImGui::Button(tr("ПОНАБ"))) ponab_window_open_ = !ponab_window_open_;
+        ImGui::SameLine();
+        if (ImGui::Button(tr("Пульт ЕЦ ПСБ-2"))) ec_panel_open_ = !ec_panel_open_;
         // The packet dump (packet_dump.hpp): every package, for taking a game
         // apart; its size while it writes.
         if (auto* dump = game.packet_dump()) {
