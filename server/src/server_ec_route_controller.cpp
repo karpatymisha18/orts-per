@@ -140,6 +140,7 @@ ServerEcRouteController::Bindings ServerEcRouteController::make_bindings(
             }
         }
         candidate.track_circuits.assign(circuit_ids.begin(), circuit_ids.end());
+        if (candidate.track_circuits.empty()) candidate.ec_dependencies_ok = false;
 
         ExternalBlockRequest external;
         if (route.cls == signalling::RouteClass::departure && route.stretch != signalling::StretchId::none &&
