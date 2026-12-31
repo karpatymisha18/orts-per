@@ -3661,6 +3661,12 @@ private:
             ImGui::TextDisabled("%s: %u (%s)", tr("Assigned column"),
                                 selected_user->maneuver_column, selected_user->maneuver_column_name.c_str());
         }
+        ImGui::BeginDisabled(selected_user == listed_users.end() || !selected_user->rts_dsp_waiting);
+        if (ImGui::Button(tr("Admit RTS DSP"))) {
+            const bool ok = game.admit_rts_dsp(selected_user->id, error);
+            report(ok, trf("RTS DSP %s admitted", player_.c_str()), error);
+        }
+        ImGui::EndDisabled();
         ImGui::Separator();
         ImGui::InputTextWithHint("##message", tr("a message"), message_, sizeof message_);
         const auto send = [&](const std::string& to) {
