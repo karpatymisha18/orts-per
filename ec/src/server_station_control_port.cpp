@@ -252,7 +252,8 @@ bool ServerStationControlPort::can_unlock_route(const std::string& route_id) con
 bool ServerStationControlPort::unlock_route(const std::string& route_id) {
     std::lock_guard<std::mutex> lock(mutex_);
     const auto it = locked_routes_.find(route_id);
-    if (it == locked_routes_.end() || !route_circuits_free(it->second) ||\n        !route_junctions_clear(it->second)) return false;
+    if (it == locked_routes_.end() || !route_circuits_free(it->second) ||
+        !route_junctions_clear(it->second)) return false;
     for (const auto node : it->second.junctions) {
         std::string error;
         if (!game_.set_junction(node, std::nullopt, false, error)) return false;
