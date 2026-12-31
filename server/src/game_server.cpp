@@ -4779,6 +4779,15 @@ void GameServer::tick(const double now) {
                 }
             }
             const auto bytes = framed(P(Package::console_state), net::encode_console_state(state));
+            net::WireWriter station_list_writer;
+            const auto station_names = impl.station_routes ? impl.station_routes->stations()
+                                                            : std::vector<std::pair<std::string, std::size_t>>{};
+            station_list_writer.u32(static_cast<std::uint32_t>(station_names.size()));
+            for (const auto& [name, route_count] : station_names) {
+                station_list_writer.text_u32(net::from_utf8(name));
+                station_list_writer.u32(static_cast<std::uint32_t>(route_count));
+            }
+            const auto station_list_bytes = framed(P(Package::ec_station_list), station_list_writer.data());
             // Each train's head and way, apart (consoles before 0.53 leave it).
             std::vector<net::ConsoleHead> heads;
             for (const auto& [tid, t] : impl.trains) {
@@ -4845,6 +4854,7 @@ void GameServer::tick(const double now) {
             for (const auto& [_, user] : impl.users) {
                 if (!user.console || !user.playing || !user.connection) continue;
                 transport_.send(user.connection, bytes);
+                transport_.send(user.connection, station_list_bytes);
                 transport_.send(user.connection, head_bytes);
                 transport_.send(user.connection, waiting_bytes);
                 transport_.send(user.connection, releasing_bytes);
