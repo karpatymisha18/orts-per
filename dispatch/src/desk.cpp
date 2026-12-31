@@ -921,17 +921,31 @@ std::vector<Desk::Act> Desk::acts(const diagram::Pick& pick) const {
                 const bool departed_neighbour = from_a ? t.nab_departed_b_to_a : t.nab_departed_a_to_b;
                 const bool calling = from_a ? t.nab_call_a : t.nab_call_b;
                 const bool incoming = from_a ? t.nab_call_b : t.nab_call_a;
+                const auto& stretch_track = stretch.tracks[info.stretch_track];
+                const bool circuits_free = std::all_of(stretch_track.sections.begin(), stretch_track.sections.end(),
+                    [&](const sg::SectionId section) {
+                        return ix(section) < st.sections.size() &&
+                               st.sections[ix(section)].occupancy == sg::Occupancy::free;
+                    });
+                const bool line_free = circuits_free && !t.nab_departed_a_to_b && !t.nab_departed_b_to_a;
+                const bool continuous_circuits = !stretch_track.sections.empty() &&
+                    std::all_of(stretch_track.sections.begin(), stretch_track.sections.end(),
+                        [&](const sg::SectionId section) {
+                            return ix(section) < in.sections.size() && in.at(section).kind == sg::SectionKind::block;
+                        });
                 const std::string ids = std::to_string(ix(info.stretch)) + ":" + std::to_string(info.stretch_track) + ":";
-                // Both directional groups are always visible together. Each row keeps
-                // the relay's real state; only the presentation is a dark/coloured lens.
-                add("НДС", "", false, {}, false, t.nab_consent_b_to_a ? "lamp_yellow" : "lamp_off");
-                add("НПС", "", false, {}, false, t.nab_consent_a_to_b ? "lamp_green" : "lamp_off");
-                add("ЧПО", "", false, {}, false, t.nab_departed_b_to_a ? "lamp_white" : "lamp_off");
-                add("ЧПП", "", false, {}, false, t.nab_departed_a_to_b ? "lamp_white" : "lamp_off");
-                add("ЧДС", "", false, {}, false, t.nab_consent_a_to_b ? "lamp_yellow" : "lamp_off");
-                add("ЧПС", "", false, {}, false, t.nab_consent_b_to_a ? "lamp_green" : "lamp_off");
-                add("НПО", "", false, {}, false, t.nab_departed_a_to_b ? "lamp_white" : "lamp_off");
-                add("НПП", "", false, {}, false, t.nab_departed_b_to_a ? "lamp_white" : "lamp_off");
+                // Both directional groups stay visible. Free-line lamps are green;
+                // ПО/ПП are red and follow the sending/receiving station respectively.
+                add("НДС", "", false, {}, false, t.nab_consent_a_to_b ? "lamp_yellow" : "lamp_off");
+                add("НПС", "", false, {}, false, from_a && line_free ? "lamp_green" : "lamp_off");
+                add("НПО", "", false, {}, false, t.nab_departed_a_to_b && from_a ? "lamp_red" : "lamp_off");
+                add("НПП", "", false, {}, false, t.nab_departed_a_to_b && !from_a ? "lamp_red" : "lamp_off");
+                add("ЧДС", "", false, {}, false, t.nab_consent_b_to_a ? "lamp_yellow" : "lamp_off");
+                add("ЧПС", "", false, {}, false, !from_a && line_free ? "lamp_green" : "lamp_off");
+                add("ЧПО", "", false, {}, false, t.nab_departed_b_to_a && !from_a ? "lamp_red" : "lamp_off");
+                add("ЧПП", "", false, {}, false, t.nab_departed_b_to_a && from_a ? "lamp_red" : "lamp_off");
+                if (continuous_circuits)
+                    add("КПН", "", false, {}, false, line_free ? "lamp_white" : "lamp_off");
                 add(trf("Neighbour call: %s", incoming ? tr("incoming") : calling ? tr("calling") : tr("none")), "", true);
                 add(tr("Give НАБ consent"), "desk.nab-control:" + ids + "0", consent || departed_local || departed_neighbour,
                     consent ? tr("consent already given") : departed_local || departed_neighbour ? tr("a train has already been dispatched") : "");
@@ -950,6 +964,20 @@ std::vector<Desk::Act> Desk::acts(const diagram::Pick& pick) const {
                     const bool closed = st.signals[n].shown == sg::Aspect::red;
                     const bool proved = st.signals[n].arrival_proved;
                     const char* arrival = signal.dir > 0 ? "НДП" : "ЧДП";
+                    add(signal.dir > 0 ? "НП" : "ЧП", "", false, {}, false,
+                        proved ? "lamp_white" : "lamp_off");
+                    const bool approach_occupied = std::any_of(signal.approach.begin(), signal.approach.end(),
+                        [&](const sg::SectionId section) {
+                            return ix(section) < st.sections.size() &&
+                                   st.sections[ix(section)].occupancy == sg::Occupancy::occupied;
+                        });
+                    const bool approach_unknown = std::any_of(signal.approach.begin(), signal.approach.end(),
+                        [&](const sg::SectionId section) {
+                            return ix(section) < st.sections.size() &&
+                                   st.sections[ix(section)].occupancy == sg::Occupancy::unknown;
+                        });
+                    add(signal.dir > 0 ? "ПН" : "ПЧ", "", false, {}, false,
+                        approach_occupied ? "lamp_red" : approach_unknown ? "lamp_yellow" : "lamp_off");
                     const std::string why = !proved ? tr("ФП has not been proved")
                                                      : !closed ? tr("the entry signal is not closed") : "";
                     add(trf("Give arrival (%s)", arrival), "desk.nab-arrival:" + signal.name,
