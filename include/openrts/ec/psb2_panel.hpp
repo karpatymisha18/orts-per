@@ -68,6 +68,8 @@ struct RouteCandidate {
 };
 
 struct StationSnapshot {
+    float diagram_width = 520.0f;
+    float diagram_height = 190.0f;
     std::vector<TrackCircuitView> tracks;
     std::vector<TurnoutView> turnouts;
     std::vector<SignalView> signals;
