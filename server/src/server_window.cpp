@@ -3127,6 +3127,7 @@ private:
         if (station_index >= in.stations.size() || station_index >= line.diagrams.size()) return out;
         const auto station_id = static_cast<sg::StationId>(station_index);
         const auto& station = in.stations[station_index];
+        if (!line.diagrams[station_index].made) return out;
         const auto& station_layout = line.diagrams[station_index].built.layout;
         constexpr float scale = 25.0f;
         const float left = static_cast<float>(station_layout.view[0]);
@@ -3358,7 +3359,7 @@ private:
     void ec_window() {
         auto* host = s_.signalling_route();
         if (!host) {
-            if (ImGui::Begin("Пульт ЕЦ ПСБ-2###ec_station_picker")) {
+            if (ImGui::Begin("Пульт ЕЦ ПСБ-2###ec_station_picker", &ec_panel_open_)) {
                 ImGui::TextWrapped("%s", tr("Для роботи ПСБ-2 увімкніть серверне блокування маршруту (--signalling-route)."));
             }
             ImGui::End();
@@ -3367,7 +3368,7 @@ private:
         const auto& stations = host->line().infra->stations;
         if (stations.empty()) return;
         ec_station_index_ = std::clamp(ec_station_index_, 0, static_cast<int>(stations.size() - 1));
-        if (ImGui::Begin("ЕЦ · вибір станції###ec_station_picker")) {
+        if (ImGui::Begin("ЕЦ · вибір станції###ec_station_picker", &ec_panel_open_)) {
             std::vector<const char*> names;
             names.reserve(stations.size());
             for (const auto& station : stations) names.push_back(station.name.c_str());
@@ -3377,12 +3378,13 @@ private:
             }
         }
         ImGui::End();
+        if (!ec_panel_open_) return;
         if (ec_last_station_index_ != ec_station_index_) {
             ec_panel_state_ = {};
             ec_last_station_index_ = ec_station_index_;
         }
         const auto snapshot = ec_station_snapshot(*host, static_cast<std::size_t>(ec_station_index_));
-        ec::draw_psb2_panel(ec_panel_state_, snapshot);
+        ec::draw_psb2_panel(ec_panel_state_, snapshot, &ec_panel_open_);
         const auto commands = ec_panel_state_.commands;
         for (const auto& command : commands) {
             const auto id = static_cast<std::uint32_t>(std::strtoul(command.object_id.c_str(), nullptr, 10));
