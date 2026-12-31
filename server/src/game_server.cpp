@@ -2608,15 +2608,6 @@ void GameServer::login(const ConnectionId connection, const std::string& address
         reply.u32(options_.counts.substations);
         reply.u32(options_.counts.sections);
         transport_.send(connection, reply.take());
-        if (ask.console && ask.rts_dsp) {
-            // The raw 0x4600 login reply above already carries the description,
-            // season/weather, route id and four route counts. RTS DSP's reader
-            // turns those fields into its own 0x4501 and 0x4502 UI events;
-            // sending those IDs again as network packages duplicates route
-            // initialization. The server only sends 0x4503 to admit the DSP,
-            // after its reader has had time to process the login reply.
-            // The dispatcher sends 0x4503 manually from the server window.
-        }
     }
     const std::string how = ask.v2 ? trf("protocol 2 rev. %u, %s", static_cast<unsigned>(ask.revision), ask.program.empty() ? "?" : ask.program.c_str())
                                    : std::string(tr("RTS's protocol"));
