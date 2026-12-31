@@ -10,7 +10,7 @@ class NabPermissionSource {
 public:
     virtual ~NabPermissionSource() = default;
     [[nodiscard]] virtual ExternalBlockPermission query_nab(
-        const std::string& stretch_id, std::uint8_t track) const = 0;
+        const std::string& stretch_id, std::uint8_t track, BlockDirection direction) const = 0;
 };
 
 class NabPermissionAdapter final : public ExternalBlockPermissionProvider {
