@@ -101,8 +101,8 @@ void draw_lamp(const char* label, bool lit, ImU32 color) {
 }
 
 void draw_station_diagram(const StationSnapshot& snapshot, PanelState& panel) {
-    const float width = std::max(520.0f, ImGui::GetContentRegionAvail().x);
-    const float height = std::max(190.0f, 64.0f + static_cast<float>(snapshot.tracks.size()) * 48.0f);
+    const float width = std::max({520.0f, ImGui::GetContentRegionAvail().x, snapshot.diagram_width});
+    const float height = std::max(190.0f, snapshot.diagram_height);
     ImGui::BeginChild("##psb2_station_diagram", ImVec2(0.0f, height), true,
                       ImGuiWindowFlags_HorizontalScrollbar);
     const ImVec2 origin = ImGui::GetCursorScreenPos();
