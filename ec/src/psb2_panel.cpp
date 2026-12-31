@@ -110,6 +110,7 @@ void draw_station_diagram(const StationSnapshot& snapshot, PanelState& panel) {
     ImDrawList* draw = ImGui::GetWindowDrawList();
 
     for (const auto& track : snapshot.tracks) {
+        if (!track.draw) continue;
         const ImVec2 a(origin.x + track.x1, origin.y + track.y);
         const ImVec2 b(origin.x + track.x2, origin.y + track.y);
         if (track.geometry.empty()) {
@@ -247,9 +248,8 @@ void draw_psb2_panel(PanelState& panel, const StationSnapshot& snapshot) {
         ImGui::Text("%s  %s", turnout.label.empty() ? turnout.id.c_str() : turnout.label.c_str(),
                     turnout_name(turnout.actual));
         ImGui::SameLine();
-        const bool controllable = turnout.actual != TurnoutPosition::unknown &&
-                                  turnout.actual != TurnoutPosition::moving &&
-                                  turnout.actual != TurnoutPosition::fault;
+        const bool controllable = turnout.controllable && turnout.actual != TurnoutPosition::unknown &&
+                                  turnout.actual != TurnoutPosition::moving && turnout.actual != TurnoutPosition::fault;
         ImGui::BeginDisabled(!controllable);
         if (ImGui::SmallButton("+"))
             panel.commands.push_back({PanelCommandKind::throw_turnout_plus, turnout.id});
