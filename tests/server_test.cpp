@@ -329,7 +329,7 @@ void game() {
     game.connected(9, "127.0.0.1:9");
     game.received(9, P(Package::login), login(u"Old", 100));
     check(rec.out[9].size() == 2 && rec.out[9][0] == 0x05 && rec.out[9][1] == 0x47 && rec.closed.contains(9), "protocol 100: 0x4705 and closed");
-    game.connected(10, "10.0.0.5:10");
+    game.connected(10, "127.0.0.1:10");
     game.received(10, P(Package::console_login), login(u"DSP"));
     const auto dsp_login_reply = take_reply(rec, 10, true);
     const auto dsp_login_events = take(rec, 10);
@@ -366,6 +366,21 @@ void game() {
         [](const server::UserSummary& user) { return user.nick == "DSP"; });
     check(playing_dsp != playing_users.end() && playing_dsp->playing,
           "the dispatcher console becomes loaded after its startup snapshot is sent");
+    {
+        Recorder remote_out;
+        auto remote_options = options;
+        remote_options.dispatcher_password = "secret";
+        server::GameServer remote(remote_out, remote_options, *network, nullptr);
+        remote.connected(1, "10.0.0.5:1");
+        remote.received(1, P(Package::console_login), login(u"RemoteDSP"));
+        check(remote_out.closed.contains(1) && remote_out.out[1].size() == 2 &&
+              remote_out.out[1][0] == 0x02 && remote_out.out[1][1] == 0x47,
+              "a remote dispatcher console without the v0.81.0 password is refused");
+        remote.connected(2, "10.0.0.5:2");
+        remote.received(2, P(Package::console_login), console_login(u"RemoteDSP", u"secret"));
+        check(take_reply(remote_out, 2).has_value() && !remote_out.closed.contains(2),
+              "a remote dispatcher console with the configured password is accepted");
+    }
     {
         // Places (2026-11-21): a new player beyond them refused as when new
         // players are not taken, one coming back not, consoles not counted;
