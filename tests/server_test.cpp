@@ -338,98 +338,34 @@ void game() {
         dsp_login_reply->season == options.season && dsp_login_reply->weather == options.weather && dsp_login_reply->route == u"testroute" &&
         dsp_login_reply->counts[0] == 20 && dsp_login_reply->counts[1] == 0 && dsp_login_reply->counts[2] == 1 &&
         dsp_login_reply->counts[3] == 2;
-    const bool no_duplicate_dsp_events =
+    const bool no_non_upstream_admission_packets =
         std::none_of(dsp_login_events.begin(), dsp_login_events.end(), [](const Got& g) {
             return g.id == P(Package::console_login_reply) || g.id == P(Package::console_wait_admin) ||
                    g.id == P(Package::console_loading);
         });
     check(dsp_login_reply.has_value() && !rec.closed.contains(10),
-          "a console from elsewhere connects and waits for manual admission");
-    check(dsp_login_data_ok, "RTS DSP metadata comes from the raw 0x4600 login reply");
-    check(no_duplicate_dsp_events, "RTS DSP receives no duplicate 0x4501/0x4502 network packages");
-    const auto waiting_users = game.users();
-    const auto waiting_dsp = std::find_if(waiting_users.begin(), waiting_users.end(),
+          "a dispatcher console connects using the v0.81.0 legacy login reply");
+    check(dsp_login_data_ok, "dispatcher metadata comes from the raw 0x4600 login reply");
+    check(no_non_upstream_admission_packets,
+          "legacy console login does not invent 0x4501/0x4502/0x4503 admission messages");
+    const auto console_users = game.users();
+    const auto dsp = std::find_if(console_users.begin(), console_users.end(),
         [](const server::UserSummary& user) { return user.nick == "DSP"; });
-    check(waiting_dsp != waiting_users.end() && waiting_dsp->console && waiting_dsp->rts_dsp_waiting,
-          "RTS DSP is listed as waiting for manual admission");
-    const auto before_manual_admission = take(rec, 10);
-    check(std::none_of(before_manual_admission.begin(), before_manual_admission.end(),
-                       [](const Got& packet) { return packet.id == P(Package::console_loading); }),
-          "RTS DSP does not receive 0x4503 before dispatcher approval");
-    check(waiting_dsp != waiting_users.end() && game.admit_rts_dsp(waiting_dsp->id, error), "the dispatcher can manually admit the waiting RTS DSP");
-    const auto dsp_admission = take(rec, 10);
-    check(dsp_admission.size() == 1 && dsp_admission.front().id == P(Package::console_loading) &&
-          dsp_admission.front().body.empty(), "manual admission sends exactly one empty 0x4503 package");
-    const auto admitted_users = game.users();
-    const auto admitted_dsp = std::find_if(admitted_users.begin(), admitted_users.end(),
-        [](const server::UserSummary& user) { return user.nick == "DSP"; });
-    check(admitted_dsp != admitted_users.end() && !admitted_dsp->rts_dsp_waiting,
-          "manual admission clears the waiting status");
-    // Complete the legacy DSP handshake: after 0x4503 the console asks
-    // for 0x4608 and, unlike a player without a train, must receive the
-    // startup world so its dispatcher view can finish loading.
+    check(dsp != console_users.end() && dsp->console && dsp->connected,
+          "the logged-in DSP is represented as an ordinary dispatcher console");
+    // The v0.81.0 server accepts a console's 0x4608 request without requiring
+    // a train assignment; the console receives the normal startup snapshot.
     game.received(10, P(Package::snapshot), {});
     const auto dsp_world_bytes = rec.out[10];
     rec.out[10].clear();
     const auto dsp_world = net::read_snapshot(dsp_world_bytes);
     check(dsp_world.ok() && dsp_world.snapshot.root && dsp_world.snapshot.complete,
-          "an admitted RTS DSP can request and receive the complete startup world without owning a train");
-    const auto playing_dsp = game.users();
-    const auto loaded_dsp = std::find_if(playing_dsp.begin(), playing_dsp.end(),
+          "a dispatcher console can request and receive the startup world without owning a train");
+    const auto playing_users = game.users();
+    const auto playing_dsp = std::find_if(playing_users.begin(), playing_users.end(),
         [](const server::UserSummary& user) { return user.nick == "DSP"; });
-    check(loaded_dsp != playing_dsp.end() && loaded_dsp->playing && !loaded_dsp->rts_dsp_waiting,
-          "RTS DSP leaves admission wait after its startup snapshot is sent");
-    {
-        // The legacy RTS DSP console login is independent of the configured
-        // dispatcher password; each connected DSP still waits for explicit approval.
-        Recorder guarded_out;
-        auto guarded_options = options;
-        guarded_options.dispatcher_password = "пароль-7";
-        server::GameServer guarded(guarded_out, guarded_options, *network, nullptr);
-        const auto check_waiting = [&](const server::ConnectionId id, const char* description) {
-            const auto users = guarded.users();
-            const auto found = std::find_if(users.begin(), users.end(),
-                [&](const server::UserSummary& user) { return user.connection == id; });
-            check(found != users.end() && found->console && found->rts_dsp_waiting && found->connected, description);
-            std::string admission_error;
-            check(guarded.admit_rts_dsp(found != users.end() ? found->id : 0, admission_error), "a waiting RTS DSP can be manually admitted");
-            const auto packets = take(guarded_out, id);
-            check(std::count_if(packets.begin(), packets.end(),
-                                [](const Got& packet) { return packet.id == P(Package::console_loading); }) == 1,
-                  "manual approval sends one 0x4503 package");
-        };
-        guarded.connected(1, "10.0.0.5:1");
-        guarded.received(1, P(Package::console_login), login(u"DSP"));
-        check(take_reply(guarded_out, 1).has_value() && !guarded_out.closed.contains(1), "a console from elsewhere without a password connects");
-        check_waiting(1, "a console without a password waits for approval");
-        const auto check_not_waiting = [&](const server::ConnectionId id, const char* description) {
-            const auto users = guarded.users();
-            const auto found = std::find_if(users.begin(), users.end(),
-                [&](const server::UserSummary& user) { return user.connection == id; });
-            check(found != users.end() && found->console && !found->rts_dsp_waiting && found->connected, description);
-            std::string admission_error;
-            check(!guarded.admit_rts_dsp(id, admission_error), "an ordinary dispatcher console cannot use RTS DSP admission");
-            const auto packets = take(guarded_out, id);
-            check(std::none_of(packets.begin(), packets.end(),
-                               [](const Got& packet) { return packet.id == P(Package::console_loading); }),
-                  "an ordinary dispatcher console receives no RTS DSP 0x4503");
-        };
-        guarded.connected(2, "10.0.0.5:2");
-        guarded.received(2, P(Package::console_login), console_login(u"DSP", u"пароль-8"));
-        check(take_reply(guarded_out, 2).has_value() && !guarded_out.closed.contains(2), "a console with an obsolete/wrong password field connects");
-        check_not_waiting(2, "a password-bearing console is not classified as legacy RTS DSP");
-        guarded.connected(3, "10.0.0.5:3");
-        guarded.received(3, P(Package::console_login), console_login(u"DSP", u"пароль-7"));
-        check(take_reply(guarded_out, 3).has_value() && !guarded_out.closed.contains(3), "a console with a password field connects");
-        check_not_waiting(3, "an authenticated dispatcher console is not classified as legacy RTS DSP");
-        guarded.connected(4, "127.0.0.1:4");
-        guarded.received(4, P(Package::console_login), login(u"DSP2"));
-        check(take_reply(guarded_out, 4).has_value() && !guarded_out.closed.contains(4), "a console from this computer connects without a password");
-        check_waiting(4, "a local legacy RTS DSP waits for approval too");
-        guarded.connected(5, "10.0.0.6:5");
-        guarded.received(5, P(Package::login), login(u"Bob"));
-        check(take_reply(guarded_out, 5).has_value(), "a player needs no password");
-    }
+    check(playing_dsp != playing_users.end() && playing_dsp->playing,
+          "the dispatcher console becomes loaded after its startup snapshot is sent");
     {
         // Places (2026-11-21): a new player beyond them refused as when new
         // players are not taken, one coming back not, consoles not counted;
