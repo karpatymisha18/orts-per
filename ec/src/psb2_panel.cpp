@@ -5,19 +5,9 @@
 #include <string_view>
 
 #include <imgui.h>
-#include <imgui_internal.h>
 
 namespace openrts::ec {
 namespace {
-
-const char* route_kind_name(RouteKind kind) {
-    switch (kind) {
-    case RouteKind::arrival: return "Приймання";
-    case RouteKind::departure: return "Відправлення";
-    case RouteKind::shunting: return "Маневровий";
-    }
-    return "Маршрут";
-}
 
 const char* turnout_name(TurnoutPosition position) {
     switch (position) {
@@ -74,12 +64,6 @@ const TrackCircuitView* find_track(const StationSnapshot& snapshot, std::string_
     return it == snapshot.tracks.end() ? nullptr : &*it;
 }
 
-const SignalView* find_signal(const StationSnapshot& snapshot, std::string_view id) {
-    const auto it = std::find_if(snapshot.signals.begin(), snapshot.signals.end(),
-        [&](const auto& value) { return value.id == id; });
-    return it == snapshot.signals.end() ? nullptr : &*it;
-}
-
 const RouteCandidate* selected_route(const PanelState& panel, const StationSnapshot& snapshot) {
     const auto it = std::find_if(snapshot.routes.begin(), snapshot.routes.end(), [&](const auto& route) {
         return route.id == panel.selected_route_id ||
@@ -126,7 +110,7 @@ void draw_lamp(const char* label, bool lit, ImU32 color) {
     draw->AddCircle(center, d * 0.5f, IM_COL32(20, 21, 22, 255), 16, 1.0f);
 }
 
-void draw_station_diagram(const StationSnapshot& snapshot, const PanelState& panel) {
+void draw_station_diagram(const StationSnapshot& snapshot, PanelState& panel) {
     const float width = std::max(520.0f, ImGui::GetContentRegionAvail().x);
     const float height = std::max(190.0f, 64.0f + static_cast<float>(snapshot.tracks.size()) * 48.0f);
     ImGui::BeginChild("##psb2_station_diagram", ImVec2(0.0f, height), true,
@@ -222,11 +206,11 @@ void draw_psb2_panel(PanelState& panel, const StationSnapshot& snapshot) {
     else
         draw_lamp("Залежність АБ", false, IM_COL32(55, 190, 90, 255));
 
-    if (ImGui::BeginDisabled(!ready || !route)) {}
+    ImGui::BeginDisabled(!ready || !route);
     if (ImGui::Button("Задати маршрут"))
         panel.commands.push_back({PanelCommandKind::request_route, route ? route->id : std::string{},
                                   panel.start_signal, panel.end_signal, panel.route_kind});
-    if (ImGui::EndDisabled()) {}
+    ImGui::EndDisabled();
 
     ImGui::SameLine();
     if (ImGui::Button("Скасувати маршрут") && !snapshot.locked_route_id.empty())
@@ -243,30 +227,37 @@ void draw_psb2_panel(PanelState& panel, const StationSnapshot& snapshot) {
         const bool controllable = turnout.actual != TurnoutPosition::unknown &&
                                   turnout.actual != TurnoutPosition::moving &&
                                   turnout.actual != TurnoutPosition::fault;
-        if (ImGui::BeginDisabled(!controllable)) {}
+        ImGui::BeginDisabled(!controllable);
         if (ImGui::SmallButton("+"))
             panel.commands.push_back({PanelCommandKind::throw_turnout_plus, turnout.id});
         ImGui::SameLine();
         if (ImGui::SmallButton("−"))
             panel.commands.push_back({PanelCommandKind::throw_turnout_minus, turnout.id});
-        if (ImGui::EndDisabled()) {}
+        ImGui::EndDisabled();
         ImGui::PopID();
     }
 
     ImGui::Separator();
-    ImGui::TextUnformatted("Колійні секції · контроль зайнятості");
-    for (const auto& track : snapshot.tracks) {
-        ImGui::PushID(track.id.c_str());
-        const bool occupied = track.state == TrackState::occupied;
-        const bool known = track.state == TrackState::free || occupied;
-        draw_lamp(track.label.empty() ? track.id.c_str() : track.label.c_str(), occupied,
-                  occupied ? IM_COL32(225, 55, 45, 255) : IM_COL32(235, 235, 230, 255));
-        ImGui::SameLine();
-        ImGui::TextDisabled("%s", track_name(track.state));
-        ImGui::PopID();
-        (void)known;
+    ImGui::TextUnformatted("Середні повторювачі зайнятості");
+    if (route) {
+        const std::size_t count = std::min<std::size_t>(2, route->occupancy_lamp_circuits.size());
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto* track = find_track(snapshot, route->occupancy_lamp_circuits[i]);
+            const bool occupied = track && track->state == TrackState::occupied;
+            const bool known = track && (track->state == TrackState::free || occupied);
+            const std::string label = "Колійне коло " + std::to_string(i + 1);
+            draw_lamp(label.c_str(), occupied && known, IM_COL32(235, 235, 230, 255));
+            if (!known) {
+                ImGui::SameLine();
+                ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.25f, 1.0f), "немає контролю");
+            }
+            if (i + 1 < count) ImGui::SameLine(0.0f, 28.0f);
+        }
+        if (count == 0)
+            ImGui::TextDisabled("Для вибраного маршруту повторювачі не задані.");
+    } else {
+        ImGui::TextDisabled("Виберіть маршрут для індикації його колійних кіл.");
     }
-
     ImGui::Separator();
     draw_lamp("Несправність ЕЦ", snapshot.panel_fault, IM_COL32(220, 50, 45, 255));
     draw_lamp("Штучне розмикання дозволене", snapshot.artificial_release_allowed,
