@@ -58,6 +58,7 @@ struct RouteCandidate {
     std::string start_signal;
     std::string end_signal;
     RouteKind kind = RouteKind::arrival;
+    SignalAspect start_aspect = SignalAspect::unknown;
     std::vector<TurnoutRequirement> turnouts;
     std::vector<std::string> track_circuits;
     // One or two central white occupancy repeaters; dead-end routes provide one.
