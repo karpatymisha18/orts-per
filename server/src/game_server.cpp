@@ -9690,6 +9690,7 @@ std::vector<UserSummary> GameServer::users() const {
         UserSummary s{.id = id, .nick = utf8(user.nick), .address = user.address, .connected = user.connection != 0, .playing = user.playing,
                       .console = user.console};
         s.openrts = user.openrts;
+        s.rts_dsp_waiting = user.rts_dsp_waiting;
         s.maneuver_column = user.maneuver_column;
         if (const auto column = impl_->maneuver_columns.find(user.maneuver_column);
             column != impl_->maneuver_columns.end()) s.maneuver_column_name = column->second.name;
