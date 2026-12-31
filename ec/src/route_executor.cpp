@@ -60,7 +60,9 @@ bool RouteExecutor::permission_ok(const ExternalBlockRequest& request,
 bool RouteExecutor::local_path_safe(const RouteCandidate& route,
                                     const StationSnapshot& snapshot,
                                     std::string& reason) const {
-    if (route.id.empty() || route.start_signal.empty() || route.end_signal.empty()) {
+    if (route.id.empty() || route.start_signal.empty() || route.end_signal.empty() ||
+        route.start_aspect == SignalAspect::unknown || route.start_aspect == SignalAspect::red ||
+        route.start_aspect == SignalAspect::dark) {
         reason = "Маршрут не має повного ідентифікатора або меж.";
         return false;
     }
@@ -68,7 +70,7 @@ bool RouteExecutor::local_path_safe(const RouteCandidate& route,
         reason = "Немає достовірного та справного контролю ЕЦ.";
         return false;
     }
-    if (route.locked || (!snapshot.locked_route_id.empty() && snapshot.locked_route_id != route.id)) {
+    if (route.locked) {
         reason = "Маршрут або його конфлікт уже замкнений.";
         return false;
     }
@@ -230,8 +232,7 @@ RouteExecutionStatus RouteExecutor::tick(
         return status_;
     }
 
-    const auto aspect = active_route_.kind == RouteKind::shunting ? SignalAspect::white : SignalAspect::green;
-    if (!station_.command_signal(active_route_.start_signal, aspect)) {
+    if (!station_.command_signal(active_route_.start_signal, active_route_.start_aspect)) {
         close_signal_locked("Виконавчий пристрій не підтвердив відкриття сигналу.");
         status_.state = RouteExecutionState::blocked;
         return status_;
