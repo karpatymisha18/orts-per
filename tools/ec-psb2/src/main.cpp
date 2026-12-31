@@ -22,8 +22,8 @@ namespace {
 
 struct Psb2Client {
     openrts::net::RtsConnection connection;
-    std::array<char, 128> address{"127.0.0.1:800"};
-    std::array<char, 64> nick{"ДСП"};
+    std::array<char, 128> address{};
+    std::array<char, 64> nick{};
     std::array<char, 128> password{};
     std::array<char, 1024> command{};
     std::string status{"Не підключено"};
@@ -31,6 +31,11 @@ struct Psb2Client {
     std::string last_reply;
     std::vector<std::string> log;
     bool connected = false;
+
+    Psb2Client() {
+        std::snprintf(address.data(), address.size(), "%s", "127.0.0.1:800");
+        std::snprintf(nick.data(), nick.size(), "%s", "ДСП");
+    }
 
     void append(std::string text) {
         if (text.empty()) return;
@@ -183,6 +188,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     ImGui_ImplOpenGL3_Init("#version 130");
 
     Psb2Client client;
+    openrts::ec::PanelState panel_state;
+    openrts::ec::StationSnapshot unknown_snapshot; // No server-side EC snapshot yet: fail closed.
     while (!glfwWindowShouldClose(window)) {
         glfwPollEvents();
         client.poll();
@@ -192,6 +199,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
         draw_connection(client);
         draw_console(client);
+        openrts::ec::draw_psb2_panel(panel_state, unknown_snapshot);
 
         ImGui::Render();
         int width = 0, height = 0;
