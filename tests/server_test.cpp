@@ -362,7 +362,7 @@ void game() {
           dsp_admission.front().body.empty(), "manual admission sends exactly one empty 0x4503 package");
     const auto admitted_users = game.users();
     const auto admitted_dsp = std::find_if(admitted_users.begin(), admitted_users.end(),
-        [](const server::UserSummary& user) { return user.id == 10; });
+        [](const server::UserSummary& user) { return user.nick == "DSP"; });
     check(admitted_dsp != admitted_users.end() && !admitted_dsp->rts_dsp_waiting,
           "manual admission clears the waiting status");
     {
@@ -375,7 +375,7 @@ void game() {
         const auto check_waiting = [&](const server::ConnectionId id, const char* description) {
             const auto users = guarded.users();
             const auto found = std::find_if(users.begin(), users.end(),
-                [&](const server::UserSummary& user) { return user.id == id; });
+                [&](const server::UserSummary& user) { return user.connection == id; });
             check(found != users.end() && found->console && found->rts_dsp_waiting && found->connected, description);
             std::string admission_error;
             check(guarded.admit_rts_dsp(id, admission_error), "a waiting RTS DSP can be manually admitted");
@@ -391,7 +391,7 @@ void game() {
         const auto check_not_waiting = [&](const server::ConnectionId id, const char* description) {
             const auto users = guarded.users();
             const auto found = std::find_if(users.begin(), users.end(),
-                [&](const server::UserSummary& user) { return user.id == id; });
+                [&](const server::UserSummary& user) { return user.connection == id; });
             check(found != users.end() && found->console && !found->rts_dsp_waiting && found->connected, description);
             std::string admission_error;
             check(!guarded.admit_rts_dsp(id, admission_error), "an ordinary dispatcher console cannot use RTS DSP admission");
