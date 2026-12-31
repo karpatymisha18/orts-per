@@ -1002,6 +1002,7 @@ private:
     struct LoginAsk {
         std::u16string nick;
         bool console = false;
+        bool rts_dsp = false; // the RTS DSP pult sends no password field in its 0x4500 login
         std::u16string password;
         bool v2 = false;
         std::uint32_t revision = 0;
