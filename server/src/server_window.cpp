@@ -3536,7 +3536,8 @@ private:
                 ImGui::TableNextColumn();
                 if (ImGui::Selectable((user.nick + "##user").c_str(), player_ == user.nick, ImGuiSelectableFlags_SpanAllColumns)) player_ = user.nick;
                 ImGui::TableNextColumn();
-                ImGui::TextUnformatted(user.console ? tr("dispatcher") : !user.connected ? tr("away") : user.playing ? tr("playing") : tr("in the menu"));
+                ImGui::TextUnformatted(user.rts_dsp_waiting ? tr("waiting for admission") :
+                                       user.console ? tr("dispatcher") : !user.connected ? tr("away") : user.playing ? tr("playing") : tr("in the menu"));
                 ImGui::TableNextColumn();
                 std::string trains;
                 for (const auto t : user.trains) trains += (trains.empty() ? "" : ", ") + std::to_string(t);
