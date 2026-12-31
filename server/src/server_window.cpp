@@ -3325,7 +3325,7 @@ private:
                     else if (route.beyond != sg::SectionId::none && route.beyond != route.sections[middle])
                         candidate.occupancy_lamp_circuits.push_back(std::to_string(sg::ix(route.beyond)));
                 }
-                if (candidate.occupancy_lamp_circuits.size() < 2)
+                while (candidate.occupancy_lamp_circuits.size() < 2)
                     candidate.occupancy_lamp_circuits.emplace_back();
             } else if (!route.sections.empty()) {
                 candidate.occupancy_lamp_circuits.push_back(std::to_string(sg::ix(route.sections[route.sections.size() / 2])));
