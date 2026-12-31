@@ -3166,6 +3166,7 @@ private:
                 const auto occupancy = state.sections[sg::ix(section_id)].occupancy;
                 view.state = occupancy == sg::Occupancy::free ? ec::TrackState::free
                     : occupancy == sg::Occupancy::occupied ? ec::TrackState::occupied : ec::TrackState::unknown;
+                if (occupancy == sg::Occupancy::unknown) out.panel_fault = true;
                 out.tracks.push_back(std::move(view));
                 found = track_rows.emplace(key, out.tracks.size() - 1).first;
             }
@@ -3189,6 +3190,7 @@ private:
             const auto occupancy = state.sections[sg::ix(section_id)].occupancy;
             view.state = occupancy == sg::Occupancy::free ? ec::TrackState::free
                 : occupancy == sg::Occupancy::occupied ? ec::TrackState::occupied : ec::TrackState::unknown;
+            if (occupancy == sg::Occupancy::unknown) out.panel_fault = true;
             track_rows.emplace(key, out.tracks.size());
             out.tracks.push_back(std::move(view));
         }
@@ -3206,6 +3208,7 @@ private:
                 const auto occupancy = state.sections[sg::ix(section_id)].occupancy;
                 view.state = occupancy == sg::Occupancy::free ? ec::TrackState::free
                     : occupancy == sg::Occupancy::occupied ? ec::TrackState::occupied : ec::TrackState::unknown;
+                if (occupancy == sg::Occupancy::unknown) out.panel_fault = true;
                 track_rows.emplace(key, out.tracks.size());
                 out.tracks.push_back(std::move(view));
             }
@@ -3256,7 +3259,9 @@ private:
         for (const auto& glyph : station_layout.signals) {
             const auto signal_id = in.signal(station.name + ":" + glyph.name);
             if (signal_id == sg::SignalId::none || sg::ix(signal_id) >= state.signals.size()) continue;
-            const auto aspect = state.signals[sg::ix(signal_id)].shown;
+            const auto& signal_state = state.signals[sg::ix(signal_id)];
+            if (signal_state.fault != sg::LampFault::none) out.panel_fault = true;
+            const auto aspect = signal_state.shown;
             ec::SignalAspect shown = ec::SignalAspect::red;
             switch (aspect) {
             case sg::Aspect::yellow:
