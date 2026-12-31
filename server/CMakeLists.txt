@@ -13,10 +13,12 @@ add_library(openrts_server STATIC
     src/session_mods.cpp
     src/server_log.cpp
     src/server_route.cpp
+    src/signalling_route_host.cpp
+    src/server_station_control_port.cpp
     src/tcp_server.cpp
     src/voice_recorder.cpp)
 openrts_configure_target(openrts_server)
-target_link_libraries(openrts_server PUBLIC openrts_platform openrts_net_world openrts_trainplugin openrts_simulation openrts_assets openrts_formats openrts_text openrts_core openrts_mods
+target_link_libraries(openrts_server PUBLIC openrts_ec openrts_signalling openrts_platform openrts_net_world openrts_trainplugin openrts_simulation openrts_assets openrts_formats openrts_text openrts_core openrts_mods
                                      PRIVATE openrts_mods_engine)
 # The cabs of the trains it runs go to their helpers zlib-packed (as the viewer's).
 target_link_libraries(openrts_server PRIVATE ZLIB::ZLIB)
@@ -35,7 +37,7 @@ openrts_add_icon(openrts_server_app)
 set_target_properties(openrts_server_app PROPERTIES OUTPUT_NAME openrts-server)
 target_link_libraries(openrts_server_app PRIVATE openrts_server)
 # The trains the server runs itself run their locomotive DLLs in the 32-bit
-# host beside it (docs/car-architecture.md, step 5 part 6).
+# host beside it (docs/car-architecture.md step 5 part 6).
 openrts_copy_dllhost(openrts_server_app)
 if(WIN32)
     target_link_libraries(openrts_server_app PRIVATE shell32)
