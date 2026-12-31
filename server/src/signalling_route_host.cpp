@@ -1391,6 +1391,48 @@ std::string SignallingRouteHost::command(const std::vector<std::string>& words) 
     return impl_->command(words);
 }
 
+std::string SignallingRouteHost::request_route(const std::uint32_t route_id) {
+    const auto& in = impl_->infra();
+    if (route_id >= in.routes.size()) return tr("invalid EC route");
+    const auto& route = in.routes[route_id];
+    auto ask = request_of(route);
+    ask.route = static_cast<sg::RouteId>(route_id);
+    ask.source = tr("the PSB-2 EC panel");
+    const auto preview = impl_->world().preview(ask);
+    if (preview.route == sg::RouteId::none)
+        return trf("%s: %s", route.name.c_str(), sg::describe(preview.reasons, in, &impl_->state()).c_str());
+    if (preview.route != static_cast<sg::RouteId>(route_id))
+        return tr("the selected route is no longer available");
+    (void)impl_->submit(ask, trf("%s, PSB-2 route %s", in.at(route.station).name.c_str(), route.name.c_str()));
+    return trf("%s: route request sent to the interlocking", route.name.c_str());
+}
+
+std::string SignallingRouteHost::cancel_route(const std::uint32_t route_id) {
+    const auto& in = impl_->infra();
+    const auto& state = impl_->state();
+    if (route_id >= in.routes.size()) return tr("invalid EC route");
+    for (const auto& active : state.routes) {
+        if (active.route != static_cast<sg::RouteId>(route_id) ||
+            active.phase == sg::Phase::ended || active.phase == sg::Phase::refused)
+            continue;
+        (void)impl_->submit(sg::CancelRoute{active.id},
+                            trf("%s, PSB-2 cancel of route %s", in.at(in.routes[route_id].station).name.c_str(),
+                                in.routes[route_id].name.c_str()));
+        return trf("%s: route cancellation sent to the interlocking", in.routes[route_id].name.c_str());
+    }
+    return tr("the selected route is not locked");
+}
+
+std::string SignallingRouteHost::throw_switch(const std::uint32_t switch_id, const bool minus) {
+    const auto& in = impl_->infra();
+    if (switch_id >= in.switches.size()) return tr("invalid EC switch");
+    const auto& sw = in.switches[switch_id];
+    (void)impl_->submit(sg::ThrowSwitch{static_cast<sg::SwitchId>(switch_id), minus, false},
+                        trf("%s, PSB-2 switch %s to %s", in.at(sw.station).name.c_str(), sw.number.c_str(),
+                            minus ? tr("minus") : tr("plus")));
+    return trf("switch %s: command sent to the interlocking", sw.number.c_str());
+}
+
 const signalling::RouteLine& SignallingRouteHost::line() const noexcept {
     return *impl_->line;
 }
