@@ -365,6 +365,20 @@ void game() {
         [](const server::UserSummary& user) { return user.nick == "DSP"; });
     check(admitted_dsp != admitted_users.end() && !admitted_dsp->rts_dsp_waiting,
           "manual admission clears the waiting status");
+    // Complete the legacy DSP handshake: after 0x4503 the console asks
+    // for 0x4608 and, unlike a player without a train, must receive the
+    // startup world so its dispatcher view can finish loading.
+    game.received(10, P(Package::snapshot), {});
+    const auto dsp_world_bytes = rec.out[10];
+    rec.out[10].clear();
+    const auto dsp_world = net::read_snapshot(dsp_world_bytes);
+    check(dsp_world.ok() && dsp_world.snapshot.root && dsp_world.snapshot.complete,
+          "an admitted RTS DSP can request and receive the complete startup world without owning a train");
+    const auto playing_dsp = game.users();
+    const auto loaded_dsp = std::find_if(playing_dsp.begin(), playing_dsp.end(),
+        [](const server::UserSummary& user) { return user.nick == "DSP"; });
+    check(loaded_dsp != playing_dsp.end() && loaded_dsp->playing && !loaded_dsp->rts_dsp_waiting,
+          "RTS DSP leaves admission wait after its startup snapshot is sent");
     {
         // The legacy RTS DSP console login is independent of the configured
         // dispatcher password; each connected DSP still waits for explicit approval.
