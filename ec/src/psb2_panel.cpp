@@ -1,4 +1,5 @@
 #include <openrts/ec/psb2_panel.hpp>
+#include <openrts/ec/interlocking.hpp>
 
 #include <algorithm>
 #include <string>
@@ -63,29 +64,6 @@ const RouteCandidate* selected_route(const PanelState& panel, const StationSnaps
     return it == snapshot.routes.end() ? nullptr : &*it;
 }
 
-bool route_ready(const RouteCandidate& route, const StationSnapshot& snapshot) {
-    if (!snapshot.interlocking_state_known || !snapshot.interlocking_healthy ||
-        !route.conflicts_clear || !route.ec_dependencies_ok || route.locked)
-        return false;
-
-    for (const auto& required : route.turnouts) {
-        const auto* turnout = find_turnout(snapshot, required.turnout_id);
-        if (!turnout || !turnout->controllable || required.required == TurnoutPosition::unknown ||
-            turnout->actual != required.required)
-            return false;
-    }
-
-    for (const auto& section_id : route.track_circuits) {
-        const auto* track = find_track(snapshot, section_id);
-        if (!track || track->state != TrackState::free)
-            return false;
-    }
-
-    if (route.ab_required && (!route.ab_state_known || !route.ab_departure_permitted))
-        return false;
-
-    return true;
-}
 
 void draw_lamp(const char* label, bool lit, ImU32 color) {
     ImGui::AlignTextToFramePadding();
@@ -235,8 +213,13 @@ void draw_psb2_panel(PanelState& panel, const StationSnapshot& snapshot, bool* o
     ImGui::Text("Кінець: %s", panel.end_signal.empty() ? "не вибрано" : panel.end_signal.c_str());
 
     const RouteCandidate* route = selected_route(panel, snapshot);
-    const bool ready = route && route_ready(*route, snapshot);
+    const auto evaluation = route ? evaluate_route(*route, snapshot) : RouteEvaluation{};
+    const bool ready = route && evaluation.ready;
     draw_lamp("Маршрут готовий", ready, IM_COL32(245, 194, 35, 255));
+    if (route && !ready && !evaluation.reasons.empty()) {
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", evaluation.reasons.front().c_str());
+    }
     if (route && route->ab_required)
         draw_lamp("Дозвіл АБ", route->ab_state_known && route->ab_departure_permitted,
                   IM_COL32(55, 190, 90, 255));
