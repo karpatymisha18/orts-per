@@ -842,7 +842,6 @@ struct GameServer::Impl {
     std::map<std::uint32_t, User> users;
     // RTS DSP handles its login packets on the UI thread; do not send the
     // admission transition in the same TCP burst as the waiting-state packet.
-    std::map<ConnectionId, double> dsp_admission_due;
     struct ManeuverColumn {
         std::string name;
         std::set<std::uint32_t> junctions;
