@@ -20,6 +20,8 @@ constexpr TextPair texts[] = {
     {"waiting for admission", "ожидает допуска"},
     {"Admit RTS DSP", "Допустить RTS DSP"},
     {"RTS DSP %s admitted", "RTS DSP %s допущен"},
+    {"Для роботи ПСБ-2 увімкніть серверне блокування маршруту (--signalling-route).",
+     "Для работы ПСБ-2 включите серверную блокировку маршрутов (--signalling-route)."},
     // The per-stretch НАБ panel.
     {"towards the odd end", "в нечётном направлении"},
     {"towards the even end", "в чётном направлении"},
