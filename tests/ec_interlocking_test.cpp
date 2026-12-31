@@ -52,6 +52,10 @@ int main() {
     candidate = route();
     candidate.ab_permission = AbPermission::unknown;
     check(!evaluate_route(candidate, live).ready, "unknown AB permission prevents readiness");
+    candidate.ab_permission = AbPermission::denied;
+    check(!evaluate_route(candidate, live).ready, "denied AB permission prevents readiness");
+    candidate.ab_permission = AbPermission::permitted;
+    check(evaluate_route(candidate, live).ready, "positive AB permission satisfies the external dependency");
 
     live = station();
     candidate = route();
