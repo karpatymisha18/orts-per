@@ -128,9 +128,10 @@ RouteExecutionStatus RouteExecutor::request(
     const ExternalBlockPermissionProvider& permission_provider) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (active(status_.state)) {
-        status_.state = RouteExecutionState::rejected;
-        status_.detail = "Інший маршрут ЕЦ ще не скасований або не розімкнений.";
-        return status_;
+        auto rejected = status_;
+        rejected.state = RouteExecutionState::rejected;
+        rejected.detail = "Інший маршрут ЕЦ ще не скасований або не розімкнений.";
+        return rejected;
     }
 
     const auto snapshot = station_.snapshot();
@@ -175,6 +176,20 @@ RouteExecutionStatus RouteExecutor::tick(
     const ExternalBlockPermissionProvider& permission_provider) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (!active(status_.state)) return status_;
+
+    if (status_.state == RouteExecutionState::cancel_pending) {
+        if (station_.can_unlock_route(active_route_.id) && station_.unlock_route(active_route_.id)) {
+            status_.route_locked = false;
+            status_.state = RouteExecutionState::cancelled;
+            status_.detail = "Після звільнення секцій маршрут безпечно розімкнений.";
+            active_route_ = {};
+            external_request_ = {};
+        } else {
+            status_.signal_open = false;
+            status_.detail = "Сигнал залишається закритим; очікується безпечне розмикання маршруту.";
+        }
+        return status_;
+    }
 
     const auto snapshot = station_.snapshot();
     std::string reason;
