@@ -30,6 +30,9 @@ struct Psb2Client {
     std::string server_description;
     std::string last_reply;
     std::vector<std::string> log;
+    std::vector<std::string> stations;
+    std::vector<std::uint32_t> station_route_counts;
+    int selected_station = -1;
     bool connected = false;
 
     Psb2Client() {
@@ -100,6 +103,21 @@ struct Psb2Client {
                     last_reply = answer;
                     append(answer);
                 }
+            } else if (packet.id == static_cast<std::uint16_t>(openrts::net::Package::ec_station_list)) {
+                openrts::net::WireReader reader(packet.body);
+                const auto count = reader.u32();
+                if (count > 10000) continue;
+                std::vector<std::string> names;
+                std::vector<std::uint32_t> route_counts;
+                for (std::uint32_t i = 0; i < count && reader.ok(); ++i) {
+                    names.push_back(openrts::net::to_utf8(reader.text_u32()));
+                    route_counts.push_back(reader.u32());
+                }
+                if (reader.ok() && reader.at_end()) {
+                    stations = std::move(names);
+                    station_route_counts = std::move(route_counts);
+                    if (selected_station >= static_cast<int>(stations.size())) selected_station = -1;
+                }
             } else if (packet.id == static_cast<std::uint16_t>(openrts::net::Package::server_down)) {
                 connected = false;
                 status = "Сервер завершив з'єднання";
@@ -129,6 +147,21 @@ void draw_connection(Psb2Client& client) {
     ImGui::TextWrapped("%s", client.status.c_str());
     if (!client.server_description.empty()) {
         ImGui::TextWrapped("Сценарій: %s", client.server_description.c_str());
+    }
+    ImGui::Separator();
+    if (client.connected) {
+        if (client.stations.empty()) ImGui::TextDisabled("Сервер ще не передав перелік станцій.");
+        else {
+            std::vector<const char*> labels;
+            labels.reserve(client.stations.size());
+            for (const auto& name : client.stations) labels.push_back(name.c_str());
+            if (client.selected_station < 0) client.selected_station = 0;
+            if (ImGui::Combo("Станція", &client.selected_station, labels.data(), static_cast<int>(labels.size()))) {
+                client.append("Вибрано станцію: " + client.stations[static_cast<std::size_t>(client.selected_station)]);
+            }
+            if (client.selected_station >= 0 && client.selected_station < static_cast<int>(client.station_route_counts.size()))
+                ImGui::Text("Станційних маршрутів у базі: %u", client.station_route_counts[static_cast<std::size_t>(client.selected_station)]);
+        }
     }
     ImGui::Separator();
     ImGui::TextWrapped("Використовується штатне TCP-підключення OpenRTS як диспетчерська консоль. Для підключення з іншого комп'ютера сервер має бути налаштований із паролем диспетчера.");
