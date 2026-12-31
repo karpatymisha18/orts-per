@@ -72,6 +72,7 @@ namespace openrts::server {
 namespace {
 
 namespace fs = std::filesystem;
+namespace sg = signalling;
 using ui::tr;
 using ui::trf;
 
@@ -3119,7 +3120,6 @@ private:
     }
 
     ec::StationSnapshot ec_station_snapshot(const SignallingRouteHost& host, const std::size_t station_index) const {
-        namespace sg = signalling;
         ec::StationSnapshot out;
         const auto& line = host.line();
         const auto& in = *line.infra;
