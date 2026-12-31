@@ -7,7 +7,7 @@ name: Build
 
 on:
   push:
-    branches: [master, migration/openrts-v0.76.1-crossings, migration/openrts-v0.78.0-preserving-custom, migration/openrts-v0.81.0-protocol-v2-rev7, port/crossings-v0761-integrated, integration/openrts-v0.80.1-complex]
+    branches: [master, feature/ab-ec-station-control, migration/openrts-v0.76.1-crossings, migration/openrts-v0.78.0-preserving-custom, migration/openrts-v0.81.0-protocol-v2-rev7, port/crossings-v0761-integrated, integration/openrts-v0.80.1-complex]
     tags: ['v*']
   pull_request:
   workflow_dispatch:
