@@ -2478,6 +2478,7 @@ void GameServer::closed(const ConnectionId connection) {
     const bool console = user->console;
     user->radio_zone = {};
     user->connection = 0;
+    user->rts_dsp_waiting = false;
     // The consoles' list of the dispatchers' radio zones without his.
     if (console) send_radio_zones();
     user->playing = false;
