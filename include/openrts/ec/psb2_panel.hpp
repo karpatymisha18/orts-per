@@ -1,0 +1,103 @@
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace openrts::ec {
+
+enum class RouteKind : std::uint8_t { arrival, departure, shunting };
+enum class TurnoutPosition : std::uint8_t { unknown, plus, minus, moving, fault };
+enum class TrackState : std::uint8_t { unknown, free, occupied, fault };
+enum class SignalAspect : std::uint8_t { unknown, red, yellow, green, white, dark };
+
+struct TrackCircuitView {
+    std::string id;
+    std::string label;
+    TrackState state = TrackState::unknown;
+    float x1 = 0.0f;
+    float x2 = 1.0f;
+    float y = 0.0f;
+};
+
+struct TurnoutView {
+    std::string id;
+    std::string label;
+    TurnoutPosition actual = TurnoutPosition::unknown;
+    float x = 0.0f;
+    float y = 0.0f;
+};
+
+struct SignalView {
+    std::string id;
+    std::string label;
+    SignalAspect aspect = SignalAspect::unknown;
+    bool selectable_as_start = false;
+    bool selectable_as_end = false;
+    float x = 0.0f;
+    float y = 0.0f;
+};
+
+struct TurnoutRequirement {
+    std::string turnout_id;
+    TurnoutPosition required = TurnoutPosition::unknown;
+};
+
+struct RouteCandidate {
+    std::string id;
+    std::string start_signal;
+    std::string end_signal;
+    RouteKind kind = RouteKind::arrival;
+    std::vector<TurnoutRequirement> turnouts;
+    std::vector<std::string> track_circuits;
+    bool conflicts_clear = false;
+    bool ec_dependencies_ok = false;
+    bool ab_required = false;
+    bool ab_state_known = false;
+    bool ab_departure_permitted = false;
+    bool locked = false;
+};
+
+struct StationSnapshot {
+    std::vector<TrackCircuitView> tracks;
+    std::vector<TurnoutView> turnouts;
+    std::vector<SignalView> signals;
+    std::vector<RouteCandidate> routes;
+    bool interlocking_state_known = false;
+    bool interlocking_healthy = false;
+    bool panel_fault = false;
+    bool artificial_release_allowed = false;
+    std::string locked_route_id;
+};
+
+enum class PanelCommandKind : std::uint8_t {
+    request_route,
+    cancel_route,
+    throw_turnout_plus,
+    throw_turnout_minus,
+    artificial_release
+};
+
+struct PanelCommand {
+    PanelCommandKind kind = PanelCommandKind::request_route;
+    std::string object_id;
+    std::string start_signal;
+    std::string end_signal;
+    RouteKind route_kind = RouteKind::arrival;
+};
+
+struct PanelState {
+    std::string start_signal;
+    std::string end_signal;
+    std::string selected_route_id;
+    RouteKind route_kind = RouteKind::arrival;
+    std::vector<PanelCommand> commands;
+};
+
+// Draws the independent PSB-2-style station panel. The snapshot must be filled
+// from authoritative server state. This function only emits operator intents;
+// it never changes infrastructure or interlocking state itself.
+void draw_psb2_panel(PanelState& panel, const StationSnapshot& snapshot);
+
+} // namespace openrts::ec
