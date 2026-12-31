@@ -332,31 +332,25 @@ void game() {
     game.connected(10, "10.0.0.5:10");
     game.received(10, P(Package::console_login), login(u"DSP"));
     const auto dsp_login_reply = take_reply(rec, 10, true);
-    const auto dsp_handshake = take(rec, 10);
-    bool dsp_description_ok = false, dsp_metadata_ok = false;
-    if (dsp_handshake.size() >= 2 && dsp_handshake[0].id == P(Package::console_login_reply) &&
-        dsp_handshake[1].id == P(Package::console_wait_admin)) {
-        net::WireReader description_reader(dsp_handshake[0].body);
-        dsp_description_ok = reply_text(description_reader) == options.description && description_reader.at_end();
-        net::WireReader metadata_reader(dsp_handshake[1].body);
-        const auto season = metadata_reader.u8();
-        const auto weather = metadata_reader.u8();
-        const auto route = reply_text(metadata_reader);
-        const auto nodes = metadata_reader.u32();
-        const auto items = metadata_reader.u32();
-        const auto substations = metadata_reader.u32();
-        const auto sections = metadata_reader.u32();
-        dsp_metadata_ok = metadata_reader.at_end() && season == options.season && weather == options.weather && route == u"testroute" &&
-                          nodes == 20 && items == 0 && substations == 1 && sections == 2;
-    }
+    const auto dsp_login_events = take(rec, 10);
+    const bool dsp_login_data_ok =
+        dsp_login_reply && dsp_login_reply->version == 101 && dsp_login_reply->description == options.description &&
+        dsp_login_reply->season == options.season && dsp_login_reply->weather == options.weather && dsp_login_reply->route == u"testroute" &&
+        dsp_login_reply->counts[0] == 20 && dsp_login_reply->counts[1] == 0 && dsp_login_reply->counts[2] == 1 &&
+        dsp_login_reply->counts[3] == 2;
+    const bool no_duplicate_dsp_events =
+        std::none_of(dsp_login_events.begin(), dsp_login_events.end(), [](const Got& g) {
+            return g.id == P(Package::console_login_reply) || g.id == P(Package::console_wait_admin) ||
+                   g.id == P(Package::console_loading);
+        });
     check(dsp_login_reply.has_value() && !rec.closed.contains(10),
           "a console from elsewhere is admitted immediately without a password");
-    check(dsp_description_ok && dsp_metadata_ok && dsp_handshake.size() == 2,
-          "RTS DSP handshake: 0x4501 route description then 0x4502 route metadata");
+    check(dsp_login_data_ok, "RTS DSP metadata comes from the raw 0x4600 login reply");
+    check(no_duplicate_dsp_events, "RTS DSP receives no duplicate 0x4501/0x4502 network packages");
     game.tick(0.30);
     const auto dsp_admission = take(rec, 10);
     check(dsp_admission.size() >= 1 && dsp_admission.front().id == P(Package::console_loading) && dsp_admission.front().body.empty(),
-          "RTS DSP 0x4503 admission follows the waiting-state transition");
+          "RTS DSP receives 0x4503 only after its login events can be processed");
     {
         // RTS DSP pults are admitted on their login request, regardless of
         // whether a dispatcher password is configured or supplied.
