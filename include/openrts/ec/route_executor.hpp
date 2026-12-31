@@ -66,6 +66,10 @@ public:
     [[nodiscard]] RouteExecutionStatus tick(
         const ExternalBlockPermissionProvider& permission_provider);
 
+    // A blocked route is latched closed. Re-arming is an explicit operator action.
+    [[nodiscard]] RouteExecutionStatus rearm(
+        const ExternalBlockPermissionProvider& permission_provider);
+
     [[nodiscard]] RouteExecutionStatus cancel();
 
     [[nodiscard]] RouteExecutionStatus status() const;

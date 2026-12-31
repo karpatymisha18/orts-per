@@ -202,6 +202,13 @@ RouteExecutionStatus RouteExecutor::tick(
     }
     status_.external_permission_revision = permission.revision;
 
+    // A loss of control latches the signal closed. Restoring the external
+    // permission or a track indication alone must never reopen it.
+    if (status_.state == RouteExecutionState::blocked) {
+        status_.signal_open = false;
+        return status_;
+    }
+
     if (!snapshot.interlocking_state_known || !snapshot.interlocking_healthy || snapshot.panel_fault) {
         close_signal_locked("Втрачено достовірний контроль або справність ЕЦ.");
         status_.state = RouteExecutionState::blocked;
@@ -232,6 +239,30 @@ RouteExecutionStatus RouteExecutor::tick(
     status_.signal_open = true;
     status_.state = RouteExecutionState::established;
     status_.detail = "Маршрут замкнений; стрілки та секції підтверджені; сигнал відкритий.";
+    return status_;
+}
+
+RouteExecutionStatus RouteExecutor::rearm(
+    const ExternalBlockPermissionProvider& permission_provider) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (status_.state != RouteExecutionState::blocked) return status_;
+
+    const auto snapshot = station_.snapshot();
+    std::string reason;
+    if (!local_path_safe(active_route_, snapshot, reason)) {
+        status_.detail = reason;
+        return status_;
+    }
+    ExternalBlockPermission permission;
+    if (!permission_ok(external_request_, permission_provider, permission, reason)) {
+        status_.external_permission_revision = permission.revision;
+        status_.detail = reason;
+        return status_;
+    }
+    status_.external_permission_revision = permission.revision;
+    status_.state = RouteExecutionState::awaiting_control;
+    status_.signal_open = false;
+    status_.detail = "ЕЦ повторно озброєна оператором; очікується контроль стрілок перед відкриттям сигналу.";
     return status_;
 }
 
