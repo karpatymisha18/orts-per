@@ -3125,12 +3125,12 @@ private:
         if (station_index >= in.stations.size() || station_index >= line.diagrams.size()) return out;
         const auto station_id = static_cast<sg::StationId>(station_index);
         const auto& station = in.stations[station_index];
-        const auto& diagram = line.diagrams[station_index].built.layout;
+        const auto& station_layout = line.diagrams[station_index].built.layout;
         constexpr float scale = 25.0f;
-        const float left = static_cast<float>(diagram.view[0]);
-        const float bottom = static_cast<float>(diagram.view[1]);
-        const float right = static_cast<float>(diagram.view[2]);
-        const float top = static_cast<float>(diagram.view[3]);
+        const float left = static_cast<float>(station_layout.view[0]);
+        const float bottom = static_cast<float>(station_layout.view[1]);
+        const float right = static_cast<float>(station_layout.view[2]);
+        const float top = static_cast<float>(station_layout.view[3]);
         const auto point = [&](const diagram::Point& p) {
             return ImVec2(24.0f + (static_cast<float>(p.x) - left) * scale,
                           24.0f + (top - static_cast<float>(p.y)) * scale);
@@ -3141,7 +3141,7 @@ private:
         out.interlocking_healthy = true;
 
         std::map<std::uint32_t, std::size_t> track_rows;
-        for (const auto& piece : diagram.tracks) {
+        for (const auto& piece : station_layout.tracks) {
             sg::SectionId section_id = in.section(station.name + ":" + piece.section);
             if (section_id == sg::SectionId::none) section_id = in.section(piece.section);
             if (section_id == sg::SectionId::none) {
@@ -3174,7 +3174,7 @@ private:
             }
         }
 
-        for (const auto& glyph : diagram.switches) {
+        for (const auto& glyph : station_layout.switches) {
             const auto switch_id = in.sw(station.name + ":" + glyph.number);
             if (switch_id == sg::SwitchId::none || sg::ix(switch_id) >= state.switches.size()) continue;
             const auto& actual = state.switches[sg::ix(switch_id)];
@@ -3195,7 +3195,7 @@ private:
             out.turnouts.push_back(std::move(view));
         }
 
-        for (const auto& glyph : diagram.signals) {
+        for (const auto& glyph : station_layout.signals) {
             const auto signal_id = in.signal(station.name + ":" + glyph.name);
             if (signal_id == sg::SignalId::none || sg::ix(signal_id) >= state.signals.size()) continue;
             const auto aspect = state.signals[sg::ix(signal_id)].shown;
