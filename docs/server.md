@@ -12,8 +12,7 @@ Not yet:
 - the openRTS protocol (Legacy off) and its settings for everyone;
 - a scenario's traffic on the server (its paths and timetables, step 7):
   a TRAFFIC train goes the way the junctions lie ("Traffic");
-- `rts_server_DSP.exe` consoles: they would get the player's login reply,
-  not the `0x4501`.. they expect (not read yet).
+- none of the original RTS DSP console handshake remains outstanding: its `0x4500` login receives the common `0x4600` reply, then `0x4501` (route description), `0x4502` (season, weather, route id and route counts), and `0x4503` (immediate transition to loading; no manual admission wait).
 
 ## Running it
 
