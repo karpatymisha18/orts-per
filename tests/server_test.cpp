@@ -372,7 +372,7 @@ void game() {
         remote_options.dispatcher_password = "secret";
         server::GameServer remote(remote_out, remote_options, *network, nullptr);
         remote.connected(1, "10.0.0.5:1");
-        remote.received(1, P(Package::console_login), login(u"RemoteDSP"));
+        remote.received(1, P(Package::console_login), console_login(u"RemoteDSP"));
         check(remote_out.closed.contains(1) && remote_out.out[1].size() == 2 &&
               remote_out.out[1][0] == 0x02 && remote_out.out[1][1] == 0x47,
               "a remote dispatcher console without the v0.81.0 password is refused");
