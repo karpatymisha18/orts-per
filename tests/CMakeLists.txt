@@ -1,3 +1,9 @@
+# The independent station EC route-readiness policy (no signalling/NAB dependency).
+add_executable(openrts_ec_interlocking_test ec_interlocking_test.cpp)
+openrts_configure_target(openrts_ec_interlocking_test)
+target_link_libraries(openrts_ec_interlocking_test PRIVATE openrts_ec)
+add_test(NAME openrts.ec.interlocking COMMAND openrts_ec_interlocking_test)
+
 add_executable(openrts_core_smoke core_smoke.cpp)
 openrts_configure_target(openrts_core_smoke)
 openrts_copy_wgpu_runtime(openrts_core_smoke)
