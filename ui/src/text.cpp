@@ -126,6 +126,7 @@ const std::unordered_map<std::string_view, const char*>& ukrainian() {
         {"Train %u", "Поїзд %u"}, {"A new train", "Новий поїзд"}, {"Picked: %s", "Вибрано: %s"},
         {"Unpick", "Зняти вибір"}, {"no path", "немає маршруту"}, {"Path", "Маршрут"},
         {"Cold", "Холодний"}, {"Switched on", "Увімкнений"}, {"no chocks", "без башмаків"}
+    };
     return table;
 }
 
