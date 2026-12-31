@@ -100,14 +100,18 @@ ExternalBlockPermission WorldBlockPermissionProvider::query_nab(const ExternalBl
         if (request.direction == BlockDirection::unknown)
             return answer(request.system, ExternalPermissionState::unknown, state.epoch,
                           "Для НАБ не задано напрямок маршруту.");
-        if (!direction_matches(request.direction, live.dir))
-            return answer(request.system, ExternalPermissionState::denied, state.epoch,
-                          "Напрямок НАБ не відповідає запитаному маршруту.");
+        if (request.direction == BlockDirection::unknown)
+            return answer(request.system, ExternalPermissionState::unknown, state.epoch,
+                          "Для НАБ не задано напрямок маршруту.");
         const bool consent = request.direction == BlockDirection::a_to_b
             ? live.nab_consent_a_to_b : live.nab_consent_b_to_a;
-        if (!consent)
+        const bool already_departed = request.direction == BlockDirection::a_to_b
+            ? live.nab_departed_a_to_b : live.nab_departed_b_to_a;
+        if (!consent || already_departed)
             return answer(request.system, ExternalPermissionState::denied, state.epoch,
-                          "Немає фактичної згоди сусідньої станції НАБ у потрібному напрямку.");
+                          already_departed
+                              ? "На перегоні вже діє відправлення НАБ у цьому напрямку."
+                              : "Немає фактичної згоди сусідньої станції НАБ у потрібному напрямку.");
         if (track.sections.empty())
             return answer(request.system, ExternalPermissionState::unknown, state.epoch,
                           "У НАБ не прив'язані колійні ділянки перегону.");
