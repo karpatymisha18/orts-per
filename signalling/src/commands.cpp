@@ -931,6 +931,7 @@ void World::Impl::conditions(const Command& command, std::vector<Reason>& reason
                 // Consent is given by the receiving station: A gives it for B→A.
                 const bool consent = from_a ? track.nab_consent_b_to_a : track.nab_consent_a_to_b;
                 const bool departed = from_a ? track.nab_departed_b_to_a : track.nab_departed_a_to_b;
+                const bool opposite_consent = from_a ? track.nab_consent_a_to_b : track.nab_consent_b_to_a;
                 const bool opposite_departed = from_a ? track.nab_departed_a_to_b : track.nab_departed_b_to_a;
                 const bool departure_route = std::any_of(st.routes.begin(), st.routes.end(), [&](const RouteInstance& instance) {
                     const auto& route = in.at(instance.route);
@@ -941,9 +942,10 @@ void World::Impl::conditions(const Command& command, std::vector<Reason>& reason
                                                         in.at(c.stretch).tracks[c.track].sections.end(),
                                                         [&](SectionId section) { return occupied(section); });
                 if (c.action == 0) {
-                    // A new consent replaces a stale consent for the opposite direction.
-                    // Never allow both НАБ consent relays to remain energized together.
-                    if (consent || departed || opposite_departed || departure_route || occupied_track)
+                    // Consent is exclusive in both directions. Do not overwrite an
+                    // already energized opposite-direction relay: the dispatcher must
+                    // cancel it through the proper procedure before requesting the other way.
+                    if (consent || departed || opposite_consent || opposite_departed || departure_route || occupied_track)
                         reasons.push_back(reason(ReasonCode::stretch_departure, ref(c.stretch, c.track)));
                 } else if (c.action == 1) {
                     if (!consent) reasons.push_back(reason(ReasonCode::already_so));
