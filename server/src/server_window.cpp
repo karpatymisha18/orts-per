@@ -3350,11 +3350,11 @@ private:
             const bool permitted = preview.route == route_id && preview.reasons.empty();
             candidate.conflicts_clear = permitted;
             candidate.ec_dependencies_ok = permitted;
-            candidate.ab_required = route.cls == sg::RouteClass::departure && route.stretch != sg::StretchId::none &&
+            const bool ab_required = route.cls == sg::RouteClass::departure && route.stretch != sg::StretchId::none &&
                 sg::ix(route.stretch) < in.stretches.size() &&
                 route.stretch_track < in.at(route.stretch).tracks.size() &&
                 in.at(route.stretch).tracks[route.stretch_track].block_system == sg::StretchBlockSystem::automatic;
-            candidate.ab_permission = !candidate.ab_required ? ec::AbPermission::not_required
+            candidate.ab_permission = !ab_required ? ec::AbPermission::not_required
                 : permitted ? ec::AbPermission::permitted : ec::AbPermission::unknown;
             out.routes.push_back(std::move(candidate));
         }
