@@ -922,10 +922,16 @@ std::vector<Desk::Act> Desk::acts(const diagram::Pick& pick) const {
                 const bool calling = from_a ? t.nab_call_a : t.nab_call_b;
                 const bool incoming = from_a ? t.nab_call_b : t.nab_call_a;
                 const std::string ids = std::to_string(ix(info.stretch)) + ":" + std::to_string(info.stretch_track) + ":";
-                add(from_a ? "НДС" : "ЧДС", "", false, {}, false, consent ? "lamp_yellow" : "lamp_off");
-                add(from_a ? "ЧПС" : "НПС", "", false, {}, false, received ? "lamp_green" : "lamp_off");
-                add(from_a ? "НПО" : "ЧПО", "", false, {}, false, departed_local ? "lamp_white" : "lamp_off");
-                add(from_a ? "ЧПП" : "НПП", "", false, {}, false, departed_neighbour ? "lamp_white" : "lamp_off");
+                // Both directional groups are always visible together. Each row keeps
+                // the relay's real state; only the presentation is a dark/coloured lens.
+                add("НДС", "", false, {}, false, t.nab_consent_b_to_a ? "lamp_yellow" : "lamp_off");
+                add("НПС", "", false, {}, false, t.nab_consent_a_to_b ? "lamp_green" : "lamp_off");
+                add("ЧПО", "", false, {}, false, t.nab_departed_b_to_a ? "lamp_white" : "lamp_off");
+                add("ЧПП", "", false, {}, false, t.nab_departed_a_to_b ? "lamp_white" : "lamp_off");
+                add("ЧДС", "", false, {}, false, t.nab_consent_a_to_b ? "lamp_yellow" : "lamp_off");
+                add("ЧПС", "", false, {}, false, t.nab_consent_b_to_a ? "lamp_green" : "lamp_off");
+                add("НПО", "", false, {}, false, t.nab_departed_a_to_b ? "lamp_white" : "lamp_off");
+                add("НПП", "", false, {}, false, t.nab_departed_b_to_a ? "lamp_white" : "lamp_off");
                 add(trf("Neighbour call: %s", incoming ? tr("incoming") : calling ? tr("calling") : tr("none")), "", true);
                 add(tr("Give НАБ consent"), "desk.nab-control:" + ids + "0", consent || departed_local || departed_neighbour,
                     consent ? tr("consent already given") : departed_local || departed_neighbour ? tr("a train has already been dispatched") : "");
