@@ -50,9 +50,7 @@ int main() {
 
     live = station();
     candidate = route();
-    candidate.ab_required = true;
-    candidate.ab_state_known = false;
-    candidate.ab_departure_permitted = false;
+    candidate.ab_permission = AbPermission::unknown;
     check(!evaluate_route(candidate, live).ready, "unknown AB permission prevents readiness");
 
     live = station();
