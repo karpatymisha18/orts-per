@@ -8,10 +8,9 @@
 namespace openrts::ui {
 
 // The language of openRTS's interface (the viewer, the game, the server's
-// window and messages and log). Russian by default (the content is
-// mostly from the former USSR railways); English selectable, remembered in
-// viewer_state.ini ("language").
-enum class UiLanguage : unsigned char { russian, english };
+// window and messages and log). The server selects Ukrainian for its own
+// process; other applications retain their configured language.
+enum class UiLanguage : unsigned char { russian, english, ukrainian };
 
 void set_ui_language(UiLanguage language) noexcept;
 [[nodiscard]] UiLanguage ui_language() noexcept;
