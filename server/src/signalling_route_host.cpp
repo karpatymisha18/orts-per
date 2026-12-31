@@ -1399,7 +1399,7 @@ std::string SignallingRouteHost::request_route(const std::uint32_t route_id) {
     ask.route = static_cast<sg::RouteId>(route_id);
     ask.source = tr("the PSB-2 EC panel");
     const auto preview = impl_->world().preview(ask);
-    if (preview.route == sg::RouteId::none)
+    if (preview.route == sg::RouteId::none || !preview.reasons.empty())
         return trf("%s: %s", route.name.c_str(), sg::describe(preview.reasons, in, &impl_->state()).c_str());
     if (preview.route != static_cast<sg::RouteId>(route_id))
         return tr("the selected route is no longer available");
