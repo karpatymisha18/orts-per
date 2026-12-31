@@ -868,7 +868,9 @@ void World::Impl::signals() {
             ix(r.stretch) < in.stretches.size() && r.stretch_track < in.at(r.stretch).tracks.size() &&
             in.at(r.stretch).tracks[r.stretch_track].block_system == StretchBlockSystem::semi_automatic) {
             auto& track = st.stretches[ix(r.stretch)][r.stretch_track];
-            const bool a_to_b = r.dir > 0;
+            // The route direction sign is local to the track graph; determine the
+            // НАБ end from the station that actually owns the departure route.
+            const bool a_to_b = r.station == in.at(r.stretch).a;
             if (a_to_b) {
                 // Opening the outgoing signal starts the НАБ departure indication:
                 // red ПО at the sending station and red ПП at the receiving station.
