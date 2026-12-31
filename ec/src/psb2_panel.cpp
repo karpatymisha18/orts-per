@@ -242,8 +242,8 @@ void draw_psb2_panel(PanelState& panel, const StationSnapshot& snapshot, bool* o
         ImGui::SameLine();
         ImGui::TextDisabled("%s", evaluation.reasons.front().c_str());
     }
-    if (route && route->ab_required)
-        draw_lamp("Дозвіл АБ", route->ab_state_known && route->ab_departure_permitted,
+    if (route && route->ab_permission != AbPermission::not_required)
+        draw_lamp("Дозвіл АБ", route->ab_permission == AbPermission::permitted,
                   IM_COL32(55, 190, 90, 255));
     else
         draw_lamp("Залежність АБ", false, IM_COL32(55, 190, 90, 255));
@@ -254,7 +254,7 @@ void draw_psb2_panel(PanelState& panel, const StationSnapshot& snapshot, bool* o
     const bool request_permitted = route && snapshot.interlocking_state_known &&
         snapshot.interlocking_healthy && !snapshot.panel_fault && route->conflicts_clear &&
         route->ec_dependencies_ok && !route->locked &&
-        (!route->ab_required || (route->ab_state_known && route->ab_departure_permitted));
+        (route->ab_permission == AbPermission::not_required || route->ab_permission == AbPermission::permitted);
     ImGui::BeginDisabled(!request_permitted);
     if (ImGui::Button("Задати маршрут"))
         panel.commands.push_back({PanelCommandKind::request_route, route ? route->id : std::string{},
