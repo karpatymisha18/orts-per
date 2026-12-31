@@ -5,6 +5,10 @@ add_subdirectory(pack)
 add_subdirectory(build)
 # The NAB editor provides the shared standalone GLFW/ImGui frontend targets.
 add_subdirectory(nab-editor)
+# Standalone PSB-2 station panel (uses the GLFW/OpenGL ImGui frontend above).
+if(WIN32)
+    add_subdirectory(ec-psb2)
+endif()
 add_subdirectory(route-convert)
 add_subdirectory(rtsdb-convert)
 add_subdirectory(track-check)
