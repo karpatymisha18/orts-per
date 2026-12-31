@@ -203,6 +203,9 @@ std::string stamp() {
 } // namespace
 
 int main(int argc, char** argv) {
+    // The server's own UI, console and journal use Ukrainian by default.
+    // This is process-local and does not change the viewer/ARM language.
+    ui::set_ui_language(ui::UiLanguage::ukrainian);
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
     SetConsoleCP(CP_UTF8);
