@@ -3354,8 +3354,8 @@ private:
                 sg::ix(route.stretch) < in.stretches.size() &&
                 route.stretch_track < in.at(route.stretch).tracks.size() &&
                 in.at(route.stretch).tracks[route.stretch_track].block_system == sg::StretchBlockSystem::automatic;
-            candidate.ab_state_known = true;
-            candidate.ab_departure_permitted = permitted;
+            candidate.ab_permission = !candidate.ab_required ? ec::AbPermission::not_required
+                : permitted ? ec::AbPermission::permitted : ec::AbPermission::unknown;
             out.routes.push_back(std::move(candidate));
         }
         return out;
