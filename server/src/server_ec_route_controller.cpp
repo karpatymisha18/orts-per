@@ -96,6 +96,11 @@ ServerEcRouteController::Bindings ServerEcRouteController::make_bindings(
         candidate.kind = route.kind == signalling::RouteKind::shunting
             ? RouteKind::shunting
             : route.cls == signalling::RouteClass::departure ? RouteKind::departure : RouteKind::arrival;
+        // Until route-specific aspect calculation is bound to the signal
+        // configuration, use caution for train routes and restricting for
+        // shunting; never synthesize a green aspect.
+        candidate.start_aspect = route.kind == signalling::RouteKind::shunting
+            ? SignalAspect::white : SignalAspect::yellow;
         candidate.conflicts_clear = true;
         candidate.ec_dependencies_ok = !candidate.start_signal.empty() &&
             std::any_of(result.signals.begin(), result.signals.end(),
