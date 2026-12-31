@@ -233,16 +233,26 @@ bool ServerStationControlPort::route_circuits_free(const LockedRoute& route) con
     return true;
 }
 
+bool ServerStationControlPort::route_junctions_clear(const LockedRoute& route) const {
+    for (const auto node : route.junctions) {
+        const auto* junction = network_.junction(node);
+        if (!junction || junction->occupied || !junction->occupants.empty() ||
+            !junction->reservations.empty() || !junction->clearance.empty()) return false;
+    }
+    return true;
+}
+
 bool ServerStationControlPort::can_unlock_route(const std::string& route_id) const {
     std::lock_guard<std::mutex> lock(mutex_);
     const auto it = locked_routes_.find(route_id);
-    return it != locked_routes_.end() && route_circuits_free(it->second);
+    return it != locked_routes_.end() && route_circuits_free(it->second) &&
+           route_junctions_clear(it->second);
 }
 
 bool ServerStationControlPort::unlock_route(const std::string& route_id) {
     std::lock_guard<std::mutex> lock(mutex_);
     const auto it = locked_routes_.find(route_id);
-    if (it == locked_routes_.end() || !route_circuits_free(it->second)) return false;
+    if (it == locked_routes_.end() || !route_circuits_free(it->second) ||\n        !route_junctions_clear(it->second)) return false;
     for (const auto node : it->second.junctions) {
         std::string error;
         if (!game_.set_junction(node, std::nullopt, false, error)) return false;
