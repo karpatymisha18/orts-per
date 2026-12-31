@@ -17,6 +17,58 @@ namespace {
 // Read by every thread that writes the log.
 std::atomic<UiLanguage> current{UiLanguage::russian};
 
+// Ukrainian wording for the server's controls and common status messages.
+// Unlisted keys fall back to the established Russian table until translated.
+const std::unordered_map<std::string_view, const char*>& ukrainian() {
+    static const std::unordered_map<std::string_view, const char*> table{
+        {"Server", "Сервер"}, {"Start server", "Запустити сервер"}, {"Stop server", "Зупинити сервер"},
+        {"Restart", "Перезапустити"}, {"Settings", "Налаштування"}, {"General", "Загальні"},
+        {"Network", "Мережа"}, {"Players", "Гравці"}, {"Trains", "Поїзди"},
+        {"Route", "Маршрут"}, {"Season", "Пора року"}, {"Weather", "Погода"},
+        {"Time", "Час"}, {"Port", "Порт"}, {"Password", "Пароль"},
+        {"Description", "Опис"}, {"Apply", "Застосувати"}, {"Cancel", "Скасувати"},
+        {"OK", "Гаразд"}, {"Close", "Закрити"}, {"Open", "Відкрити"},
+        {"Save", "Зберегти"}, {"Load", "Завантажити"}, {"Browse...", "Огляд..."},
+        {"Connected", "Підключено"}, {"Disconnected", "Відключено"},
+        {"Waiting", "Очікування"}, {"Loading", "Завантаження"},
+        {"Error", "Помилка"}, {"Warning", "Попередження"}, {"Information", "Інформація"},
+        {"Status", "Стан"}, {"Log", "Журнал"}, {"Console", "Консоль"},
+        {"Help", "Довідка"}, {"Players connected", "Гравців підключено"},
+        {"No players yet", "Гравців поки немає"}, {"no players yet", "Гравців поки немає"},
+        {"new players are taken", "Нових гравців приймаємо"},
+        {"no new players", "Нові гравці не приймаються"},
+        {"server stopped", "Сервер зупинено"}, {"stopping", "Сервер зупиняється"},
+        {"sent", "Надіслано"}, {"the command failed", "Не вдалося виконати команду"},
+        {"the command failed: %s", "Не вдалося виконати команду: %s"},
+        {"unknown command %s (help)", "Невідома команда %s (help)"},
+        {"route %s (%s), time %s", "Маршрут %s (%s), час %s"},
+        {", paused", ", призупинено"}, {", no new players", ", нові гравці не приймаються"},
+        {"; players: %zu connected, %zu playing; trains: %zu", "; гравців: підключено %zu, у грі %zu; поїздів: %zu"},
+        {"no trains", "Поїздів немає"}, {"no paths", "Маршрутів (.pat) немає"},
+        {"no consists", "Составів немає"}, {"season %s", "Пора року: %s"}, {"time %s", "Час %s"},
+        {"fast positions on", "Швидке передавання координат увімкнено"},
+        {"fast positions off", "Швидке передавання координат вимкнено"},
+        {"UDP positions on (experimental)", "Передавання координат через UDP увімкнено (експериментально)"},
+        {"UDP positions off", "Передавання координат через UDP вимкнено"},
+        {"STRETCH OCCUPIED", "ПЕРЕГІН ЗАЙНЯТИЙ"}, {"STRETCH FREE", "ПЕРЕГІН ВІЛЬНИЙ"},
+        {"Direction", "Напрямок"}, {"odd", "непарний"}, {"even", "парний"},
+        {"Call neighbour", "Виклик сусідньої станції"}, {"Auxiliary VK", "Допоміжне ВК"},
+        {"No НАБ stretches were detected on this route.", "На маршруті не виявлено перегонів із НАБ."},
+        {"Level crossing %u", "Залізничний переїзд %u"}, {"Crossing", "Переїзд"},
+        {"State: closed", "Стан: закритий"}, {"State: open", "Стан: відкритий"},
+        {"State: warning / closing", "Стан: попередження / закриття"},
+        {"State: no data from server", "Стан: немає даних від сервера"},
+        {"the crossing is already closed", "Переїзд уже закритий"},
+        {"the crossing is already open", "Переїзд уже відкритий"},
+        {"Train", "Поїзд"}, {"Signal", "Світлофор"}, {"Signals", "Світлофори"},
+        {"Stations", "Станції"}, {"Junctions", "Стрілки"}, {"Track", "Колія"},
+        {"Occupied", "Зайнято"}, {"Free", "Вільно"}, {"Closed", "Закрито"},
+        {"Enabled", "Увімкнено"}, {"Disabled", "Вимкнено"},
+        {"A view only: the server's dispatcher throws the junctions and sets the signals.", "Лише перегляд: стрілки переводить, а світлофори відкриває диспетчер сервера."}
+    };
+    return table;
+}
+
 const std::unordered_map<std::string_view, const char*>& russian() {
     static std::unordered_map<std::string_view, const char*> table{
         {"Track control (Ctrl+Alt+F7)", "Трек-контроль (Ctrl+Alt+F7)"},
@@ -3797,6 +3849,20 @@ UiLanguage ui_language() noexcept {
 
 const char* tr(const char* english) {
     if (!english || current == UiLanguage::english) return english;
+    if (current == UiLanguage::ukrainian) {
+        const auto& uk = ukrainian();
+        if (const auto it = uk.find(english); it != uk.end()) return it->second;
+        const std::string_view text(english);
+        const auto hashes = text.find("##");
+        if (hashes != std::string_view::npos && hashes > 0) {
+            if (const auto it = uk.find(text.substr(0, hashes)); it != uk.end()) {
+                static std::unordered_map<std::string, std::string> joined_uk;
+                auto& slot = joined_uk[std::string(text)];
+                if (slot.empty()) slot = std::string(it->second) + std::string(text.substr(hashes));
+                return slot.c_str();
+            }
+        }
+    }
     const auto& table = russian();
     if (const auto it = table.find(english); it != table.end()) return it->second;
 
