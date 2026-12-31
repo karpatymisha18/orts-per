@@ -931,7 +931,6 @@ void World::Impl::conditions(const Command& command, std::vector<Reason>& reason
                 // Consent is given by the receiving station: A gives it for B→A.
                 const bool consent = from_a ? track.nab_consent_b_to_a : track.nab_consent_a_to_b;
                 const bool departed = from_a ? track.nab_departed_b_to_a : track.nab_departed_a_to_b;
-                const bool opposite_consent = from_a ? track.nab_consent_a_to_b : track.nab_consent_b_to_a;
                 const bool opposite_departed = from_a ? track.nab_departed_a_to_b : track.nab_departed_b_to_a;
                 const bool departure_route = std::any_of(st.routes.begin(), st.routes.end(), [&](const RouteInstance& instance) {
                     const auto& route = in.at(instance.route);
