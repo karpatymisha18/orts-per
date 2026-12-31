@@ -255,6 +255,7 @@ struct UserSummary {
     bool connected = false;
     bool playing = false;
     bool console = false; // the dispatcher's console
+    bool rts_dsp_waiting = false; // RTS DSP is connected and awaits the dispatcher's manual 0x4503 admission.
     // The player's locally assigned maneuver column (0: none).
     std::uint32_t maneuver_column{};
     std::string maneuver_column_name;
