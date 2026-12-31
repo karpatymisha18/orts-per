@@ -2507,13 +2507,13 @@ struct Workplace::Impl {
                     // Odd direction A→B: НПО is at the sending station A,
                     // НПП is at the receiving station B. НПС is the free-line lamp.
                     directional_lamp("НДС", !from_a && current.nab_consent_a_to_b, amber);
-                    directional_lamp("НПС", current.nab_consent_a_to_b, green);
+                    directional_lamp("НПС", from_a && current.nab_consent_a_to_b, green);
                     directional_lamp("НПО", from_a && current.nab_departed_a_to_b, red);
                     directional_lamp("НПП", !from_a && current.nab_departed_a_to_b, red);
                     ImGui::TableNextColumn();
                     // Even direction B→A: ЧПО is at B, ЧПП is at A.
                     directional_lamp("ЧДС", from_a && current.nab_consent_b_to_a, amber);
-                    directional_lamp("ЧПС", current.nab_consent_b_to_a, green);
+                    directional_lamp("ЧПС", !from_a && current.nab_consent_b_to_a, green);
                     directional_lamp("ЧПО", !from_a && current.nab_departed_b_to_a, red);
                     directional_lamp("ЧПП", from_a && current.nab_departed_b_to_a, red);
                     ImGui::EndTable();
