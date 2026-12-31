@@ -112,10 +112,20 @@ void draw_station_diagram(const StationSnapshot& snapshot, PanelState& panel) {
     for (const auto& track : snapshot.tracks) {
         const ImVec2 a(origin.x + track.x1, origin.y + track.y);
         const ImVec2 b(origin.x + track.x2, origin.y + track.y);
-        draw->AddLine(a, b, track_color(track.state), 3.0f);
+        if (track.geometry.empty()) {
+            draw->AddLine(a, b, track_color(track.state), 3.0f);
+        } else {
+            for (const auto& segment : track.geometry)
+                draw->AddLine(ImVec2(origin.x + segment.ax, origin.y + segment.ay),
+                              ImVec2(origin.x + segment.bx, origin.y + segment.by),
+                              track_color(track.state), 3.0f);
+        }
         draw->AddText(ImVec2(a.x, a.y - 19.0f), IM_COL32(220, 220, 215, 255),
                       track.label.empty() ? track.id.c_str() : track.label.c_str());
-        const ImVec2 lamp((a.x + b.x) * 0.5f, a.y + 12.0f);
+        const ImVec2 lamp = track.geometry.empty()
+            ? ImVec2((a.x + b.x) * 0.5f, a.y + 12.0f)
+            : ImVec2(origin.x + (track.geometry.front().ax + track.geometry.front().bx) * 0.5f,
+                     origin.y + (track.geometry.front().ay + track.geometry.front().by) * 0.5f + 12.0f);
         const ImU32 color = track.state == TrackState::free ? IM_COL32(235, 235, 230, 255)
             : track.state == TrackState::occupied ? IM_COL32(225, 55, 45, 255)
             : IM_COL32(48, 50, 52, 255);
@@ -125,9 +135,15 @@ void draw_station_diagram(const StationSnapshot& snapshot, PanelState& panel) {
 
     for (const auto& turnout : snapshot.turnouts) {
         const ImVec2 root(origin.x + turnout.x, origin.y + turnout.y);
-        const ImVec2 stem(root.x - 22.0f, root.y);
-        const ImVec2 plus(root.x + 24.0f, root.y - 17.0f);
-        const ImVec2 minus(root.x + 24.0f, root.y + 17.0f);
+        const ImVec2 stem = turnout.has_geometry
+            ? ImVec2(origin.x + turnout.stem.ax, origin.y + turnout.stem.ay)
+            : ImVec2(root.x - 22.0f, root.y);
+        const ImVec2 plus = turnout.has_geometry
+            ? ImVec2(origin.x + turnout.plus.bx, origin.y + turnout.plus.by)
+            : ImVec2(root.x + 24.0f, root.y - 17.0f);
+        const ImVec2 minus = turnout.has_geometry
+            ? ImVec2(origin.x + turnout.minus.bx, origin.y + turnout.minus.by)
+            : ImVec2(root.x + 24.0f, root.y + 17.0f);
         const ImU32 color = turnout.actual == TurnoutPosition::plus ? IM_COL32(240, 210, 70, 255)
             : turnout.actual == TurnoutPosition::minus ? IM_COL32(160, 205, 225, 255)
             : turnout.actual == TurnoutPosition::fault ? IM_COL32(220, 55, 45, 255)
@@ -182,6 +198,21 @@ void draw_psb2_panel(PanelState& panel, const StationSnapshot& snapshot) {
     int kind = static_cast<int>(panel.route_kind);
     if (ImGui::Combo("Тип маршруту", &kind, kinds, IM_ARRAYSIZE(kinds)))
         panel.route_kind = static_cast<RouteKind>(kind);
+
+    if (!snapshot.routes.empty()) {
+        std::vector<const char*> labels;
+        labels.reserve(snapshot.routes.size() + 1);
+        int selected = 0;
+        for (std::size_t i = 0; i < snapshot.routes.size(); ++i) {
+            labels.push_back(snapshot.routes[i].label.empty() ? snapshot.routes[i].id.c_str()
+                                                               : snapshot.routes[i].label.c_str());
+            if (snapshot.routes[i].id == panel.selected_route_id) selected = static_cast<int>(i);
+        }
+        if (ImGui::Combo("Варіант маршруту", &selected, labels.data(), static_cast<int>(labels.size())))
+            panel.selected_route_id = snapshot.routes[static_cast<std::size_t>(selected)].id;
+        if (panel.selected_route_id.empty())
+            panel.selected_route_id = snapshot.routes.front().id;
+    }
 
     ImGui::Text("Початок: %s", panel.start_signal.empty() ? "не вибрано" : panel.start_signal.c_str());
     ImGui::SameLine();
