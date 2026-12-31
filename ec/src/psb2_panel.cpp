@@ -133,29 +133,39 @@ void draw_station_diagram(const StationSnapshot& snapshot, PanelState& panel) {
                       turnout.label.empty() ? turnout.id.c_str() : turnout.label.c_str());
     }
 
+    // The signal heads are also the PSB-2 route buttons: select the start
+    // and then the destination directly on the station plan.
     for (const auto& signal : snapshot.signals) {
         const ImVec2 center(origin.x + signal.x, origin.y + signal.y);
+        const bool selected = signal.id == panel.start_signal || signal.id == panel.end_signal;
+        if (selected) draw->AddCircle(center, 11.0f, IM_COL32(245, 194, 35, 255), 20, 2.0f);
         draw->AddCircleFilled(center, 7.0f, lamp_color(signal.aspect));
         draw->AddCircle(center, 7.0f, IM_COL32(20, 20, 20, 255));
         draw->AddText(ImVec2(center.x - 14.0f, center.y - 23.0f), IM_COL32(230, 230, 225, 255),
                       signal.label.empty() ? signal.id.c_str() : signal.label.c_str());
+        if (signal.selectable_as_start || signal.selectable_as_end) {
+            ImGui::SetCursorScreenPos(ImVec2(center.x - 11.0f, center.y - 11.0f));
+            ImGui::PushID(signal.id.c_str());
+            ImGui::InvisibleButton("##psb2_signal_button", ImVec2(22.0f, 22.0f));
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", signal.label.empty() ? signal.id.c_str() : signal.label.c_str());
+            if (ImGui::IsItemClicked()) {
+                if (signal.selectable_as_start && (panel.start_signal.empty() || !panel.end_signal.empty())) {
+                    panel.start_signal = signal.id;
+                    panel.end_signal.clear();
+                } else if (signal.selectable_as_end && !panel.start_signal.empty()) {
+                    panel.end_signal = signal.id;
+                } else if (signal.selectable_as_start) {
+                    panel.start_signal = signal.id;
+                    panel.end_signal.clear();
+                }
+                panel.selected_route_id.clear();
+            }
+            ImGui::PopID();
+        }
     }
 
     ImGui::EndChild();
-
-    ImGui::TextDisabled("Вибір сигналів для маршруту:");
-    for (const auto& signal : snapshot.signals) {
-        if (signal.selectable_as_start) {
-            ImGui::SameLine();
-            const std::string label = std::string("Початок ") + signal.id;
-            if (ImGui::SmallButton(label.c_str())) { panel.start_signal = signal.id; panel.selected_route_id.clear(); }
-        }
-        if (signal.selectable_as_end) {
-            ImGui::SameLine();
-            const std::string label = std::string("Кінець ") + signal.id;
-            if (ImGui::SmallButton(label.c_str())) { panel.end_signal = signal.id; panel.selected_route_id.clear(); }
-        }
-    }
+    ImGui::TextDisabled("Натисніть вихідний сигнал, потім сигнал/кінець маршруту на схемі.");
 }
 
 } // namespace
@@ -173,12 +183,17 @@ void draw_psb2_panel(PanelState& panel, const StationSnapshot& snapshot, bool* o
     draw_station_diagram(snapshot, panel);
     ImGui::Separator();
 
-    ImGui::TextUnformatted("Вибір маршруту");
-    const char* kinds[] = {"Приймання", "Відправлення", "Маневровий"};
-    int kind = static_cast<int>(panel.route_kind);
-    if (ImGui::Combo("Тип маршруту", &kind, kinds, IM_ARRAYSIZE(kinds))) {
-        panel.route_kind = static_cast<RouteKind>(kind);
-        panel.selected_route_id.clear();
+    ImGui::TextUnformatted("Керування маршрутами");
+    const char* kinds[] = {"ПРИЙМАННЯ", "ВІДПРАВЛЕННЯ", "МАНЕВРИ"};
+    for (int i = 0; i < IM_ARRAYSIZE(kinds); ++i) {
+        if (i) ImGui::SameLine(0.0f, 12.0f);
+        const bool active = static_cast<int>(panel.route_kind) == i;
+        if (active) ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(95, 105, 112, 255));
+        if (ImGui::Button(kinds[i], ImVec2(150.0f, 30.0f))) {
+            panel.route_kind = static_cast<RouteKind>(i);
+            panel.selected_route_id.clear();
+        }
+        if (active) ImGui::PopStyleColor();
     }
 
     if (!snapshot.routes.empty()) {
