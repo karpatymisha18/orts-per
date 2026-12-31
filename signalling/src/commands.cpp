@@ -930,6 +930,7 @@ void World::Impl::conditions(const Command& command, std::vector<Reason>& reason
                 const bool from_a = c.station == in.at(c.stretch).a;
                 // Consent is given by the receiving station: A gives it for B→A.
                 const bool consent = from_a ? track.nab_consent_b_to_a : track.nab_consent_a_to_b;
+                const bool opposite_consent = from_a ? track.nab_consent_a_to_b : track.nab_consent_b_to_a;
                 const bool departed = from_a ? track.nab_departed_b_to_a : track.nab_departed_a_to_b;
                 const bool opposite_departed = from_a ? track.nab_departed_a_to_b : track.nab_departed_b_to_a;
                 const bool departure_route = std::any_of(st.routes.begin(), st.routes.end(), [&](const RouteInstance& instance) {
@@ -943,7 +944,7 @@ void World::Impl::conditions(const Command& command, std::vector<Reason>& reason
                 if (c.action == 0) {
                     // A new consent replaces a stale consent for the opposite direction.
                     // Never allow both НАБ consent relays to remain energized together.
-                    if (consent || departed || opposite_departed || departure_route || occupied_track)
+                    if (consent || opposite_consent || departed || opposite_departed || departure_route || occupied_track)
                         reasons.push_back(reason(ReasonCode::stretch_departure, ref(c.stretch, c.track)));
                 } else if (c.action == 1) {
                     if (!consent) reasons.push_back(reason(ReasonCode::already_so));
