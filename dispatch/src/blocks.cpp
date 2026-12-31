@@ -689,7 +689,7 @@ std::optional<int> draw_menu(const Menu& menu, Context& context) {
             if (it.separator) continue;
             const std::string& right = !it.reason.empty() ? it.reason : it.key;
             const float rw = right.empty() ? 0.0f : text_size(small, right).x + 24.0f;
-            width = std::max(width, 30.0f + ImGui::CalcTextSize(it.text.c_str()).x + rw + (it.submenu ? 18.0f : 0.0f) + 12.0f);
+            width = std::max(width, 30.0f + ImGui::CalcTextSize(it.text.c_str()).x + rw + (it.submenu ? 18.0f : 0.0f) + (it.icon.starts_with("lamp_") ? 22.0f : 12.0f));
         }
     }
     std::optional<int> clicked;
@@ -729,7 +729,8 @@ std::optional<int> draw_menu(const Menu& menu, Context& context) {
         if (it.disabled) text = ImGui::GetColorU32(ImGuiCol_TextDisabled);
         else if (it.responsible && !hovered) text = diagram::mix(diagram::colour("error"), IM_COL32_WHITE, 0.35f);
         const float ty = p.y + (row - ImGui::GetTextLineHeight()) / 2;
-        if (it.responsible || !it.icon.empty())
+        const bool status_lamp = it.icon.starts_with("lamp_");
+        if ((it.responsible || !it.icon.empty()) && !status_lamp)
             any_icon(list, it.icon.empty() ? "warn" : it.icon, {p.x + 13.0f, p.y + row / 2}, 14.0f,
                      it.disabled ? ImGui::GetColorU32(ImGuiCol_TextDisabled) : hovered ? text : diagram::colour("error"), popup);
         list->AddText({p.x + 30.0f, ty}, text, it.text.c_str());
@@ -737,6 +738,13 @@ std::optional<int> draw_menu(const Menu& menu, Context& context) {
         if (it.submenu) {
             list->AddTriangleFilled({right - 6.0f, p.y + row / 2 - 4.0f}, {right, p.y + row / 2}, {right - 6.0f, p.y + row / 2 + 4.0f}, text);
             right -= 16.0f;
+        }
+        if (status_lamp) {
+            const ImU32 lamp = diagram::colour(it.icon);
+            const ImVec2 centre{right - 7.0f, p.y + row / 2};
+            list->AddCircleFilled(centre, 5.5f, lamp, 16);
+            list->AddCircle(centre, 5.5f, IM_COL32(150, 156, 166, 255), 16, 1.0f);
+            right -= 18.0f;
         }
         const std::string& tail = !it.reason.empty() ? it.reason : it.key;
         if (!tail.empty()) {
