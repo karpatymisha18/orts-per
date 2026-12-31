@@ -2497,17 +2497,17 @@ struct Workplace::Impl {
                     ImGui::TableSetupColumn(tr("Парний напрямок"));
                     ImGui::TableHeadersRow();
                     ImGui::TableNextColumn();
-                    // Odd direction: station-relative relay indications.
+                    // Odd direction A→B: restore the original station-relative relay mapping.
                     directional_lamp("НДС", !from_a && current.nab_consent_a_to_b, amber);
                     directional_lamp("НПС", from_a && current.nab_consent_a_to_b, green);
-                    directional_lamp("ЧПО", !from_a && current.nab_departed_b_to_a, white);
-                    directional_lamp("ЧПП", from_a && current.nab_departed_b_to_a, white);
-                    ImGui::TableNextColumn();
-                    // Even direction: station-relative relay indications.
-                    directional_lamp("ЧДС", from_a && current.nab_consent_b_to_a, amber);
-                    directional_lamp("ЧПС", !from_a && current.nab_consent_b_to_a, green);
                     directional_lamp("НПО", from_a && current.nab_departed_a_to_b, white);
                     directional_lamp("НПП", !from_a && current.nab_departed_a_to_b, white);
+                    ImGui::TableNextColumn();
+                    // Even direction B→A: consent is granted at A and received at B.
+                    directional_lamp("ЧДС", from_a && current.nab_consent_b_to_a, amber);
+                    directional_lamp("ЧПС", !from_a && current.nab_consent_b_to_a, green);
+                    directional_lamp("ЧПО", !from_a && current.nab_departed_b_to_a, white);
+                    directional_lamp("ЧПП", from_a && current.nab_departed_b_to_a, white);
                     ImGui::EndTable();
                 }
                 directional_lamp("КВ", own_call, amber);
