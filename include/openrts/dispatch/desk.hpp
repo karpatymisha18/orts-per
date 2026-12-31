@@ -101,6 +101,7 @@ private:
         std::string text;
         std::string action;
         std::string reason; // why it is not available
+        std::string indicator; // a live НАБ lamp: lamp_off, lamp_yellow, lamp_green, lamp_white
         bool disabled = false;
         bool responsible = false;
         bool separator = false;
