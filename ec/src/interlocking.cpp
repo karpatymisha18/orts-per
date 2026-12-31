@@ -26,8 +26,8 @@ RouteEvaluation evaluate_route(const RouteCandidate& route, const StationSnapsho
     result.route_unlocked = !route.locked;
     result.conflicts_clear = route.conflicts_clear;
     result.ec_dependencies_ok = route.ec_dependencies_ok;
-    result.ab_permission_ok = !route.ab_required ||
-        (route.ab_state_known && route.ab_departure_permitted);
+    result.ab_permission_ok = route.ab_permission == AbPermission::not_required ||
+        route.ab_permission == AbPermission::permitted;
 
     result.turnouts_correct = true;
     for (const auto& requirement : route.turnouts) {
