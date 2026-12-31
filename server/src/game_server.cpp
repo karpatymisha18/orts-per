@@ -4583,18 +4583,6 @@ void GameServer::tick(const double now) {
     const double dt = impl.last_tick < 0.0 ? 0.0 : std::clamp(now - impl.last_tick, 0.0, 0.5);
     impl.last_tick = now;
     impl.now = now;
-    // Let the RTS DSP UI consume 0x4501/0x4502 and enter its waiting state
-    // before admitting it with 0x4503. The legacy client drops an early
-    // transition when all three are delivered in one receive burst.
-    for (auto it = impl.dsp_admission_due.begin(); it != impl.dsp_admission_due.end();) {
-        if (now < it->second) {
-            ++it;
-            continue;
-        }
-        if (impl.by_connection.contains(it->first))
-            transport_.send(it->first, package(P(Package::console_loading), [](net::WireWriter&) {}));
-        it = impl.dsp_admission_due.erase(it);
-    }
     // Protocol v2, paused or not: pings, the silent closed, the trains'
     // structure (the dispatcher's changes since the last tick) and its digest.
     {
