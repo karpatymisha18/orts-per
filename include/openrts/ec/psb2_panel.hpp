@@ -12,6 +12,8 @@ enum class TurnoutPosition : std::uint8_t { unknown, plus, minus, moving, fault 
 enum class TrackState : std::uint8_t { unknown, free, occupied, fault };
 enum class SignalAspect : std::uint8_t { unknown, red, yellow, green, white, dark };
 
+struct DiagramSegment { float ax = 0.0f, ay = 0.0f, bx = 0.0f, by = 0.0f; };
+
 struct TrackCircuitView {
     std::string id;
     std::string label;
@@ -19,6 +21,7 @@ struct TrackCircuitView {
     float x1 = 0.0f;
     float x2 = 1.0f;
     float y = 0.0f;
+    std::vector<DiagramSegment> geometry;
 };
 
 struct TurnoutView {
@@ -27,6 +30,8 @@ struct TurnoutView {
     TurnoutPosition actual = TurnoutPosition::unknown;
     float x = 0.0f;
     float y = 0.0f;
+    DiagramSegment stem, plus, minus;
+    bool has_geometry = false;
 };
 
 struct SignalView {
@@ -46,6 +51,7 @@ struct TurnoutRequirement {
 
 struct RouteCandidate {
     std::string id;
+    std::string label;
     std::string start_signal;
     std::string end_signal;
     RouteKind kind = RouteKind::arrival;
