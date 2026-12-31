@@ -1,0 +1,288 @@
+#include <openrts/ec/psb2_panel.hpp>
+
+#include <algorithm>
+#include <string>
+#include <string_view>
+
+#include <imgui.h>
+#include <imgui_internal.h>
+
+namespace openrts::ec {
+namespace {
+
+const char* route_kind_name(RouteKind kind) {
+    switch (kind) {
+    case RouteKind::arrival: return "Приймання";
+    case RouteKind::departure: return "Відправлення";
+    case RouteKind::shunting: return "Маневровий";
+    }
+    return "Маршрут";
+}
+
+const char* turnout_name(TurnoutPosition position) {
+    switch (position) {
+    case TurnoutPosition::plus: return "+";
+    case TurnoutPosition::minus: return "−";
+    case TurnoutPosition::moving: return "переводиться";
+    case TurnoutPosition::fault: return "несправність";
+    case TurnoutPosition::unknown: return "немає контролю";
+    }
+    return "немає контролю";
+}
+
+const char* track_name(TrackState state) {
+    switch (state) {
+    case TrackState::free: return "Вільна";
+    case TrackState::occupied: return "Зайнята";
+    case TrackState::fault: return "Несправність";
+    case TrackState::unknown: return "Немає контролю";
+    }
+    return "Немає контролю";
+}
+
+ImU32 lamp_color(SignalAspect aspect) {
+    switch (aspect) {
+    case SignalAspect::red: return IM_COL32(220, 48, 42, 255);
+    case SignalAspect::yellow: return IM_COL32(245, 190, 32, 255);
+    case SignalAspect::green: return IM_COL32(48, 190, 82, 255);
+    case SignalAspect::white: return IM_COL32(230, 232, 225, 255);
+    case SignalAspect::dark:
+    case SignalAspect::unknown: return IM_COL32(48, 50, 52, 255);
+    }
+    return IM_COL32(48, 50, 52, 255);
+}
+
+ImU32 track_color(TrackState state) {
+    switch (state) {
+    case TrackState::free: return IM_COL32(170, 178, 180, 255);
+    case TrackState::occupied: return IM_COL32(220, 58, 48, 255);
+    case TrackState::fault:
+    case TrackState::unknown: return IM_COL32(105, 105, 105, 255);
+    }
+    return IM_COL32(105, 105, 105, 255);
+}
+
+const TurnoutView* find_turnout(const StationSnapshot& snapshot, std::string_view id) {
+    const auto it = std::find_if(snapshot.turnouts.begin(), snapshot.turnouts.end(),
+        [&](const auto& value) { return value.id == id; });
+    return it == snapshot.turnouts.end() ? nullptr : &*it;
+}
+
+const TrackCircuitView* find_track(const StationSnapshot& snapshot, std::string_view id) {
+    const auto it = std::find_if(snapshot.tracks.begin(), snapshot.tracks.end(),
+        [&](const auto& value) { return value.id == id; });
+    return it == snapshot.tracks.end() ? nullptr : &*it;
+}
+
+const SignalView* find_signal(const StationSnapshot& snapshot, std::string_view id) {
+    const auto it = std::find_if(snapshot.signals.begin(), snapshot.signals.end(),
+        [&](const auto& value) { return value.id == id; });
+    return it == snapshot.signals.end() ? nullptr : &*it;
+}
+
+const RouteCandidate* selected_route(const PanelState& panel, const StationSnapshot& snapshot) {
+    const auto it = std::find_if(snapshot.routes.begin(), snapshot.routes.end(), [&](const auto& route) {
+        return route.id == panel.selected_route_id ||
+            (route.start_signal == panel.start_signal && route.end_signal == panel.end_signal &&
+             route.kind == panel.route_kind);
+    });
+    return it == snapshot.routes.end() ? nullptr : &*it;
+}
+
+bool route_ready(const RouteCandidate& route, const StationSnapshot& snapshot) {
+    if (!snapshot.interlocking_state_known || !snapshot.interlocking_healthy ||
+        !route.conflicts_clear || !route.ec_dependencies_ok || route.locked)
+        return false;
+
+    for (const auto& required : route.turnouts) {
+        const auto* turnout = find_turnout(snapshot, required.turnout_id);
+        if (!turnout || required.required == TurnoutPosition::unknown ||
+            turnout->actual != required.required)
+            return false;
+    }
+
+    for (const auto& section_id : route.track_circuits) {
+        const auto* track = find_track(snapshot, section_id);
+        if (!track || track->state != TrackState::free)
+            return false;
+    }
+
+    if (route.ab_required && (!route.ab_state_known || !route.ab_departure_permitted))
+        return false;
+
+    return true;
+}
+
+void draw_lamp(const char* label, bool lit, ImU32 color) {
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(label);
+    ImGui::SameLine(0.0f, 10.0f);
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const float d = 13.0f;
+    ImGui::InvisibleButton(label, ImVec2(d + 4.0f, d + 4.0f));
+    const ImVec2 center(p.x + d * 0.5f + 2.0f, p.y + d * 0.5f + 2.0f);
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    draw->AddCircleFilled(center, d * 0.5f, lit ? color : IM_COL32(43, 44, 45, 255));
+    draw->AddCircle(center, d * 0.5f, IM_COL32(20, 21, 22, 255), 16, 1.0f);
+}
+
+void draw_station_diagram(const StationSnapshot& snapshot, const PanelState& panel) {
+    const float width = std::max(520.0f, ImGui::GetContentRegionAvail().x);
+    const float height = std::max(190.0f, 64.0f + static_cast<float>(snapshot.tracks.size()) * 48.0f);
+    ImGui::BeginChild("##psb2_station_diagram", ImVec2(0.0f, height), true,
+                      ImGuiWindowFlags_HorizontalScrollbar);
+    const ImVec2 origin = ImGui::GetCursorScreenPos();
+    ImGui::InvisibleButton("##psb2_canvas", ImVec2(width, height - 8.0f));
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+
+    for (const auto& track : snapshot.tracks) {
+        const ImVec2 a(origin.x + track.x1, origin.y + track.y);
+        const ImVec2 b(origin.x + track.x2, origin.y + track.y);
+        draw->AddLine(a, b, track_color(track.state), 3.0f);
+        draw->AddText(ImVec2(a.x, a.y - 19.0f), IM_COL32(220, 220, 215, 255),
+                      track.label.empty() ? track.id.c_str() : track.label.c_str());
+        const ImVec2 lamp((a.x + b.x) * 0.5f, a.y + 12.0f);
+        const ImU32 color = track.state == TrackState::free ? IM_COL32(235, 235, 230, 255)
+            : track.state == TrackState::occupied ? IM_COL32(225, 55, 45, 255)
+            : IM_COL32(48, 50, 52, 255);
+        draw->AddCircleFilled(lamp, 5.5f, color);
+        draw->AddCircle(lamp, 5.5f, IM_COL32(25, 25, 25, 255));
+    }
+
+    for (const auto& turnout : snapshot.turnouts) {
+        const ImVec2 root(origin.x + turnout.x, origin.y + turnout.y);
+        const ImVec2 stem(root.x - 22.0f, root.y);
+        const ImVec2 plus(root.x + 24.0f, root.y - 17.0f);
+        const ImVec2 minus(root.x + 24.0f, root.y + 17.0f);
+        const ImU32 color = turnout.actual == TurnoutPosition::plus ? IM_COL32(240, 210, 70, 255)
+            : turnout.actual == TurnoutPosition::minus ? IM_COL32(160, 205, 225, 255)
+            : turnout.actual == TurnoutPosition::fault ? IM_COL32(220, 55, 45, 255)
+            : IM_COL32(120, 125, 128, 255);
+        draw->AddLine(stem, root, IM_COL32(175, 182, 184, 255), 3.0f);
+        draw->AddLine(root, turnout.actual == TurnoutPosition::minus ? minus : plus, color, 3.0f);
+        draw->AddText(ImVec2(root.x - 9.0f, root.y + 22.0f), IM_COL32(230, 230, 225, 255),
+                      turnout.label.empty() ? turnout.id.c_str() : turnout.label.c_str());
+    }
+
+    for (const auto& signal : snapshot.signals) {
+        const ImVec2 center(origin.x + signal.x, origin.y + signal.y);
+        draw->AddCircleFilled(center, 7.0f, lamp_color(signal.aspect));
+        draw->AddCircle(center, 7.0f, IM_COL32(20, 20, 20, 255));
+        draw->AddText(ImVec2(center.x - 14.0f, center.y - 23.0f), IM_COL32(230, 230, 225, 255),
+                      signal.label.empty() ? signal.id.c_str() : signal.label.c_str());
+    }
+
+    ImGui::EndChild();
+
+    ImGui::TextDisabled("Вибір сигналів для маршруту:");
+    for (const auto& signal : snapshot.signals) {
+        if (signal.selectable_as_start) {
+            ImGui::SameLine();
+            const std::string label = std::string("Початок ") + signal.id;
+            if (ImGui::SmallButton(label.c_str())) panel.start_signal = signal.id;
+        }
+        if (signal.selectable_as_end) {
+            ImGui::SameLine();
+            const std::string label = std::string("Кінець ") + signal.id;
+            if (ImGui::SmallButton(label.c_str())) panel.end_signal = signal.id;
+        }
+    }
+}
+
+} // namespace
+
+void draw_psb2_panel(PanelState& panel, const StationSnapshot& snapshot) {
+    panel.commands.clear();
+    if (!ImGui::Begin("Пульт ЕЦ · ПСБ-2")) {
+        ImGui::End();
+        return;
+    }
+
+    ImGui::Text("СТАНЦІЙНА ЕЛЕКТРИЧНА ЦЕНТРАЛІЗАЦІЯ");
+    ImGui::Separator();
+    draw_station_diagram(snapshot, panel);
+    ImGui::Separator();
+
+    ImGui::TextUnformatted("Вибір маршруту");
+    const char* kinds[] = {"Приймання", "Відправлення", "Маневровий"};
+    int kind = static_cast<int>(panel.route_kind);
+    if (ImGui::Combo("Тип маршруту", &kind, kinds, IM_ARRAYSIZE(kinds)))
+        panel.route_kind = static_cast<RouteKind>(kind);
+
+    ImGui::Text("Початок: %s", panel.start_signal.empty() ? "не вибрано" : panel.start_signal.c_str());
+    ImGui::SameLine();
+    ImGui::Text("Кінець: %s", panel.end_signal.empty() ? "не вибрано" : panel.end_signal.c_str());
+
+    const RouteCandidate* route = selected_route(panel, snapshot);
+    const bool ready = route && route_ready(*route, snapshot);
+    draw_lamp("Маршрут готовий", ready, IM_COL32(245, 194, 35, 255));
+    if (route && route->ab_required)
+        draw_lamp("Дозвіл АБ", route->ab_state_known && route->ab_departure_permitted,
+                  IM_COL32(55, 190, 90, 255));
+    else
+        draw_lamp("Залежність АБ", false, IM_COL32(55, 190, 90, 255));
+
+    if (ImGui::BeginDisabled(!ready || !route)) {}
+    if (ImGui::Button("Задати маршрут"))
+        panel.commands.push_back({PanelCommandKind::request_route, route ? route->id : std::string{},
+                                  panel.start_signal, panel.end_signal, panel.route_kind});
+    if (ImGui::EndDisabled()) {}
+
+    ImGui::SameLine();
+    if (ImGui::Button("Скасувати маршрут") && !snapshot.locked_route_id.empty())
+        panel.commands.push_back({PanelCommandKind::cancel_route, snapshot.locked_route_id});
+
+    ImGui::Separator();
+    ImGui::TextUnformatted("Стрілки · фактичне положення");
+    for (const auto& turnout : snapshot.turnouts) {
+        ImGui::PushID(turnout.id.c_str());
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("%s  %s", turnout.label.empty() ? turnout.id.c_str() : turnout.label.c_str(),
+                    turnout_name(turnout.actual));
+        ImGui::SameLine();
+        const bool controllable = turnout.actual != TurnoutPosition::unknown &&
+                                  turnout.actual != TurnoutPosition::moving &&
+                                  turnout.actual != TurnoutPosition::fault;
+        if (ImGui::BeginDisabled(!controllable)) {}
+        if (ImGui::SmallButton("+"))
+            panel.commands.push_back({PanelCommandKind::throw_turnout_plus, turnout.id});
+        ImGui::SameLine();
+        if (ImGui::SmallButton("−"))
+            panel.commands.push_back({PanelCommandKind::throw_turnout_minus, turnout.id});
+        if (ImGui::EndDisabled()) {}
+        ImGui::PopID();
+    }
+
+    ImGui::Separator();
+    ImGui::TextUnformatted("Колійні секції · контроль зайнятості");
+    for (const auto& track : snapshot.tracks) {
+        ImGui::PushID(track.id.c_str());
+        const bool occupied = track.state == TrackState::occupied;
+        const bool known = track.state == TrackState::free || occupied;
+        draw_lamp(track.label.empty() ? track.id.c_str() : track.label.c_str(), occupied,
+                  occupied ? IM_COL32(225, 55, 45, 255) : IM_COL32(235, 235, 230, 255));
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", track_name(track.state));
+        ImGui::PopID();
+        (void)known;
+    }
+
+    ImGui::Separator();
+    draw_lamp("Несправність ЕЦ", snapshot.panel_fault, IM_COL32(220, 50, 45, 255));
+    draw_lamp("Штучне розмикання дозволене", snapshot.artificial_release_allowed,
+              IM_COL32(245, 194, 35, 255));
+    if (ImGui::Button("Штучне розмикання") && snapshot.artificial_release_allowed &&
+        !snapshot.locked_route_id.empty())
+        panel.commands.push_back({PanelCommandKind::artificial_release, snapshot.locked_route_id});
+
+    if (!snapshot.interlocking_state_known)
+        ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.25f, 1.0f),
+                           "Немає достовірного стану ЕЦ — маршрути заблоковані.");
+    else if (!snapshot.interlocking_healthy)
+        ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.25f, 1.0f),
+                           "Несправність або втрата контролю — дозвіл не формується.");
+
+    ImGui::End();
+}
+
+} // namespace openrts::ec
