@@ -40,6 +40,7 @@
 #include <imgui_impl_wgpu.h>
 
 #include <openrts/assets/route_content.hpp>
+#include <openrts/ec/psb2_panel.hpp>
 #include <openrts/net/placement.hpp>
 #include <openrts/core/core.hpp>
 #include <openrts/core/installation.hpp>
@@ -638,6 +639,7 @@ public:
         }
         ImGui::End();
         if (ponab_window_open_) ponab_window();
+        if (ec_panel_open_) ec_window();
         ++frames_;
         return running;
     }
@@ -3992,6 +3994,9 @@ private:
     std::map<std::uint32_t, std::uint32_t> crossing_tracks_;
     std::uint32_t selected_crossing_uid_ = 0;
     bool ponab_window_open_ = false;
+    bool ec_panel_open_ = false;
+    int ec_station_index_ = 0;
+    ec::PanelState ec_panel_state_;
     double retarder_sent_at_ = -1.0;
     std::map<std::uint32_t, std::string> names_; // signal object -> its name
     std::deque<std::string> log_;
