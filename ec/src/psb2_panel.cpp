@@ -182,9 +182,10 @@ void draw_station_diagram(const StationSnapshot& snapshot, PanelState& panel) {
 
 } // namespace
 
-void draw_psb2_panel(PanelState& panel, const StationSnapshot& snapshot) {
+void draw_psb2_panel(PanelState& panel, const StationSnapshot& snapshot, bool* open) {
     panel.commands.clear();
-    if (!ImGui::Begin("Пульт ЕЦ · ПСБ-2")) {
+    ImGui::SetNextWindowSize(ImVec2(1120.0f, 760.0f), ImGuiCond_FirstUseEver);
+    if (!ImGui::Begin("Пульт ЕЦ · ПСБ-2", open)) {
         ImGui::End();
         return;
     }
