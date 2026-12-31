@@ -2497,17 +2497,17 @@ struct Workplace::Impl {
                     ImGui::TableSetupColumn(tr("Парний напрямок"));
                     ImGui::TableHeadersRow();
                     ImGui::TableNextColumn();
-                    // Odd direction: НДС / НПС / ЧПО / ЧПП.
-                    directional_lamp("НДС", current.nab_consent_b_to_a, amber);
-                    directional_lamp("НПС", current.nab_consent_a_to_b, green);
-                    directional_lamp("ЧПО", current.nab_departed_b_to_a, white);
-                    directional_lamp("ЧПП", current.nab_departed_a_to_b, white);
+                    // Odd direction: station-relative relay indications.
+                    directional_lamp("НДС", !from_a && current.nab_consent_a_to_b, amber);
+                    directional_lamp("НПС", from_a && current.nab_consent_a_to_b, green);
+                    directional_lamp("ЧПО", !from_a && current.nab_departed_b_to_a, white);
+                    directional_lamp("ЧПП", from_a && current.nab_departed_b_to_a, white);
                     ImGui::TableNextColumn();
-                    // Even direction: ЧДС / ЧПС / НПО / НПП.
-                    directional_lamp("ЧДС", current.nab_consent_a_to_b, amber);
-                    directional_lamp("ЧПС", current.nab_consent_b_to_a, green);
-                    directional_lamp("НПО", current.nab_departed_a_to_b, white);
-                    directional_lamp("НПП", current.nab_departed_b_to_a, white);
+                    // Even direction: station-relative relay indications.
+                    directional_lamp("ЧДС", from_a && current.nab_consent_b_to_a, amber);
+                    directional_lamp("ЧПС", !from_a && current.nab_consent_b_to_a, green);
+                    directional_lamp("НПО", from_a && current.nab_departed_a_to_b, white);
+                    directional_lamp("НПП", !from_a && current.nab_departed_a_to_b, white);
                     ImGui::EndTable();
                 }
                 directional_lamp("КВ", own_call, amber);
