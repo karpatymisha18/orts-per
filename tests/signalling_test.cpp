@@ -231,12 +231,38 @@ void test_nab_world_integration() {
     check(world.state().stretches[0][0].nab_consent_b_to_a,
           "station A's НДС gives station B consent to dispatch toward A");
     nab_control.id = 6;
+    nab_control.body = NabControl{static_cast<StretchId>(0), 0, static_cast<StationId>(1), 0};
+    world.submit(nab_control);
+    tick_with({});
+    check(!world.state().stretches[0][0].nab_consent_a_to_b &&
+              world.state().stretches[0][0].nab_consent_b_to_a &&
+              !output.replies.empty() && output.replies.back().outcome == Outcome::refused,
+          "opposite НАБ consent is refused while the first direction is active");
+    nab_control.id = 7;
     nab_control.body = NabControl{static_cast<StretchId>(0), 0, static_cast<StationId>(0), 1};
     world.submit(nab_control);
     tick_with({});
     check(!world.state().stretches[0][0].nab_consent_b_to_a,
           "cancelling consent clears both НДС and the neighbour's НПС state");
-    nab_control.id = 7;
+    nab_control.id = 8;
+    nab_control.body = NabControl{static_cast<StretchId>(0), 0, static_cast<StationId>(1), 0};
+    world.submit(nab_control);
+    tick_with({});
+    check(world.state().stretches[0][0].nab_consent_a_to_b,
+          "station B can give consent in the reverse direction after cancellation");
+    nab_control.id = 9;
+    nab_control.body = NabControl{static_cast<StretchId>(0), 0, static_cast<StationId>(0), 0};
+    world.submit(nab_control);
+    tick_with({});
+    check(!world.state().stretches[0][0].nab_consent_b_to_a &&
+              world.state().stretches[0][0].nab_consent_a_to_b &&
+              !output.replies.empty() && output.replies.back().outcome == Outcome::refused,
+          "opposite НАБ consent is refused symmetrically");
+    nab_control.id = 10;
+    nab_control.body = NabControl{static_cast<StretchId>(0), 0, static_cast<StationId>(1), 1};
+    world.submit(nab_control);
+    tick_with({});
+    nab_control.id = 11;
     nab_control.body = NabControl{static_cast<StretchId>(0), 0, static_cast<StationId>(0), 2};
     world.submit(nab_control);
     tick_with({});
