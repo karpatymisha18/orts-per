@@ -4,5 +4,6 @@
 add_library(openrts_ec STATIC
     src/interlocking.cpp
     src/route_executor.cpp
-    src/external_block_adapters.cpp)
+    src/external_block_adapters.cpp
+    src/world_block_permission_provider.cpp)
 openrts_configure_target(openrts_ec)
