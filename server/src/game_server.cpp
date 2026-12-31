@@ -3148,7 +3148,7 @@ void GameServer::handle_package(const ConnectionId connection, const std::uint16
         // DSP has no password field; openRTS's console always sends one,
         // including an empty password (a u16 length).
         if (console) {
-            if (!ask.nick.empty() && ask.nick.back() == u'\\0') ask.nick.pop_back();
+            if (!ask.nick.empty() && ask.nick.back() == u'\0') ask.nick.pop_back();
             if (r.remaining() == 0) {
                 ask.rts_dsp = true;
             } else if (r.remaining() >= 2) {
