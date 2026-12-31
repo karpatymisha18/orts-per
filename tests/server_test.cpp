@@ -334,9 +334,8 @@ void game() {
     const auto dsp_login_reply = take_reply(rec, 10, true);
     const auto dsp_handshake = take(rec, 10);
     bool dsp_description_ok = false, dsp_metadata_ok = false;
-    if (dsp_handshake.size() >= 3 && dsp_handshake[0].id == P(Package::console_login_reply) &&
-        dsp_handshake[1].id == P(Package::console_wait_admin) && dsp_handshake[2].id == P(Package::console_loading) &&
-        dsp_handshake[2].body.empty()) {
+    if (dsp_handshake.size() >= 2 && dsp_handshake[0].id == P(Package::console_login_reply) &&
+        dsp_handshake[1].id == P(Package::console_wait_admin)) {
         net::WireReader description_reader(dsp_handshake[0].body);
         dsp_description_ok = reply_text(description_reader) == options.description && description_reader.at_end();
         net::WireReader metadata_reader(dsp_handshake[1].body);
@@ -352,8 +351,12 @@ void game() {
     }
     check(dsp_login_reply.has_value() && !rec.closed.contains(10),
           "a console from elsewhere is admitted immediately without a password");
-    check(dsp_description_ok && dsp_metadata_ok && dsp_handshake.size() >= 3,
-          "RTS DSP handshake: 0x4501 route description, 0x4502 route metadata, 0x4503 immediate admission");
+    check(dsp_description_ok && dsp_metadata_ok && dsp_handshake.size() == 2,
+          "RTS DSP handshake: 0x4501 route description then 0x4502 route metadata");
+    game.tick(0.30);
+    const auto dsp_admission = take(rec, 10);
+    check(dsp_admission.size() >= 1 && dsp_admission.front().id == P(Package::console_loading) && dsp_admission.front().body.empty(),
+          "RTS DSP 0x4503 admission follows the waiting-state transition");
     {
         // RTS DSP pults are admitted on their login request, regardless of
         // whether a dispatcher password is configured or supplied.
