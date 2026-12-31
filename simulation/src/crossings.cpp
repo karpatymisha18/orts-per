@@ -810,79 +810,21 @@ void CrossingSystem::update_repeater_flashing(SignalSystem* signals) {
 }
 
 void CrossingSystem::update_rts_zg_interlocking(SignalSystem* signals) {
-    std::unordered_set<std::uint32_t> desired_interlocks;
-    std::unordered_set<std::uint32_t> signal_interlocked_crossings;
-
+    // Crossing warning and barrier movement do not impose STOP on railway
+    // signals. Restore any legacy override if the mode changed at runtime.
     if (signals) {
-        // Match the 0.71 implementation: walk forward from each protecting
-        // signal, stop at the next signal, and associate only crossings in
-        // that signal's controlled section and approach distance.
-        for (const auto& head : signals->heads()) {
-            if (!head.placed || !is_crossing_protecting_head(head)) continue;
-            const auto protected_path = look_ahead(
-                network_, head.node, head.offset, head.forward, max_approach_,
-                [](const formats::TrackItem& item) {
-                    return item.kind == formats::TrackItemKind::level_crossing ||
-                           item.kind == formats::TrackItemKind::signal;
-                });
-            bool protects_route_crossing = false;
-            std::vector<std::uint32_t> protected_crossings;
-            for (const auto& item : protected_path.items) {
-                if (item.item == head.track_item) continue;
-                if (item.item < network_.database().items.size() &&
-                    network_.database().items[item.item].kind == formats::TrackItemKind::signal) break;
-                const auto linked = by_rail_item_.find(item.item);
-                if (linked == by_rail_item_.end()) continue;
-                for (const auto uid : linked->second) {
-                    const auto crossing = crossings_.find(uid);
-                    if (crossing == crossings_.end() || !crossing->second.info.zg_enabled ||
-                        item.distance > crossing->second.info.approach_length) continue;
-                    const auto& c = crossing->second;
-                    if (c.emergency_open || c.manual_signal_block ||
-                        ((c.route_reserved_now || c.signal_demand_now || c.signal_interlock_pending) &&
-                         !c.info.barriers_fully_closed)) {
-                        protects_route_crossing = true;
-                        protected_crossings.push_back(uid);
-                    }
-                }
-            }
-            if (!protects_route_crossing) continue;
-            for (const auto uid : protected_crossings) signal_interlocked_crossings.insert(uid);
-            if (const auto unit = signals->unit_of_item(head.track_item)) {
-                for (const auto unit_head : signals->unit_heads(*unit)) desired_interlocks.insert(unit_head);
-            } else {
-                const auto index = static_cast<std::uint32_t>(&head - signals->heads().data());
-                desired_interlocks.insert(index);
-            }
-        }
-
         for (const auto head : interlocked_signal_heads_) {
-            if (desired_interlocks.contains(head)) continue;
             const auto saved = saved_signal_overrides_.find(head);
             if (saved != saved_signal_overrides_.end() && saved->second)
                 signals->set_override(head, *saved->second);
             else
                 signals->clear_override(head);
-            saved_signal_overrides_.erase(head);
         }
-        for (const auto head : desired_interlocks) {
-            if (interlocked_signal_heads_.contains(head)) continue;
-            const auto* previous = signals->override_of(head);
-            saved_signal_overrides_[head] = previous ? std::optional<SignalOverride>(*previous) : std::nullopt;
-            SignalOverride stop;
-            stop.aspect = formats::SignalAspect::stop;
-            signals->set_override(head, stop);
-        }
-    } else {
-        interlocked_signal_heads_.clear();
-        saved_signal_overrides_.clear();
-        for (auto& [_, crossing] : crossings_) crossing.info.signal_blocked = false;
-        return;
     }
-
-    interlocked_signal_heads_ = std::move(desired_interlocks);
-    for (auto& [uid, crossing] : crossings_)
-        crossing.info.signal_blocked = signal_interlocked_crossings.contains(uid);
+    interlocked_signal_heads_.clear();
+    saved_signal_overrides_.clear();
+    for (auto& [_, crossing] : crossings_)
+        crossing.info.signal_blocked = crossing.manual_signal_block;
 }
 
 void CrossingSystem::update(const std::span<const Train* const> trains, const double elapsed, SignalSystem* signals, const Dispatcher* dispatcher) {
