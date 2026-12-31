@@ -1,0 +1,6 @@
+add_executable(openrts_ec_psb2 WIN32 src/main.cpp "${PROJECT_SOURCE_DIR}/ec/src/psb2_panel.cpp")
+set_target_properties(openrts_ec_psb2 PROPERTIES OUTPUT_NAME openrts-ec-psb2)
+openrts_configure_target(openrts_ec_psb2)
+openrts_add_icon(openrts_ec_psb2)
+target_link_libraries(openrts_ec_psb2 PRIVATE openrts_ec openrts_imgui_gl glfw opengl32)
+target_compile_definitions(openrts_ec_psb2 PRIVATE OPENRTS_EC_PSB2_STANDALONE=1)
