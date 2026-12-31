@@ -829,12 +829,13 @@ std::vector<Desk::Act> Desk::acts(const diagram::Pick& pick) const {
     std::vector<Act> list;
     const auto& in = client_.infra();
     const auto& st = client_.state();
-    const auto add = [&](std::string text, std::string action, const bool disabled = false, std::string reason = {}, const bool responsible = false) {
+    const auto add = [&](std::string text, std::string action, const bool disabled = false, std::string reason = {}, const bool responsible = false, std::string indicator = {}) {
         Act a;
         a.text = std::move(text);
         a.action = std::move(action);
         a.disabled = disabled;
         a.reason = std::move(reason);
+        a.indicator = std::move(indicator);
         a.responsible = responsible;
         list.push_back(std::move(a));
     };
@@ -921,10 +922,10 @@ std::vector<Desk::Act> Desk::acts(const diagram::Pick& pick) const {
                 const bool calling = from_a ? t.nab_call_a : t.nab_call_b;
                 const bool incoming = from_a ? t.nab_call_b : t.nab_call_a;
                 const std::string ids = std::to_string(ix(info.stretch)) + ":" + std::to_string(info.stretch_track) + ":";
-                add(trf("%s: %s", from_a ? "НДС" : "ЧДС", consent ? tr("on") : tr("off")), "", true);
-                add(trf("%s: %s", from_a ? "ЧПС" : "НПС", received ? tr("on") : tr("off")), "", true);
-                add(trf("%s: %s", from_a ? "НПО" : "ЧПО", departed_local ? tr("on") : tr("off")), "", true);
-                add(trf("%s: %s", from_a ? "ЧПП" : "НПП", departed_neighbour ? tr("on") : tr("off")), "", true);
+                add(from_a ? "НДС" : "ЧДС", "", false, {}, false, consent ? "lamp_yellow" : "lamp_off");
+                add(from_a ? "ЧПС" : "НПС", "", false, {}, false, received ? "lamp_green" : "lamp_off");
+                add(from_a ? "НПО" : "ЧПО", "", false, {}, false, departed_local ? "lamp_white" : "lamp_off");
+                add(from_a ? "ЧПП" : "НПП", "", false, {}, false, departed_neighbour ? "lamp_white" : "lamp_off");
                 add(trf("Neighbour call: %s", incoming ? tr("incoming") : calling ? tr("calling") : tr("none")), "", true);
                 add(tr("Give НАБ consent"), "desk.nab-control:" + ids + "0", consent || departed_local || departed_neighbour,
                     consent ? tr("consent already given") : departed_local || departed_neighbour ? tr("a train has already been dispatched") : "");
@@ -2022,6 +2023,7 @@ void Desk::menu_popup(const Fonts& fonts) {
                 item.action = a.action;
                 item.disabled = a.disabled || dead;
                 item.reason = a.reason;
+                item.icon = a.indicator;
                 item.responsible = a.responsible;
                 menu.items.push_back(std::move(item));
             }
