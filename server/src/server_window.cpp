@@ -3116,7 +3116,7 @@ private:
         if (ImGui::Button(tr("Protect train signals"))) crossings->block_protecting_signals(selected_crossing_uid_);
     }
 
-    ec::StationSnapshot ec_station_snapshot(const server::SignallingRouteHost& host, const std::size_t station_index) const {
+    ec::StationSnapshot ec_station_snapshot(const SignallingRouteHost& host, const std::size_t station_index) const {
         namespace sg = signalling;
         ec::StationSnapshot out;
         const auto& line = host.line();
