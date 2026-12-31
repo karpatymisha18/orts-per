@@ -440,7 +440,7 @@ if(OPENRTS_BUILD_VIEWER)
         # WebGPU DLL is loaded only when the window opens (--no-window runs
         # without it).
         if(TARGET openrts_server_app)
-            target_sources(openrts_server_app PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/server/src/server_window.cpp")
+            target_sources(openrts_server_app PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/server/src/server_window.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/ec/src/psb2_panel.cpp")
             target_link_libraries(openrts_server_app PRIVATE openrts_imgui_wgpu openrts_ui openrts_trackmap openrts_renderer openrts_mods_ui)
             target_compile_definitions(openrts_server_app PRIVATE OPENRTS_SERVER_WINDOW=1)
             if(MSVC)
