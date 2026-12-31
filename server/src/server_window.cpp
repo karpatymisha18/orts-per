@@ -3291,11 +3291,21 @@ private:
                 if (section == sg::SectionId::none) continue;
                 candidate.track_circuits.push_back(std::to_string(sg::ix(section)));
             }
-            if (!route.sections.empty()) {
-                const auto middle = route.sections.size() / 2;
-                candidate.occupancy_lamp_circuits.push_back(std::to_string(sg::ix(route.sections[middle])));
-                if (!route.dead_end && middle + 1 < route.sections.size())
-                    candidate.occupancy_lamp_circuits.push_back(std::to_string(sg::ix(route.sections[middle + 1])));
+            if (!route.dead_end) {
+                if (!route.sections.empty()) {
+                    const auto middle = route.sections.size() / 2;
+                    candidate.occupancy_lamp_circuits.push_back(std::to_string(sg::ix(route.sections[middle])));
+                    if (middle + 1 < route.sections.size())
+                        candidate.occupancy_lamp_circuits.push_back(std::to_string(sg::ix(route.sections[middle + 1])));
+                    else if (route.destination != sg::SectionId::none && route.destination != route.sections[middle])
+                        candidate.occupancy_lamp_circuits.push_back(std::to_string(sg::ix(route.destination)));
+                    else if (route.beyond != sg::SectionId::none && route.beyond != route.sections[middle])
+                        candidate.occupancy_lamp_circuits.push_back(std::to_string(sg::ix(route.beyond)));
+                }
+                if (candidate.occupancy_lamp_circuits.size() < 2)
+                    candidate.occupancy_lamp_circuits.emplace_back();
+            } else if (!route.sections.empty()) {
+                candidate.occupancy_lamp_circuits.push_back(std::to_string(sg::ix(route.sections[route.sections.size() / 2])));
             }
             for (const auto& active : state.routes) {
                 if (active.route == route_id && active.phase != sg::Phase::ended && active.phase != sg::Phase::refused) {
