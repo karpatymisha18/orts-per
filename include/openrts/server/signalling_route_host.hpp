@@ -81,6 +81,10 @@ public:
     void step(double real_seconds);
     // The server's own console: "signalling", "signalling stations|trains|routes|route|cancel|switch|snapshot …".
     [[nodiscard]] std::string command(const std::vector<std::string>& words);
+    // Typed controls for the server's native station EC panel.
+    [[nodiscard]] std::string request_route(std::uint32_t route);
+    [[nodiscard]] std::string cancel_route(std::uint32_t route);
+    [[nodiscard]] std::string throw_switch(std::uint32_t sw, bool minus);
 
     [[nodiscard]] const signalling::RouteLine& line() const noexcept;
     [[nodiscard]] const signalling::World& world() const noexcept;
