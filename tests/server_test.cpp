@@ -349,14 +349,14 @@ void game() {
     check(no_duplicate_dsp_events, "RTS DSP receives no duplicate 0x4501/0x4502 network packages");
     const auto waiting_users = game.users();
     const auto waiting_dsp = std::find_if(waiting_users.begin(), waiting_users.end(),
-        [](const server::UserSummary& user) { return user.id == 10; });
+        [](const server::UserSummary& user) { return user.nick == "DSP"; });
     check(waiting_dsp != waiting_users.end() && waiting_dsp->console && waiting_dsp->rts_dsp_waiting,
           "RTS DSP is listed as waiting for manual admission");
     const auto before_manual_admission = take(rec, 10);
     check(std::none_of(before_manual_admission.begin(), before_manual_admission.end(),
                        [](const Got& packet) { return packet.id == P(Package::console_loading); }),
           "RTS DSP does not receive 0x4503 before dispatcher approval");
-    check(game.admit_rts_dsp(10, error), "the dispatcher can manually admit the waiting RTS DSP");
+    check(waiting_dsp != waiting_users.end() && game.admit_rts_dsp(waiting_dsp->id, error), "the dispatcher can manually admit the waiting RTS DSP");
     const auto dsp_admission = take(rec, 10);
     check(dsp_admission.size() == 1 && dsp_admission.front().id == P(Package::console_loading) &&
           dsp_admission.front().body.empty(), "manual admission sends exactly one empty 0x4503 package");
