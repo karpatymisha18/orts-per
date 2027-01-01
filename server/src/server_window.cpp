@@ -3134,12 +3134,29 @@ private:
         const float bottom = static_cast<float>(station_layout.view[1]);
         const float right = static_cast<float>(station_layout.view[2]);
         const float top = static_cast<float>(station_layout.view[3]);
-        const auto point = [&](const diagram::Point& p) {
-            return ImVec2(24.0f + (static_cast<float>(p.x) - left) * scale,
-                          24.0f + (top - static_cast<float>(p.y)) * scale);
+        // Start with the authored view, then expand it to include every
+        // track endpoint, switch glyph point and signal point. Some legacy
+        // station plans have stale view bounds, which used to clip valid rails.
+        float min_x = left, max_x = right, min_y = bottom, max_y = top;
+        const auto include_point = [&](const diagram::Point& p) {
+            min_x = std::min(min_x, static_cast<float>(p.x));
+            max_x = std::max(max_x, static_cast<float>(p.x));
+            min_y = std::min(min_y, static_cast<float>(p.y));
+            max_y = std::max(max_y, static_cast<float>(p.y));
         };
-        out.diagram_width = std::max(520.0f, (right - left) * scale + 48.0f);
-        out.diagram_height = std::max(190.0f, (top - bottom) * scale + 48.0f);
+        for (const auto& piece : station_layout.tracks) { include_point(piece.a); include_point(piece.b); }
+        for (const auto& glyph : station_layout.switches) {
+            include_point(glyph.at); include_point(glyph.stem);
+            include_point(glyph.plus); include_point(glyph.minus);
+        }
+        for (const auto& glyph : station_layout.signals) include_point(glyph.at);
+        const float diagram_left = min_x, diagram_top = max_y;
+        const auto point = [&](const diagram::Point& p) {
+            return ImVec2(24.0f + (static_cast<float>(p.x) - diagram_left) * scale,
+                          24.0f + (diagram_top - static_cast<float>(p.y)) * scale);
+        };
+        out.diagram_width = std::max(520.0f, (max_x - min_x) * scale + 48.0f);
+        out.diagram_height = std::max(190.0f, (max_y - min_y) * scale + 48.0f);
         out.interlocking_state_known = true;
         out.interlocking_healthy = true;
 
