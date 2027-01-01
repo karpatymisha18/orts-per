@@ -175,13 +175,26 @@ struct Psb2Client {
                     stations = std::move(names);
                     station_route_counts = std::move(route_counts);
                     if (selected_station >= static_cast<int>(stations.size())) selected_station = -1;
+                    // The first station is selected by the UI by default. Request
+                    // its detail here as well: setting Combo's index to zero does
+                    // not generate an ImGui change event, so a single-station
+                    // route otherwise remains on the empty screen until the
+                    // dispatcher presses the separate Open button.
+                    if (selected_station < 0 && !stations.empty()) {
+                        selected_station = 0;
+                        select_station();
+                    }
                 }
             } else if (packet.id == static_cast<std::uint16_t>(openrts::net::Package::ec_station_detail)) {
                 openrts::net::WireReader reader(packet.body);
                 const auto ok = reader.u8();
                 const auto name = openrts::net::to_utf8(reader.text_u32());
                 const auto point_count = reader.u32();
-                if (point_count > 100000) continue;
+                if (!reader.ok() || point_count > 100000) {
+                    station_error = "Некоректна відповідь сервера: кількість маршрутних точок.";
+                    append(station_error);
+                    continue;
+                }
                 std::vector<StationPointView> points;
                 for (std::uint32_t i = 0; i < point_count && reader.ok(); ++i) {
                     StationPointView point;
@@ -195,7 +208,11 @@ struct Psb2Client {
                     points.push_back(std::move(point));
                 }
                 const auto route_count = reader.u32();
-                if (route_count > 100000) continue;
+                if (!reader.ok() || route_count > 100000) {
+                    station_error = "Некоректна відповідь сервера: кількість маршрутів.";
+                    append(station_error);
+                    continue;
+                }
                 std::vector<StationRouteView> routes;
                 for (std::uint32_t i = 0; i < route_count && reader.ok(); ++i) {
                     StationRouteView route;
@@ -209,7 +226,11 @@ struct Psb2Client {
                     routes.push_back(std::move(route));
                 }
                 const auto node_count = reader.u32();
-                if (node_count > 200000) continue;
+                if (!reader.ok() || node_count > 200000) {
+                    station_error = "Некоректна відповідь сервера: кількість колійних вузлів.";
+                    append(station_error);
+                    continue;
+                }
                 std::vector<StationTrackNode> track_nodes;
                 track_nodes.reserve(node_count);
                 for (std::uint32_t i = 0; i < node_count && reader.ok(); ++i) {
@@ -263,7 +284,10 @@ struct Psb2Client {
                     append("Отримано інфраструктуру " + name + ": " + std::to_string(station_points.size()) +
                            " маршрутних точок, " + std::to_string(station_routes.size()) + " маршрутів, " +
                            std::to_string(station_track_nodes.size()) + " вузлів колійної мережі.");
-                } else station_error = "Помилка формату відповіді сервера.";
+                } else {
+                    station_error = "Помилка формату відповіді сервера (пакет інфраструктури обрізаний або має іншу структуру).";
+                    append(station_error);
+                }
             } else if (packet.id == static_cast<std::uint16_t>(openrts::net::Package::server_down)) {
                 connected = false;
                 status = "Сервер завершив з'єднання";
