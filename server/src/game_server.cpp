@@ -3896,8 +3896,11 @@ void GameServer::handle_package(const ConnectionId connection, const std::uint16
         net::WireReader request(body);
         const auto station = net::to_utf8(request.text_u32());
         if (!request.ok() || !request.at_end() || station.empty()) return;
+        const auto known_stations = impl.station_routes->stations();
+        const bool station_exists = std::any_of(known_stations.begin(), known_stations.end(),
+            [&](const auto& entry) { return entry.first == station; });
         net::WireWriter reply;
-        reply.u8(1);
+        reply.u8(station_exists ? 1 : 0);
         reply.text_u32(net::from_utf8(station));
         const auto& points = impl.station_routes->points();
         std::uint32_t point_count = 0;
