@@ -270,6 +270,80 @@ void draw_connection(Psb2Client& client) {
                     }
                     ImGui::EndTable();
                 }
+                ImGui::SeparatorText("Графічна схема колійної інфраструктури");
+                ImGui::BeginChild("##ec_station_scheme", ImVec2(0.0f, 380.0f), true);
+                const ImVec2 canvas = ImGui::GetCursorScreenPos();
+                const ImVec2 extent = ImGui::GetContentRegionAvail();
+                ImDrawList* draw = ImGui::GetWindowDrawList();
+                draw->AddRectFilled(canvas, ImVec2(canvas.x + extent.x, canvas.y + extent.y), IM_COL32(18, 22, 27, 255));
+                struct WorldSample { double x{}, z{}; };
+                const auto world_sample = [](const StationTrackSample& p) {
+                    return WorldSample{static_cast<double>(p.tile_x) * 2048.0 + p.x,
+                                       static_cast<double>(p.tile_z) * 2048.0 + p.z};
+                };
+                double min_x = 1e30, min_z = 1e30, max_x = -1e30, max_z = -1e30;
+                for (const auto& node : client.station_track_nodes)
+                    for (const auto& sample : node.samples) {
+                        const auto p = world_sample(sample);
+                        min_x = std::min(min_x, p.x); max_x = std::max(max_x, p.x);
+                        min_z = std::min(min_z, p.z); max_z = std::max(max_z, p.z);
+                    }
+                if (min_x > max_x || min_z > max_z) {
+                    ImGui::TextDisabled("Сервер не передав координати колійної геометрії для цієї станції.");
+                } else {
+                    const double range_x = std::max(1.0, max_x - min_x);
+                    const double range_z = std::max(1.0, max_z - min_z);
+                    const double scale = std::max(0.001, std::min((extent.x - 48.0) / range_x, (extent.y - 48.0) / range_z));
+                    const double center_x = (min_x + max_x) * 0.5;
+                    const double center_z = (min_z + max_z) * 0.5;
+                    const auto screen = [&](const WorldSample& p) {
+                        return ImVec2(static_cast<float>(canvas.x + extent.x * 0.5 + (p.x - center_x) * scale),
+                                      static_cast<float>(canvas.y + extent.y * 0.5 - (p.z - center_z) * scale));
+                    };
+                    const auto locate = [&](const StationTrackNode& node, float offset) -> std::optional<ImVec2> {
+                        if (node.samples.empty()) return std::nullopt;
+                        const auto it = std::min_element(node.samples.begin(), node.samples.end(),
+                            [&](const auto& a, const auto& b) { return std::abs(a.offset - offset) < std::abs(b.offset - offset); });
+                        return screen(world_sample(*it));
+                    };
+                    for (const auto& node : client.station_track_nodes) {
+                        if (node.samples.size() >= 2) {
+                            for (std::size_t n = 1; n < node.samples.size(); ++n)
+                                draw->AddLine(screen(world_sample(node.samples[n - 1])), screen(world_sample(node.samples[n])),
+                                              IM_COL32(180, 190, 198, 255), 2.0f);
+                        } else if (!node.samples.empty()) {
+                            const auto p = screen(world_sample(node.samples.front()));
+                            draw->AddCircle(p, node.has_junction_state ? 5.0f : 3.0f,
+                                            node.occupied ? IM_COL32(240, 70, 65, 255) : IM_COL32(225, 185, 80, 255), 0, 2.0f);
+                        }
+                        for (const auto& item : node.items) {
+                            const auto p = locate(node, item.offset);
+                            if (!p) continue;
+                            const ImU32 color = item.kind == 1 ? IM_COL32(235, 75, 70, 255) :
+                                                item.kind == 3 || item.kind == 4 ? IM_COL32(100, 180, 230, 255) :
+                                                item.kind == 5 ? IM_COL32(235, 190, 70, 255) : IM_COL32(190, 190, 190, 255);
+                            draw->AddCircleFilled(*p, 4.0f, color);
+                            if (!item.name.empty()) draw->AddText(ImVec2(p->x + 5.0f, p->y - 12.0f), color, item.name.c_str());
+                        }
+                    }
+                    for (const auto& point : client.station_points) {
+                        const auto draw_point = [&](std::uint32_t node_id, float offset) {
+                            const auto node = std::find_if(client.station_track_nodes.begin(), client.station_track_nodes.end(),
+                                [&](const auto& n) { return n.id == node_id; });
+                            if (node == client.station_track_nodes.end()) return;
+                            const auto p = locate(*node, offset);
+                            if (!p) return;
+                            draw->AddCircle(*p, 6.0f, IM_COL32(90, 220, 140, 255), 0, 2.0f);
+                            draw->AddText(ImVec2(p->x + 7.0f, p->y + 4.0f), IM_COL32(140, 235, 175, 255), point.name.c_str());
+                        };
+                        if (point.has1) draw_point(point.node1, point.offset1);
+                        if (point.has2) draw_point(point.node2, point.offset2);
+                    }
+                    ImGui::Dummy(extent);
+                }
+                ImGui::EndChild();
+                ImGui::Text("Колійні вузли: %zu · маршрутні точки: %zu · маршрути: %zu",
+                            client.station_track_nodes.size(), client.station_points.size(), client.station_routes.size());
             }
         }
     }
