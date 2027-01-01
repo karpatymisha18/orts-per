@@ -13,9 +13,14 @@
 #include <openrts/net/packages.hpp>
 #include <openrts/net/wire.hpp>
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdio>
+#include <cstdint>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -30,6 +35,25 @@ struct StationRouteView {
     std::uint32_t id{}, flags{};
     std::string name, start, end;
     bool laid_start{}, laid_end{};
+};
+struct StationTrackSample {
+    float offset{}, x{}, y{}, z{};
+    std::int32_t tile_x{}, tile_z{};
+};
+struct StationTrackItem {
+    std::uint32_t id{}, signal_flags{};
+    std::uint8_t kind{};
+    std::string keyword, name, station;
+    float offset{};
+};
+struct StationTrackNode {
+    std::uint32_t id{}, selected{}, main_route{};
+    std::uint8_t kind{};
+    float length{};
+    bool occupied{}, has_junction_state{};
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> pins;
+    std::vector<StationTrackSample> samples;
+    std::vector<StationTrackItem> items;
 };
 
 struct Psb2Client {
@@ -48,6 +72,7 @@ struct Psb2Client {
     std::string detail_station;
     std::vector<StationPointView> station_points;
     std::vector<StationRouteView> station_routes;
+    std::vector<StationTrackNode> station_track_nodes;
     std::string station_error;
     bool connected = false;
 
@@ -63,6 +88,7 @@ struct Psb2Client {
         detail_station.clear();
         station_points.clear();
         station_routes.clear();
+        station_track_nodes.clear();
         station_error = "Завантаження інфраструктури станції…";
         append("Запит інфраструктури станції: " + name);
     }
@@ -182,13 +208,61 @@ struct Psb2Client {
                     route.laid_end = reader.u8() != 0;
                     routes.push_back(std::move(route));
                 }
+                const auto node_count = reader.u32();
+                if (node_count > 200000) continue;
+                std::vector<StationTrackNode> track_nodes;
+                track_nodes.reserve(node_count);
+                for (std::uint32_t i = 0; i < node_count && reader.ok(); ++i) {
+                    StationTrackNode node;
+                    node.id = reader.u32();
+                    node.kind = reader.u8();
+                    node.length = reader.f32();
+                    const auto pin_count = reader.u32();
+                    if (pin_count > 64) { reader.fail(); break; }
+                    for (std::uint32_t p = 0; p < pin_count && reader.ok(); ++p)
+                        node.pins.emplace_back(reader.u32(), reader.u32());
+                    node.has_junction_state = reader.u8() != 0;
+                    if (node.has_junction_state) {
+                        node.selected = reader.u32();
+                        node.main_route = reader.u32();
+                        node.occupied = reader.u8() != 0;
+                    }
+                    const auto sample_count = reader.u32();
+                    if (sample_count > 10000) { reader.fail(); break; }
+                    for (std::uint32_t p = 0; p < sample_count && reader.ok(); ++p) {
+                        StationTrackSample sample;
+                        sample.offset = reader.f32();
+                        sample.tile_x = reader.i32();
+                        sample.tile_z = reader.i32();
+                        sample.x = reader.f32();
+                        sample.y = reader.f32();
+                        sample.z = reader.f32();
+                        node.samples.push_back(sample);
+                    }
+                    const auto item_count = reader.u32();
+                    if (item_count > 100000) { reader.fail(); break; }
+                    for (std::uint32_t p = 0; p < item_count && reader.ok(); ++p) {
+                        StationTrackItem item;
+                        item.id = reader.u32();
+                        item.kind = reader.u8();
+                        item.keyword = openrts::net::to_utf8(reader.text_u32());
+                        item.name = openrts::net::to_utf8(reader.text_u32());
+                        item.station = openrts::net::to_utf8(reader.text_u32());
+                        item.offset = reader.f32();
+                        item.signal_flags = reader.u32();
+                        node.items.push_back(std::move(item));
+                    }
+                    track_nodes.push_back(std::move(node));
+                }
                 if (reader.ok() && reader.at_end()) {
                     detail_station = name;
                     station_points = std::move(points);
                     station_routes = std::move(routes);
+                    station_track_nodes = std::move(track_nodes);
                     station_error = ok ? "" : "Сервер не знайшов станцію.";
                     append("Отримано інфраструктуру " + name + ": " + std::to_string(station_points.size()) +
-                           " маршрутних точок, " + std::to_string(station_routes.size()) + " маршрутів.");
+                           " маршрутних точок, " + std::to_string(station_routes.size()) + " маршрутів, " +
+                           std::to_string(station_track_nodes.size()) + " вузлів колійної мережі.");
                 } else station_error = "Помилка формату відповіді сервера.";
             } else if (packet.id == static_cast<std::uint16_t>(openrts::net::Package::server_down)) {
                 connected = false;
