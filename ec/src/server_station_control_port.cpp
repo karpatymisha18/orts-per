@@ -110,6 +110,11 @@ StationSnapshot ServerStationControlPort::snapshot() const {
     result.panel_fault = health.panel_fault;
 
     for (const auto& binding : tracks_) {
+        // Diamond crossings are synthetic conflict-lock resources assembled
+        // from the same physical spans as ordinary station sections. They
+        // must participate in route exclusion, but are not separate track
+        // circuits and must never create a second set of three PSB-2 lamps.
+        if (binding.id.rfind("@diamond:", 0) == 0) continue;
         TrackCircuitView view;
         view.id = binding.id;
         view.label = binding.label.empty() ? binding.id : binding.label;
