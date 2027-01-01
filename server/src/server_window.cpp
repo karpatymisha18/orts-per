@@ -3143,6 +3143,40 @@ private:
         out.interlocking_state_known = true;
         out.interlocking_healthy = true;
 
+        // НАБ endpoints are station-specific: expose only tracks whose actual
+        // infrastructure declares semi-automatic block, with live relay state.
+        for (std::size_t si = 0; si < in.stretches.size() && si < state.stretches.size(); ++si) {
+            const auto& stretch = in.stretches[si];
+            const bool is_a = stretch.a == station_id;
+            const bool is_b = stretch.b == station_id;
+            if (!is_a && !is_b) continue;
+            for (std::size_t ti = 0; ti < stretch.tracks.size() && ti < state.stretches[si].size(); ++ti) {
+                const auto& track = stretch.tracks[ti];
+                if (track.block_system != sg::StretchBlockSystem::semi_automatic) continue;
+                const auto& live = state.stretches[si][ti];
+                ec::NabEndpointView endpoint;
+                endpoint.stretch = static_cast<std::uint32_t>(si);
+                endpoint.track = static_cast<std::uint8_t>(ti);
+                endpoint.station = static_cast<std::uint16_t>(station_index);
+                endpoint.stretch_name = stretch.name;
+                endpoint.track_name = track.name;
+                endpoint.consent = is_a ? live.nab_consent_b_to_a : live.nab_consent_a_to_b;
+                endpoint.call = is_a ? live.nab_call_a : live.nab_call_b;
+                endpoint.departed = is_a ? live.nab_departed_a_to_b : live.nab_departed_b_to_a;
+                endpoint.auxiliary_count = live.nab_aux_count;
+                bool free = true;
+                for (const auto section_id : track.sections) {
+                    if (section_id == sg::SectionId::none || sg::ix(section_id) >= state.sections.size() ||
+                        state.sections[sg::ix(section_id)].occupancy != sg::Occupancy::free) {
+                        free = false;
+                        break;
+                    }
+                }
+                endpoint.controllable = free && !track.sections.empty();
+                out.nab_endpoints.push_back(std::move(endpoint));
+            }
+        }
+
         std::map<std::uint32_t, std::size_t> track_rows;
         std::size_t unbound_piece_index = 0;
         for (const auto& piece : station_layout.tracks) {
@@ -3403,6 +3437,19 @@ private:
             case ec::PanelCommandKind::throw_turnout_plus: answer = host->throw_switch(id, false); break;
             case ec::PanelCommandKind::throw_turnout_minus: answer = host->throw_switch(id, true); break;
             case ec::PanelCommandKind::artificial_release: answer = tr("Штучне розмикання потребує окремого відповідального підтвердження."); break;
+            case ec::PanelCommandKind::nab_control: {
+                const auto first = command.object_id.find(':');
+                const auto second = first == std::string::npos ? first : command.object_id.find(':', first + 1);
+                if (first == std::string::npos || second == std::string::npos) {
+                    answer = tr("Некоректна прив'язка НАБ.");
+                } else {
+                    const auto stretch = command.object_id.substr(0, first);
+                    const auto track = command.object_id.substr(first + 1, second - first - 1);
+                    const auto station = command.object_id.substr(second + 1);
+                    answer = host->command({"signalling", "nab", stretch, track, station, std::to_string(command.nab_action)});
+                }
+                break;
+            }
             }
             if (!answer.empty()) log(answer);
         }
