@@ -342,25 +342,40 @@ void draw_psb2_panel(PanelState& panel, const StationSnapshot& snapshot, bool* o
 
     ImGui::Separator();
     ImGui::TextUnformatted("Стрілки · контроль і керування на панелі");
+    ImGui::BeginChild("##psb2_turnout_board", ImVec2(0.0f, 190.0f), true,
+                      ImGuiWindowFlags_HorizontalScrollbar);
+    const float cell_width = 220.0f;
+    int turnout_index = 0;
     for (const auto& turnout : snapshot.turnouts) {
+        if (turnout_index && turnout_index % 3 != 0) ImGui::SameLine();
+        ImGui::BeginGroup();
         ImGui::PushID(turnout.id.c_str());
-        ImGui::AlignTextToFramePadding();
         ImGui::Text("%s", turnout.label.empty() ? turnout.id.c_str() : turnout.label.c_str());
-        ImGui::SameLine();
         const ImVec2 p = ImGui::GetCursorScreenPos();
-        ImGui::InvisibleButton("##turnout_plus_lamp", ImVec2(14.0f, 14.0f));
-        draw_track_lamp(ImGui::GetWindowDrawList(), ImVec2(p.x + 7.0f, p.y + 7.0f),
+        const float y = p.y + 26.0f;
+        const ImVec2 root(p.x + 72.0f, y);
+        const ImVec2 stem(p.x + 22.0f, y);
+        const ImVec2 plus(p.x + 125.0f, y - 17.0f);
+        const ImVec2 minus(p.x + 125.0f, y + 17.0f);
+        auto* d = ImGui::GetWindowDrawList();
+        const ImU32 rail = IM_COL32(165, 171, 173, 255);
+        d->AddLine(stem, root, rail, 3.0f);
+        d->AddLine(root, plus, rail, 3.0f);
+        d->AddLine(root, minus, rail, 3.0f);
+        draw_track_lamp(d, ImVec2(plus.x, plus.y - 7.0f),
                         turnout.actual == TurnoutPosition::plus, IM_COL32(247, 195, 38, 255), 5.0f);
-        ImGui::SameLine();
-        ImGui::Text("+");
-        ImGui::SameLine(0.0f, 10.0f);
-        const ImVec2 m = ImGui::GetCursorScreenPos();
-        ImGui::InvisibleButton("##turnout_minus_lamp", ImVec2(14.0f, 14.0f));
-        draw_track_lamp(ImGui::GetWindowDrawList(), ImVec2(m.x + 7.0f, m.y + 7.0f),
+        draw_track_lamp(d, ImVec2(minus.x, minus.y + 7.0f),
                         turnout.actual == TurnoutPosition::minus, IM_COL32(247, 195, 38, 255), 5.0f);
-        ImGui::SameLine();
-        ImGui::Text("−  %s", turnout_name(turnout.actual));
-        ImGui::SameLine();
+        d->AddText(ImVec2(plus.x - 3.0f, plus.y - 22.0f), IM_COL32(230, 230, 225, 255), "+");
+        d->AddText(ImVec2(minus.x - 3.0f, minus.y + 11.0f), IM_COL32(230, 230, 225, 255), "−");
+        if (turnout.actual == TurnoutPosition::fault || turnout.actual == TurnoutPosition::unknown ||
+            turnout.actual == TurnoutPosition::moving) {
+            const ImU32 status = turnout.actual == TurnoutPosition::fault
+                ? IM_COL32(220, 55, 45, 255) : IM_COL32(125, 130, 132, 255);
+            d->AddCircleFilled(ImVec2(root.x, root.y - 26.0f), 4.0f, status);
+            d->AddCircle(ImVec2(root.x, root.y - 26.0f), 4.0f, IM_COL32(22, 23, 24, 255));
+        }
+        ImGui::Dummy(ImVec2(cell_width - 12.0f, 48.0f));
         const bool controllable = turnout.controllable && turnout.actual != TurnoutPosition::unknown &&
                                   turnout.actual != TurnoutPosition::moving && turnout.actual != TurnoutPosition::fault;
         ImGui::BeginDisabled(!controllable);
@@ -370,8 +385,13 @@ void draw_psb2_panel(PanelState& panel, const StationSnapshot& snapshot, bool* o
         if (ImGui::SmallButton("Перевести −"))
             panel.commands.push_back({PanelCommandKind::throw_turnout_minus, turnout.id});
         ImGui::EndDisabled();
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", turnout_name(turnout.actual));
         ImGui::PopID();
+        ImGui::EndGroup();
+        ++turnout_index;
     }
+    ImGui::EndChild();
     ImGui::Separator();
     ImGui::TextDisabled("Білі повторювачі на коліях показують зайнятість контрольованих секцій; жовтий — готовність вибраного маршруту.");
 
