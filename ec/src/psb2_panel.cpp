@@ -2,6 +2,7 @@
 #include <openrts/ec/interlocking.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <string>
 #include <string_view>
 
@@ -116,7 +117,7 @@ void draw_station_diagram(const StationSnapshot& snapshot, PanelState& panel,
         ImVec2 mid((a.x + b.x) * 0.5f, a.y);
         ImVec2 axis(1.0f, 0.0f);
         if (!track.geometry.empty()) {
-            const TrackGeometry* longest = &track.geometry.front();
+            const DiagramSegment* longest = &track.geometry.front();
             float longest_sq = -1.0f;
             for (const auto& segment : track.geometry) {
                 const float dx = segment.bx - segment.ax;
