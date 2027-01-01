@@ -63,12 +63,6 @@ const TurnoutView* find_turnout(const StationSnapshot& snapshot, std::string_vie
     return it == snapshot.turnouts.end() ? nullptr : &*it;
 }
 
-const TrackCircuitView* find_track(const StationSnapshot& snapshot, std::string_view id) {
-    const auto it = std::find_if(snapshot.tracks.begin(), snapshot.tracks.end(),
-        [&](const auto& value) { return value.id == id; });
-    return it == snapshot.tracks.end() ? nullptr : &*it;
-}
-
 const RouteCandidate* selected_route(const PanelState& panel, const StationSnapshot& snapshot) {
     const auto it = std::find_if(snapshot.routes.begin(), snapshot.routes.end(), [&](const auto& route) {
         return route.id == panel.selected_route_id ||
