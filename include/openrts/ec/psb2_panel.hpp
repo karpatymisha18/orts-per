@@ -69,6 +69,16 @@ struct RouteCandidate {
     bool locked = false;
 };
 
+struct NabEndpointView {
+    std::uint32_t stretch = 0;
+    std::uint8_t track = 0;
+    std::uint16_t station = 0;
+    std::string stretch_name, track_name;
+    bool consent = false, call = false, departed = false;
+    std::uint32_t auxiliary_count = 0;
+    bool controllable = false;
+};
+
 struct StationSnapshot {
     float diagram_width = 520.0f;
     float diagram_height = 190.0f;
@@ -76,6 +86,7 @@ struct StationSnapshot {
     std::vector<TurnoutView> turnouts;
     std::vector<SignalView> signals;
     std::vector<RouteCandidate> routes;
+    std::vector<NabEndpointView> nab_endpoints;
     bool interlocking_state_known = false;
     bool interlocking_healthy = false;
     bool panel_fault = false;
@@ -88,7 +99,8 @@ enum class PanelCommandKind : std::uint8_t {
     cancel_route,
     throw_turnout_plus,
     throw_turnout_minus,
-    artificial_release
+    artificial_release,
+    nab_control
 };
 
 struct PanelCommand {
@@ -97,6 +109,7 @@ struct PanelCommand {
     std::string start_signal;
     std::string end_signal;
     RouteKind route_kind = RouteKind::arrival;
+    std::uint8_t nab_action = 0;
 };
 
 struct PanelState {
