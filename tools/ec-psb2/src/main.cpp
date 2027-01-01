@@ -270,7 +270,8 @@ void draw_connection(Psb2Client& client) {
                     }
                     ImGui::EndTable();
                 }
-                ImGui::SeparatorText("Графічна схема колійної інфраструктури");
+                ImGui::Separator();
+                ImGui::TextUnformatted("Графічна схема колійної інфраструктури");
                 ImGui::BeginChild("##ec_station_scheme", ImVec2(0.0f, 380.0f), true);
                 const ImVec2 canvas = ImGui::GetCursorScreenPos();
                 const ImVec2 extent = ImGui::GetContentRegionAvail();
