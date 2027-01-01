@@ -3505,6 +3505,7 @@ const std::unordered_map<std::string_view, const char*>& russian() {
         {"A new train", "Новый поезд"},
         {"consist: part of its name", "состав: часть названия"},
         {"The route database has no station routes.", "В базе маршрута нет станционных маршрутов."},
+        {"EC: station %s sent to %s (%u points, %u routes, %u track nodes)", "ЭЦ: станция %s передана клиенту %s (точек: %u, маршрутов: %u, узлов инфраструктуры: %u)"},
         {"a station...", "станция..."},
         {"part of its name", "часть названия"},
         {" (not laid)", " (не проложен)"},
