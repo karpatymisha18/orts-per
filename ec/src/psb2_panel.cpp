@@ -111,28 +111,44 @@ void draw_station_diagram(const StationSnapshot& snapshot, PanelState& panel,
         }
         draw->AddText(ImVec2(a.x, a.y - 19.0f), IM_COL32(220, 220, 215, 255),
                       track.label.empty() ? track.id.c_str() : track.label.c_str());
-        const ImVec2 mid = track.geometry.empty()
-            ? ImVec2((a.x + b.x) * 0.5f, a.y)
-            : ImVec2(origin.x + (track.geometry.front().ax + track.geometry.front().bx) * 0.5f,
-                     origin.y + (track.geometry.front().ay + track.geometry.front().by) * 0.5f);
-        // Occupancy repeaters are always present on the schematic, even
-        // before a route is selected. Grey track rails never change colour.
+        // Place repeaters directly on the rail centreline. For multi-piece
+        // circuits use the midpoint of the complete geometry bounds rather
+        // than the first segment, which could put lamps on a remote fragment.
+        ImVec2 mid((a.x + b.x) * 0.5f, a.y);
+        if (!track.geometry.empty()) {
+            float min_x = track.geometry.front().ax, max_x = min_x;
+            float min_y = track.geometry.front().ay, max_y = min_y;
+            for (const auto& segment : track.geometry) {
+                min_x = std::min({min_x, segment.ax, segment.bx});
+                max_x = std::max({max_x, segment.ax, segment.bx});
+                min_y = std::min({min_y, segment.ay, segment.by});
+                max_y = std::max({max_y, segment.ay, segment.by});
+            }
+            mid = ImVec2(origin.x + (min_x + max_x) * 0.5f,
+                         origin.y + (min_y + max_y) * 0.5f);
+        }
+        // Occupancy and route lamps sit ON the grey track stripe; only the
+        // lamp lenses change colour, never the rail itself.
         const bool known = track.state == TrackState::free || track.state == TrackState::occupied;
         const bool occupied = track.state == TrackState::occupied;
-        draw_track_lamp(draw, ImVec2(mid.x - 8.0f, mid.y + 11.0f),
-                        known && occupied, IM_COL32(238, 239, 232, 255), 5.0f);
-        if (route && contains_id(route->occupancy_lamp_circuits, track.id)) {
-            const auto it = std::find(route->occupancy_lamp_circuits.begin(),
-                                      route->occupancy_lamp_circuits.end(), track.id);
-            const auto index = static_cast<std::size_t>(std::distance(route->occupancy_lamp_circuits.begin(), it));
-            if (index == 1)
-                draw_track_lamp(draw, ImVec2(mid.x + 8.0f, mid.y + 11.0f),
-                                known && occupied, IM_COL32(238, 239, 232, 255), 5.0f);
+        const bool has_second_occupancy = route &&
+            contains_id(route->occupancy_lamp_circuits, track.id) &&
+            route->occupancy_lamp_circuits.size() > 1 &&
+            route->occupancy_lamp_circuits[1] == track.id;
+        const bool has_route_lamp = route && contains_id(route->track_circuits, track.id);
+        const float lamp_radius = 4.0f;
+        if (has_second_occupancy) {
+            draw_track_lamp(draw, ImVec2(mid.x - 7.0f, mid.y),
+                            known && occupied, IM_COL32(238, 239, 232, 255), lamp_radius);
+            draw_track_lamp(draw, ImVec2(mid.x + 7.0f, mid.y),
+                            known && occupied, IM_COL32(238, 239, 232, 255), lamp_radius);
+        } else {
+            draw_track_lamp(draw, ImVec2(mid.x - (has_route_lamp ? 7.0f : 0.0f), mid.y),
+                            known && occupied, IM_COL32(238, 239, 232, 255), lamp_radius);
         }
-        if (route && contains_id(route->track_circuits, track.id)) {
-            const float offset = 0.0f;
-            draw_track_lamp(draw, ImVec2(mid.x + offset, mid.y - 10.0f),
-                            route_lamp_ready(*route, evaluation), IM_COL32(247, 195, 38, 255), 5.0f);
+        if (has_route_lamp) {
+            draw_track_lamp(draw, ImVec2(mid.x + 7.0f, mid.y),
+                            route_lamp_ready(*route, evaluation), IM_COL32(247, 195, 38, 255), lamp_radius);
         }
     }
 
