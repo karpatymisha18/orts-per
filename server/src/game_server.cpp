@@ -3915,7 +3915,7 @@ void GameServer::handle_package(const ConnectionId connection, const std::uint16
         reply.text_u32(net::from_utf8(station));
         const auto& points = impl.station_routes->points();
         std::uint32_t point_count = 0;
-        for (const auto& point : points) if (point.data && point.data->station == station) ++point_count;
+        for (const auto& point : points) if (point.data && same_station(point.data->station)) ++point_count;
         reply.u32(point_count);
         for (const auto& point : points) {
             if (!point.data || !same_station(point.data->station)) continue;
@@ -3929,7 +3929,7 @@ void GameServer::handle_package(const ConnectionId connection, const std::uint16
         }
         const auto& routes = impl.station_routes->routes();
         std::uint32_t route_count = 0;
-        for (const auto& route : routes) if (route.data && route.data->station == station) ++route_count;
+        for (const auto& route : routes) if (route.data && same_station(route.data->station)) ++route_count;
         reply.u32(route_count);
         for (const auto& route : routes) {
             if (!route.data || !same_station(route.data->station)) continue;
@@ -3946,13 +3946,13 @@ void GameServer::handle_package(const ConnectionId connection, const std::uint16
         // no commands or mutable state are accepted from this package.
         std::set<std::uint32_t> station_nodes;
         for (const auto& point : points) {
-            if (!point.data || point.data->station != station) continue;
+            if (!point.data || !same_station(point.data->station)) continue;
             if (point.place1) station_nodes.insert(point.place1->node);
             if (point.place2) station_nodes.insert(point.place2->node);
         }
         const auto& paths = impl.station_routes->paths();
         for (const auto& route : routes) {
-            if (!route.data || route.data->station != station) continue;
+            if (!route.data || !same_station(route.data->station)) continue;
             for (const auto path_index : route.paths) {
                 if (path_index >= paths.size()) continue;
                 const auto& path = paths[path_index];
