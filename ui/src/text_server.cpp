@@ -807,6 +807,7 @@ constexpr TextPair texts[] = {
     {"Д1–Д4 — axle counting and unit separation", "Д1–Д4 — подсчёт осей и разделение единиц"},
     {"IR bolometers — left/right axlebox channels", "ИК-болометры — левый/правый каналы букс"},
     {"Offline readings use the local consist and axle count; no network is required.", "Автономные показания используют местный состав и число осей; сеть не требуется."},
+    {"EC: station %s sent to %s (%u points, %u routes)", "ЭЦ: станция %s передана клиенту %s (точек: %u, маршрутов: %u)"},
 
 };
 
