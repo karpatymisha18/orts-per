@@ -148,10 +148,13 @@ void draw_station_diagram(const StationSnapshot& snapshot, PanelState& panel,
         if (snapshot.interlocking_state_known && snapshot.interlocking_healthy && !snapshot.panel_fault) {
             for (const auto& active_route : snapshot.routes) {
                 if (!active_route.locked || !contains_id(active_route.track_circuits, track.id)) continue;
+                // A route repeater indicates the established route, not
+                // whether its entry signal has already been cleared. Keep it
+                // steady while the route is locked and every turnout is
+                // physically proved in the required position.
                 const auto signal = std::find_if(snapshot.signals.begin(), snapshot.signals.end(),
                     [&](const SignalView& value) { return value.id == active_route.start_signal; });
-                if (signal == snapshot.signals.end() ||
-                    (signal->aspect != SignalAspect::green && signal->aspect != SignalAspect::yellow)) continue;
+                if (signal == snapshot.signals.end()) continue;
                 bool switches_correct = true;
                 for (const auto& requirement : active_route.turnouts) {
                     const auto* turnout = find_turnout(snapshot, requirement.turnout_id);
