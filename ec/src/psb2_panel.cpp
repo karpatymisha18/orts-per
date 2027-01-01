@@ -206,6 +206,65 @@ void draw_station_diagram(const StationSnapshot& snapshot, PanelState& panel,
     ImGui::TextDisabled("Натисніть вихідний сигнал, потім сигнал/кінець маршруту на схемі.");
 }
 
+
+void draw_relay_half(const char* id, const char* title, bool fault,
+                     bool artificial_release_allowed, bool right_side) {
+    ImGui::PushID(id);
+    ImGui::BeginChild(id, ImVec2(0.0f, 252.0f), true);
+    ImGui::Text("%s", title);
+    ImGui::Separator();
+
+    const auto lamp = [](const char* label, bool on, ImU32 color) {
+        ImGui::TextUnformatted(label);
+        ImGui::SameLine();
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        ImGui::InvisibleButton(label, ImVec2(13.0f, 13.0f));
+        const ImVec2 c(p.x + 6.5f, p.y + 6.5f);
+        auto* d = ImGui::GetWindowDrawList();
+        d->AddCircleFilled(c, 5.5f, on ? color : IM_COL32(40, 42, 43, 255));
+        d->AddCircle(c, 5.5f, IM_COL32(18, 19, 20, 255));
+    };
+    const auto disabled_button = [](const char* label) {
+        ImGui::BeginDisabled();
+        ImGui::Button(label, ImVec2(-1.0f, 27.0f));
+        ImGui::EndDisabled();
+    };
+
+    ImGui::Columns(2, nullptr, false);
+    lamp("Несправність", fault, IM_COL32(220, 48, 42, 255));
+    lamp("Штучне прибуття", false, IM_COL32(235, 235, 225, 255));
+    ImGui::NextColumn();
+    lamp("СУМО · стан не підключений", false, IM_COL32(235, 235, 225, 255));
+    ImGui::Columns(1);
+    ImGui::Separator();
+
+    ImGui::TextDisabled("%s", right_side ? "Ч / парний напрямок" : "Н / непарний напрямок");
+    ImGui::Columns(2, nullptr, false);
+    disabled_button(right_side ? "Пригласительный Ч" : "Пригласительный Н");
+    disabled_button("Дача прибытия");
+    ImGui::NextColumn();
+    disabled_button("Дача согласия");
+    disabled_button("Отмена согласия");
+    ImGui::Columns(1);
+    disabled_button("Выключение изолированного участка");
+    ImGui::TextDisabled("Кнопки блокування стануть активними після підключення серверної моделі РПБ/ПСРБ-2.");
+    if (artificial_release_allowed)
+        ImGui::TextDisabled("Штучне розмикання ЕЦ дозволене окремо; це не є штучним прибуттям РПБ.");
+    ImGui::EndChild();
+    ImGui::PopID();
+}
+
+void draw_relay_faceplate(const StationSnapshot& snapshot) {
+    ImGui::TextUnformatted("Пульт-статив ПСРБ-2 · дві сторони");
+    ImGui::Columns(2, "##psrb2_halves", true);
+    draw_relay_half("##psrb2_left", "СТОРОНА А", snapshot.panel_fault,
+                    snapshot.artificial_release_allowed, false);
+    ImGui::NextColumn();
+    draw_relay_half("##psrb2_right", "СТОРОНА Б", snapshot.panel_fault,
+                    snapshot.artificial_release_allowed, true);
+    ImGui::Columns(1);
+}
+
 } // namespace
 
 void draw_psb2_panel(PanelState& panel, const StationSnapshot& snapshot, bool* open, const std::vector<std::string>* station_names, int* selected_station) {
@@ -230,6 +289,8 @@ void draw_psb2_panel(PanelState& panel, const StationSnapshot& snapshot, bool* o
     const RouteEvaluation diagram_evaluation = diagram_route
         ? evaluate_route(*diagram_route, snapshot) : RouteEvaluation{};
     draw_station_diagram(snapshot, panel, diagram_route, diagram_evaluation);
+    ImGui::Separator();
+    draw_relay_faceplate(snapshot);
     ImGui::Separator();
 
     ImGui::TextUnformatted("Керування маршрутами");
