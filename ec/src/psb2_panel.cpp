@@ -33,14 +33,28 @@ ImU32 lamp_color(SignalAspect aspect) {
     return IM_COL32(48, 50, 52, 255);
 }
 
-ImU32 track_color(TrackState state) {
-    switch (state) {
-    case TrackState::free: return IM_COL32(170, 178, 180, 255);
-    case TrackState::occupied: return IM_COL32(220, 58, 48, 255);
-    case TrackState::fault:
-    case TrackState::unknown: return IM_COL32(105, 105, 105, 255);
-    }
-    return IM_COL32(105, 105, 105, 255);
+// Track rails are a neutral schematic background. Operational states are
+// shown by discrete repeaters placed on the track, never by recolouring it.
+ImU32 track_color(TrackState) {
+    return IM_COL32(155, 160, 162, 255);
+}
+
+bool contains_id(const std::vector<std::string>& ids, std::string_view id) {
+    return std::find(ids.begin(), ids.end(), id) != ids.end();
+}
+
+bool route_lamp_ready(const RouteEvaluation& e) {
+    // This is the field-control repeater, not the permission to issue a new
+    // route request. Keep it lit for an already locked route if field controls
+    // remain correct.
+    return e.interlocking_known && e.interlocking_healthy &&
+           e.conflicts_clear && e.ec_dependencies_ok && e.turnouts_correct &&
+           e.track_circuits_free && e.ab_permission_ok && e.external_permission_ok;
+}
+
+void draw_track_lamp(ImDrawList* draw, ImVec2 center, bool lit, ImU32 color, float radius = 5.0f) {
+    draw->AddCircleFilled(center, radius, lit ? color : IM_COL32(42, 44, 45, 255));
+    draw->AddCircle(center, radius, IM_COL32(22, 23, 24, 255), 16, 1.0f);
 }
 
 const TurnoutView* find_turnout(const StationSnapshot& snapshot, std::string_view id) {
@@ -78,7 +92,8 @@ void draw_lamp(const char* label, bool lit, ImU32 color) {
     draw->AddCircle(center, d * 0.5f, IM_COL32(20, 21, 22, 255), 16, 1.0f);
 }
 
-void draw_station_diagram(const StationSnapshot& snapshot, PanelState& panel) {
+void draw_station_diagram(const StationSnapshot& snapshot, PanelState& panel,
+                          const RouteCandidate* route, const RouteEvaluation& evaluation) {
     const float width = std::max({520.0f, ImGui::GetContentRegionAvail().x, snapshot.diagram_width});
     const float height = std::max(190.0f, snapshot.diagram_height);
     ImGui::BeginChild("##psb2_station_diagram", ImVec2(0.0f, height), true,
@@ -101,15 +116,27 @@ void draw_station_diagram(const StationSnapshot& snapshot, PanelState& panel) {
         }
         draw->AddText(ImVec2(a.x, a.y - 19.0f), IM_COL32(220, 220, 215, 255),
                       track.label.empty() ? track.id.c_str() : track.label.c_str());
-        const ImVec2 lamp = track.geometry.empty()
-            ? ImVec2((a.x + b.x) * 0.5f, a.y + 12.0f)
+        const ImVec2 mid = track.geometry.empty()
+            ? ImVec2((a.x + b.x) * 0.5f, a.y)
             : ImVec2(origin.x + (track.geometry.front().ax + track.geometry.front().bx) * 0.5f,
-                     origin.y + (track.geometry.front().ay + track.geometry.front().by) * 0.5f + 12.0f);
-        const ImU32 color = track.state == TrackState::free ? IM_COL32(235, 235, 230, 255)
-            : track.state == TrackState::occupied ? IM_COL32(225, 55, 45, 255)
-            : IM_COL32(48, 50, 52, 255);
-        draw->AddCircleFilled(lamp, 5.5f, color);
-        draw->AddCircle(lamp, 5.5f, IM_COL32(25, 25, 25, 255));
+                     origin.y + (track.geometry.front().ay + track.geometry.front().by) * 0.5f);
+        if (route) {
+            // Each white repeater is tied to its own real track circuit.
+            for (std::size_t i = 0; i < route->occupancy_lamp_circuits.size() && i < 2; ++i) {
+                if (route->occupancy_lamp_circuits[i] != track.id) continue;
+                const bool known = track.state == TrackState::free || track.state == TrackState::occupied;
+                const bool occupied = track.state == TrackState::occupied;
+                draw_track_lamp(draw, ImVec2(mid.x - 8.0f + static_cast<float>(i) * 16.0f, mid.y + 11.0f),
+                                known && occupied, IM_COL32(238, 239, 232, 255), 5.0f);
+            }
+            // Yellow route-ready repeater sits on the route's track strip.
+            if (contains_id(route->track_circuits, track.id)) {
+                const float offset = route->occupancy_lamp_circuits.size() >= 2 ? 28.0f :
+                                     route->occupancy_lamp_circuits.size() == 1 ? 18.0f : 0.0f;
+                draw_track_lamp(draw, ImVec2(mid.x + offset, mid.y - 10.0f),
+                                route_lamp_ready(evaluation), IM_COL32(247, 195, 38, 255), 5.0f);
+            }
+        }
     }
 
     for (const auto& turnout : snapshot.turnouts) {
@@ -123,14 +150,30 @@ void draw_station_diagram(const StationSnapshot& snapshot, PanelState& panel) {
         const ImVec2 minus = turnout.has_geometry
             ? ImVec2(origin.x + turnout.minus.bx, origin.y + turnout.minus.by)
             : ImVec2(root.x + 24.0f, root.y + 17.0f);
-        const ImU32 color = turnout.actual == TurnoutPosition::plus ? IM_COL32(240, 210, 70, 255)
-            : turnout.actual == TurnoutPosition::minus ? IM_COL32(160, 205, 225, 255)
-            : turnout.actual == TurnoutPosition::fault ? IM_COL32(220, 55, 45, 255)
-            : IM_COL32(120, 125, 128, 255);
-        draw->AddLine(stem, root, IM_COL32(175, 182, 184, 255), 3.0f);
-        draw->AddLine(root, turnout.actual == TurnoutPosition::minus ? minus : plus, color, 3.0f);
+        const ImU32 rail = IM_COL32(175, 182, 184, 255);
+        draw->AddLine(stem, root, rail, 3.0f);
+        draw->AddLine(root, plus, rail, 3.0f);
+        draw->AddLine(root, minus, rail, 3.0f);
+
+        // Separate plus/minus position repeaters beside the switch. Only the
+        // actually controlled position is illuminated; rails stay grey.
+        const ImVec2 plus_lamp(root.x - 9.0f, root.y - 12.0f);
+        const ImVec2 minus_lamp(root.x + 9.0f, root.y - 12.0f);
+        const bool plus_on = turnout.actual == TurnoutPosition::plus;
+        const bool minus_on = turnout.actual == TurnoutPosition::minus;
+        draw_track_lamp(draw, plus_lamp, plus_on, IM_COL32(247, 195, 38, 255), 4.5f);
+        draw_track_lamp(draw, minus_lamp, minus_on, IM_COL32(247, 195, 38, 255), 4.5f);
+        if (turnout.actual == TurnoutPosition::fault || turnout.actual == TurnoutPosition::unknown ||
+            turnout.actual == TurnoutPosition::moving) {
+            const ImU32 status = turnout.actual == TurnoutPosition::fault
+                ? IM_COL32(220, 55, 45, 255) : IM_COL32(125, 130, 132, 255);
+            draw->AddCircleFilled(ImVec2(root.x, root.y - 25.0f), 4.0f, status);
+            draw->AddCircle(ImVec2(root.x, root.y - 25.0f), 4.0f, IM_COL32(22, 23, 24, 255));
+        }
         draw->AddText(ImVec2(root.x - 9.0f, root.y + 22.0f), IM_COL32(230, 230, 225, 255),
                       turnout.label.empty() ? turnout.id.c_str() : turnout.label.c_str());
+        draw->AddText(ImVec2(plus_lamp.x - 3.0f, plus_lamp.y - 13.0f), IM_COL32(225, 225, 220, 255), "+");
+        draw->AddText(ImVec2(minus_lamp.x - 3.0f, minus_lamp.y - 13.0f), IM_COL32(225, 225, 220, 255), "−");
     }
 
     // The signal heads are also the PSB-2 route buttons: select the start
@@ -188,7 +231,10 @@ void draw_psb2_panel(PanelState& panel, const StationSnapshot& snapshot, bool* o
         if (ImGui::Combo("Станція", selected_station, labels.data(), static_cast<int>(labels.size()))) panel = {};
     }
     ImGui::Separator();
-    draw_station_diagram(snapshot, panel);
+    const RouteCandidate* diagram_route = selected_route(panel, snapshot);
+    const RouteEvaluation diagram_evaluation = diagram_route
+        ? evaluate_route(*diagram_route, snapshot) : RouteEvaluation{};
+    draw_station_diagram(snapshot, panel, diagram_route, diagram_evaluation);
     ImGui::Separator();
 
     ImGui::TextUnformatted("Керування маршрутами");
@@ -244,12 +290,10 @@ void draw_psb2_panel(PanelState& panel, const StationSnapshot& snapshot, bool* o
 
     const RouteCandidate* route = selected_route(panel, snapshot);
     const auto evaluation = route ? evaluate_route(*route, snapshot) : RouteEvaluation{};
-    const bool ready = route && evaluation.ready;
-    draw_lamp("Маршрут готовий", ready, IM_COL32(245, 194, 35, 255));
-    if (route && !ready && !evaluation.reasons.empty()) {
-        ImGui::SameLine();
+    const bool ready = route && route_lamp_ready(evaluation);
+    ImGui::TextDisabled("Жовтий повторювач готовності та білі повторювачі зайнятості розміщені безпосередньо на колійних смугах.");
+    if (route && !ready && !evaluation.reasons.empty())
         ImGui::TextDisabled("%s", evaluation.reasons.front().c_str());
-    }
     if (route && route->ab_permission != AbPermission::not_required)
         draw_lamp("Дозвіл АБ", route->ab_permission == AbPermission::permitted,
                   IM_COL32(55, 190, 90, 255));
@@ -296,26 +340,7 @@ void draw_psb2_panel(PanelState& panel, const StationSnapshot& snapshot, bool* o
     }
 
     ImGui::Separator();
-    ImGui::TextUnformatted("Середні повторювачі зайнятості");
-    if (route) {
-        const std::size_t count = std::min<std::size_t>(2, route->occupancy_lamp_circuits.size());
-        for (std::size_t i = 0; i < count; ++i) {
-            const auto* track = find_track(snapshot, route->occupancy_lamp_circuits[i]);
-            const bool occupied = track && track->state == TrackState::occupied;
-            const bool known = track && (track->state == TrackState::free || occupied);
-            const std::string label = "Колійне коло " + std::to_string(i + 1);
-            draw_lamp(label.c_str(), occupied && known, IM_COL32(235, 235, 230, 255));
-            if (!known) {
-                ImGui::SameLine();
-                ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.25f, 1.0f), "немає контролю");
-            }
-            if (i + 1 < count) ImGui::SameLine(0.0f, 28.0f);
-        }
-        if (count == 0)
-            ImGui::TextDisabled("Для вибраного маршруту повторювачі не задані.");
-    } else {
-        ImGui::TextDisabled("Виберіть маршрут для індикації його колійних кіл.");
-    }
+    ImGui::TextDisabled("Білі повторювачі на коліях: зайнятість; темні: вільно або немає активного контролю. Для тупикового маршруту використовується одна біла лампа.");
     ImGui::Separator();
     draw_lamp("Несправність ЕЦ", snapshot.panel_fault, IM_COL32(220, 50, 45, 255));
     draw_lamp("Штучне розмикання дозволене", snapshot.artificial_release_allowed,
