@@ -3144,6 +3144,7 @@ private:
         out.interlocking_healthy = true;
 
         std::map<std::uint32_t, std::size_t> track_rows;
+        std::size_t unbound_piece_index = 0;
         for (const auto& piece : station_layout.tracks) {
             sg::SectionId section_id = in.section(station.name + ":" + piece.section);
             if (section_id == sg::SectionId::none) section_id = in.section(piece.section);
@@ -3155,7 +3156,20 @@ private:
                     }
                 }
             }
-            if (section_id == sg::SectionId::none || sg::ix(section_id) >= state.sections.size()) continue;
+            // Keep every authored diagram segment. A piece without a section
+            // binding is still real station geometry; it is drawn neutrally
+            // and deliberately has no occupancy/route repeater.
+            if (section_id == sg::SectionId::none || sg::ix(section_id) >= state.sections.size()) {
+                ec::TrackCircuitView view;
+                view.id = "diagram-unbound-" + std::to_string(unbound_piece_index++);
+                view.label = piece.section;
+                view.state = ec::TrackState::unknown;
+                const auto a = point(piece.a), b = point(piece.b);
+                view.x1 = a.x; view.x2 = b.x; view.y = a.y;
+                view.geometry.push_back({a.x, a.y, b.x, b.y});
+                out.tracks.push_back(std::move(view));
+                continue;
+            }
             const auto key = static_cast<std::uint32_t>(section_id);
             auto found = track_rows.find(key);
             if (found == track_rows.end()) {
@@ -3258,11 +3272,11 @@ private:
 
         for (const auto& glyph : station_layout.signals) {
             const auto signal_id = in.signal(station.name + ":" + glyph.name);
-            if (signal_id == sg::SignalId::none || sg::ix(signal_id) >= state.signals.size()) continue;
-            const auto& signal_state = state.signals[sg::ix(signal_id)];
-            if (signal_state.fault != sg::LampFault::none) out.panel_fault = true;
-            const auto aspect = signal_state.shown;
-            ec::SignalAspect shown = ec::SignalAspect::red;
+            const bool bound = signal_id != sg::SignalId::none && sg::ix(signal_id) < state.signals.size();
+            const auto* signal_state = bound ? &state.signals[sg::ix(signal_id)] : nullptr;
+            if (signal_state && signal_state->fault != sg::LampFault::none) out.panel_fault = true;
+            const auto aspect = signal_state ? signal_state->shown : sg::Aspect::off;
+            ec::SignalAspect shown = ec::SignalAspect::unknown;
             switch (aspect) {
             case sg::Aspect::yellow:
             case sg::Aspect::two_yellow:
@@ -3283,7 +3297,7 @@ private:
             ec::SignalView view;
             view.id = glyph.name; view.label = glyph.name; view.aspect = shown;
             view.x = p.x; view.y = p.y;
-            for (const auto route_id : station.routes) {
+            if (bound) for (const auto route_id : station.routes) {
                 const auto& route = in.at(route_id);
                 if (route.start == signal_id) view.selectable_as_start = true;
                 if (route.end_signal == signal_id) view.selectable_as_end = true;
