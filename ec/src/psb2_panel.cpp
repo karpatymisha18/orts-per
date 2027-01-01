@@ -115,60 +115,25 @@ void draw_station_diagram(const StationSnapshot& snapshot, PanelState& panel,
             ? ImVec2((a.x + b.x) * 0.5f, a.y)
             : ImVec2(origin.x + (track.geometry.front().ax + track.geometry.front().bx) * 0.5f,
                      origin.y + (track.geometry.front().ay + track.geometry.front().by) * 0.5f);
-        if (route) {
-            // Each white repeater is tied to its own real track circuit.
-            for (std::size_t i = 0; i < route->occupancy_lamp_circuits.size() && i < 2; ++i) {
-                if (route->occupancy_lamp_circuits[i] != track.id) continue;
-                const bool known = track.state == TrackState::free || track.state == TrackState::occupied;
-                const bool occupied = track.state == TrackState::occupied;
-                draw_track_lamp(draw, ImVec2(mid.x - 8.0f + static_cast<float>(i) * 16.0f, mid.y + 11.0f),
+        // Occupancy repeaters are always present on the schematic, even
+        // before a route is selected. Grey track rails never change colour.
+        const bool known = track.state == TrackState::free || track.state == TrackState::occupied;
+        const bool occupied = track.state == TrackState::occupied;
+        draw_track_lamp(draw, ImVec2(mid.x - 8.0f, mid.y + 11.0f),
+                        known && occupied, IM_COL32(238, 239, 232, 255), 5.0f);
+        if (route && contains_id(route->occupancy_lamp_circuits, track.id)) {
+            const auto it = std::find(route->occupancy_lamp_circuits.begin(),
+                                      route->occupancy_lamp_circuits.end(), track.id);
+            const auto index = static_cast<std::size_t>(std::distance(route->occupancy_lamp_circuits.begin(), it));
+            if (index == 1)
+                draw_track_lamp(draw, ImVec2(mid.x + 8.0f, mid.y + 11.0f),
                                 known && occupied, IM_COL32(238, 239, 232, 255), 5.0f);
-            }
-            // Yellow route-ready repeater sits on the route's track strip.
-            if (contains_id(route->track_circuits, track.id)) {
-                const float offset = route->occupancy_lamp_circuits.size() >= 2 ? 28.0f :
-                                     route->occupancy_lamp_circuits.size() == 1 ? 18.0f : 0.0f;
-                draw_track_lamp(draw, ImVec2(mid.x + offset, mid.y - 10.0f),
-                                route_lamp_ready(*route, evaluation), IM_COL32(247, 195, 38, 255), 5.0f);
-            }
         }
-    }
-
-    for (const auto& turnout : snapshot.turnouts) {
-        const ImVec2 root(origin.x + turnout.x, origin.y + turnout.y);
-        const ImVec2 stem = turnout.has_geometry
-            ? ImVec2(origin.x + turnout.stem.ax, origin.y + turnout.stem.ay)
-            : ImVec2(root.x - 22.0f, root.y);
-        const ImVec2 plus = turnout.has_geometry
-            ? ImVec2(origin.x + turnout.plus.bx, origin.y + turnout.plus.by)
-            : ImVec2(root.x + 24.0f, root.y - 17.0f);
-        const ImVec2 minus = turnout.has_geometry
-            ? ImVec2(origin.x + turnout.minus.bx, origin.y + turnout.minus.by)
-            : ImVec2(root.x + 24.0f, root.y + 17.0f);
-        const ImU32 rail = IM_COL32(175, 182, 184, 255);
-        draw->AddLine(stem, root, rail, 3.0f);
-        draw->AddLine(root, plus, rail, 3.0f);
-        draw->AddLine(root, minus, rail, 3.0f);
-
-        // Separate plus/minus position repeaters beside the switch. Only the
-        // actually controlled position is illuminated; rails stay grey.
-        const ImVec2 plus_lamp(root.x - 9.0f, root.y - 12.0f);
-        const ImVec2 minus_lamp(root.x + 9.0f, root.y - 12.0f);
-        const bool plus_on = turnout.actual == TurnoutPosition::plus;
-        const bool minus_on = turnout.actual == TurnoutPosition::minus;
-        draw_track_lamp(draw, plus_lamp, plus_on, IM_COL32(247, 195, 38, 255), 4.5f);
-        draw_track_lamp(draw, minus_lamp, minus_on, IM_COL32(247, 195, 38, 255), 4.5f);
-        if (turnout.actual == TurnoutPosition::fault || turnout.actual == TurnoutPosition::unknown ||
-            turnout.actual == TurnoutPosition::moving) {
-            const ImU32 status = turnout.actual == TurnoutPosition::fault
-                ? IM_COL32(220, 55, 45, 255) : IM_COL32(125, 130, 132, 255);
-            draw->AddCircleFilled(ImVec2(root.x, root.y - 25.0f), 4.0f, status);
-            draw->AddCircle(ImVec2(root.x, root.y - 25.0f), 4.0f, IM_COL32(22, 23, 24, 255));
+        if (route && contains_id(route->track_circuits, track.id)) {
+            const float offset = 0.0f;
+            draw_track_lamp(draw, ImVec2(mid.x + offset, mid.y - 10.0f),
+                            route_lamp_ready(*route, evaluation), IM_COL32(247, 195, 38, 255), 5.0f);
         }
-        draw->AddText(ImVec2(root.x - 9.0f, root.y + 22.0f), IM_COL32(230, 230, 225, 255),
-                      turnout.label.empty() ? turnout.id.c_str() : turnout.label.c_str());
-        draw->AddText(ImVec2(plus_lamp.x - 3.0f, plus_lamp.y - 13.0f), IM_COL32(225, 225, 220, 255), "+");
-        draw->AddText(ImVec2(minus_lamp.x - 3.0f, minus_lamp.y - 13.0f), IM_COL32(225, 225, 220, 255), "−");
     }
 
     // The signal heads are also the PSB-2 route buttons: select the start
@@ -376,27 +341,40 @@ void draw_psb2_panel(PanelState& panel, const StationSnapshot& snapshot, bool* o
     ImGui::EndDisabled();
 
     ImGui::Separator();
-    ImGui::TextUnformatted("Стрілки · фактичне положення");
+    ImGui::TextUnformatted("Стрілки · контроль і керування на панелі");
     for (const auto& turnout : snapshot.turnouts) {
         ImGui::PushID(turnout.id.c_str());
         ImGui::AlignTextToFramePadding();
-        ImGui::Text("%s  %s", turnout.label.empty() ? turnout.id.c_str() : turnout.label.c_str(),
-                    turnout_name(turnout.actual));
+        ImGui::Text("%s", turnout.label.empty() ? turnout.id.c_str() : turnout.label.c_str());
+        ImGui::SameLine();
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        ImGui::InvisibleButton("##turnout_plus_lamp", ImVec2(14.0f, 14.0f));
+        draw_track_lamp(ImGui::GetWindowDrawList(), ImVec2(p.x + 7.0f, p.y + 7.0f),
+                        turnout.actual == TurnoutPosition::plus, IM_COL32(247, 195, 38, 255), 5.0f);
+        ImGui::SameLine();
+        ImGui::Text("+");
+        ImGui::SameLine(0.0f, 10.0f);
+        const ImVec2 m = ImGui::GetCursorScreenPos();
+        ImGui::InvisibleButton("##turnout_minus_lamp", ImVec2(14.0f, 14.0f));
+        draw_track_lamp(ImGui::GetWindowDrawList(), ImVec2(m.x + 7.0f, m.y + 7.0f),
+                        turnout.actual == TurnoutPosition::minus, IM_COL32(247, 195, 38, 255), 5.0f);
+        ImGui::SameLine();
+        ImGui::Text("−  %s", turnout_name(turnout.actual));
         ImGui::SameLine();
         const bool controllable = turnout.controllable && turnout.actual != TurnoutPosition::unknown &&
                                   turnout.actual != TurnoutPosition::moving && turnout.actual != TurnoutPosition::fault;
         ImGui::BeginDisabled(!controllable);
-        if (ImGui::SmallButton("+"))
+        if (ImGui::SmallButton("Перевести +"))
             panel.commands.push_back({PanelCommandKind::throw_turnout_plus, turnout.id});
         ImGui::SameLine();
-        if (ImGui::SmallButton("−"))
+        if (ImGui::SmallButton("Перевести −"))
             panel.commands.push_back({PanelCommandKind::throw_turnout_minus, turnout.id});
         ImGui::EndDisabled();
         ImGui::PopID();
     }
-
     ImGui::Separator();
-    ImGui::TextDisabled("Білі повторювачі на коліях: зайнятість; темні: вільно або немає активного контролю. Для тупикового маршруту використовується одна біла лампа.");
+    ImGui::TextDisabled("Білі повторювачі на коліях показують зайнятість контрольованих секцій; жовтий — готовність вибраного маршруту.");
+
     ImGui::Separator();
     draw_lamp("Несправність ЕЦ", snapshot.panel_fault, IM_COL32(220, 50, 45, 255));
     draw_lamp("Штучне розмикання дозволене", snapshot.artificial_release_allowed,
