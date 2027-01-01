@@ -3892,10 +3892,28 @@ void GameServer::handle_package(const ConnectionId connection, const std::uint16
     }
 
     if (id == P(Package::ec_station_select)) {
-        if (!user->console || !impl.station_routes) return;
+        if (!user->console) {
+            impl.note(trf("EC: station detail request rejected for non-console user %s", utf8(user->nick).c_str()));
+            return;
+        }
+        if (!impl.station_routes) {
+            impl.note(trf("EC: station detail request from %s rejected: station route database is unavailable", utf8(user->nick).c_str()));
+            net::WireWriter unavailable;
+            unavailable.u8(0);
+            unavailable.text_u32(u"");
+            unavailable.u32(0);
+            unavailable.u32(0);
+            unavailable.u32(0);
+            send_to(*user, framed(P(Package::ec_station_detail), unavailable.data()));
+            return;
+        }
         net::WireReader request(body);
         const auto station = net::to_utf8(request.text_u32());
-        if (!request.ok() || !request.at_end() || station.empty()) return;
+        if (!request.ok() || !request.at_end() || station.empty()) {
+            impl.note(trf("EC: invalid station detail request from %s", utf8(user->nick).c_str()));
+            return;
+        }
+        impl.note(trf("EC: station detail request received for %s from %s", station.c_str(), utf8(user->nick).c_str()));
         const auto known_stations = impl.station_routes->stations();
         const auto normalized_station = [](std::string_view value) {
             while (!value.empty() && std::isspace(static_cast<unsigned char>(value.front()))) value.remove_prefix(1);
