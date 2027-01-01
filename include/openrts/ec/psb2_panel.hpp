@@ -15,10 +15,19 @@ enum class AbPermission : std::uint8_t { not_required, permitted, denied, unknow
 
 struct DiagramSegment { float ax = 0.0f, ay = 0.0f, bx = 0.0f, by = 0.0f; };
 
+struct TrackDirectionRequirement {
+    std::string turnout_id;
+    TurnoutPosition required = TurnoutPosition::unknown;
+};
+
 struct TrackCircuitView {
     std::string id;
     std::string label;
     TrackState state = TrackState::unknown;
+    // Physical switch proof for the two independent direction repeaters.
+    // These are infrastructure/topology bindings, not EC route or lock state.
+    std::vector<TrackDirectionRequirement> from_left_turnouts;
+    std::vector<TrackDirectionRequirement> from_right_turnouts;
     float x1 = 0.0f;
     float x2 = 1.0f;
     float y = 0.0f;
@@ -45,11 +54,6 @@ struct SignalView {
     bool selectable_as_end = false;
     float x = 0.0f;
     float y = 0.0f;
-};
-
-struct TurnoutRequirement {
-    std::string turnout_id;
-    TurnoutPosition required = TurnoutPosition::unknown;
 };
 
 struct RouteCandidate {
