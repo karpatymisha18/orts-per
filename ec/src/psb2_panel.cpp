@@ -146,12 +146,21 @@ void draw_station_diagram(const StationSnapshot& snapshot, PanelState& panel,
             axis = ImVec2((longest->bx - longest->ax) / length,
                           (longest->by - longest->ay) / length);
         }
-        // PSB-2 has one white occupancy repeater per physical track section.
-        // Direction/route readiness is indicated by the dedicated route lamps,
-        // not by duplicating three lamps along every track segment.
+        // One repeater group per physical track-circuit binding:
+        // yellow = proved turnout direction from the corresponding side;
+        // white = actual occupancy of this track circuit.
         const bool known = track.state == TrackState::free || track.state == TrackState::occupied;
         const bool occupied = known && track.state == TrackState::occupied;
+        const bool from_left = physical_direction_proved(track.from_left_turnouts, snapshot);
+        const bool from_right = physical_direction_proved(track.from_right_turnouts, snapshot);
+        const ImVec2 perpendicular(-axis.y, axis.x);
+        draw_track_lamp(draw,
+            ImVec2(mid.x - axis.x * 10.0f, mid.y - axis.y * 10.0f),
+            from_left, IM_COL32(247, 195, 38, 255), 4.5f);
         draw_track_lamp(draw, mid, occupied, IM_COL32(238, 239, 232, 255), 5.0f);
+        draw_track_lamp(draw,
+            ImVec2(mid.x + axis.x * 10.0f, mid.y + axis.y * 10.0f),
+            from_right, IM_COL32(247, 195, 38, 255), 4.5f);
     }
 
     // The signal heads are also the PSB-2 route buttons: select the start
