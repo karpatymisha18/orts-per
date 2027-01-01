@@ -134,29 +134,45 @@ void draw_station_diagram(const StationSnapshot& snapshot, PanelState& panel,
             axis = ImVec2((longest->bx - longest->ax) / length,
                           (longest->by - longest->ay) / length);
         }
-        // Occupancy and route lamps sit ON the grey track stripe; only the
-        // lamp lenses change colour, never the rail itself.
+        // Three repeaters are centred on the same rail segment:
+        // yellow (route from the left), white (occupancy), yellow (route
+        // from the right). Route repeaters are derived from ALL live routes,
+        // not merely the route selected in the operator's combo box.
         const bool known = track.state == TrackState::free || track.state == TrackState::occupied;
-        const bool occupied = track.state == TrackState::occupied;
-        const auto occupancy_it = route
-            ? std::find(route->occupancy_lamp_circuits.begin(), route->occupancy_lamp_circuits.end(), track.id)
-            : std::vector<std::string>::const_iterator{};
-        const bool has_second_occupancy = route && occupancy_it != route->occupancy_lamp_circuits.end() &&
-            std::distance(route->occupancy_lamp_circuits.begin(), occupancy_it) == 1;
-        const bool has_route_lamp = route && contains_id(route->track_circuits, track.id);
+        const bool occupied = known && track.state == TrackState::occupied;
         const auto along = [&](float distance) {
             return ImVec2(mid.x + axis.x * distance, mid.y + axis.y * distance);
         };
-        const float lamp_radius = 4.0f;
-        draw_track_lamp(draw, along(has_second_occupancy ? -7.0f : (has_route_lamp ? -7.0f : 0.0f)),
-                        known && occupied, IM_COL32(238, 239, 232, 255), lamp_radius);
-        if (has_second_occupancy)
-            draw_track_lamp(draw, along(7.0f), known && occupied,
-                            IM_COL32(238, 239, 232, 255), lamp_radius);
-        if (has_route_lamp)
-            draw_track_lamp(draw, along(has_second_occupancy ? 14.0f : 7.0f),
-                            route_lamp_ready(*route, evaluation),
-                            IM_COL32(247, 195, 38, 255), lamp_radius);
+        bool route_from_left = false;
+        bool route_from_right = false;
+        if (snapshot.interlocking_state_known && snapshot.interlocking_healthy && !snapshot.panel_fault) {
+            for (const auto& active_route : snapshot.routes) {
+                if (!active_route.locked || !contains_id(active_route.track_circuits, track.id)) continue;
+                const auto signal = std::find_if(snapshot.signals.begin(), snapshot.signals.end(),
+                    [&](const SignalView& value) { return value.id == active_route.start_signal; });
+                if (signal == snapshot.signals.end() ||
+                    (signal->aspect != SignalAspect::green && signal->aspect != SignalAspect::yellow)) continue;
+                bool switches_correct = true;
+                for (const auto& requirement : active_route.turnouts) {
+                    const auto* turnout = find_turnout(snapshot, requirement.turnout_id);
+                    if (!turnout || turnout->actual != requirement.required) {
+                        switches_correct = false;
+                        break;
+                    }
+                }
+                if (!switches_correct) continue;
+                const float projection = (signal->x - mid.x) * axis.x + (signal->y - mid.y) * axis.y;
+                if (projection < -1.0f) route_from_left = true;
+                else if (projection > 1.0f) route_from_right = true;
+            }
+        }
+        constexpr float lamp_radius = 4.0f;
+        draw_track_lamp(draw, along(-9.0f), route_from_left,
+                        IM_COL32(247, 195, 38, 255), lamp_radius);
+        draw_track_lamp(draw, along(0.0f), occupied,
+                        IM_COL32(238, 239, 232, 255), lamp_radius);
+        draw_track_lamp(draw, along(9.0f), route_from_right,
+                        IM_COL32(247, 195, 38, 255), lamp_radius);
     }
 
     // The signal heads are also the PSB-2 route buttons: select the start
