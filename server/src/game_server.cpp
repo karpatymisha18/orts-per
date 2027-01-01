@@ -3955,6 +3955,22 @@ void GameServer::handle_package(const ConnectionId connection, const std::uint16
                 for (const auto& junction : path.junctions) station_nodes.insert(junction.first);
             }
         }
+        // Station route definitions may be absent or incomplete. MSTS platform
+        // TrItems carry their station name in the TDB; use those real database
+        // bindings as additional anchors so selecting a station still returns
+        // its actual track graph even when it has no laid route paths.
+        const auto& database_items = impl.network.database().items;
+        for (std::uint32_t node_id = 1; node_id < impl.network.node_count(); ++node_id) {
+            const auto* node = impl.network.node(node_id);
+            if (!node) continue;
+            const bool belongs_to_station = std::any_of(node->items.begin(), node->items.end(),
+                [&](const auto& placed) {
+                    return placed.item < database_items.size()
+                        && database_items[placed.item].station == station;
+                });
+            if (belongs_to_station) station_nodes.insert(node_id);
+        }
+
         // Include the immediate linked junction/end nodes so that the ends
         // of the received track graph are explicit, not silently cut off.
         const std::vector<std::uint32_t> base_nodes(station_nodes.begin(), station_nodes.end());
