@@ -43,13 +43,14 @@ bool contains_id(const std::vector<std::string>& ids, std::string_view id) {
     return std::find(ids.begin(), ids.end(), id) != ids.end();
 }
 
-bool route_lamp_ready(const RouteEvaluation& e) {
+bool route_lamp_ready(const RouteCandidate& route, const RouteEvaluation& e) {
     // This is the field-control repeater, not the permission to issue a new
-    // route request. Keep it lit for an already locked route if field controls
-    // remain correct.
-    return e.interlocking_known && e.interlocking_healthy &&
-           e.conflicts_clear && e.ec_dependencies_ok && e.turnouts_correct &&
-           e.track_circuits_free && e.ab_permission_ok && e.external_permission_ok;
+    // route request. A route's own lock must not extinguish its repeater:
+    // once locked, the actual turnout/track/block controls remain decisive.
+    const bool field_controls = e.interlocking_known && e.interlocking_healthy &&
+        e.turnouts_correct && e.track_circuits_free &&
+        e.ab_permission_ok && e.external_permission_ok;
+    return field_controls && (route.locked || (e.conflicts_clear && e.ec_dependencies_ok));
 }
 
 void draw_track_lamp(ImDrawList* draw, ImVec2 center, bool lit, ImU32 color, float radius = 5.0f) {
@@ -128,7 +129,7 @@ void draw_station_diagram(const StationSnapshot& snapshot, PanelState& panel,
                 const float offset = route->occupancy_lamp_circuits.size() >= 2 ? 28.0f :
                                      route->occupancy_lamp_circuits.size() == 1 ? 18.0f : 0.0f;
                 draw_track_lamp(draw, ImVec2(mid.x + offset, mid.y - 10.0f),
-                                route_lamp_ready(evaluation), IM_COL32(247, 195, 38, 255), 5.0f);
+                                route_lamp_ready(*route, evaluation), IM_COL32(247, 195, 38, 255), 5.0f);
             }
         }
     }
@@ -284,7 +285,7 @@ void draw_psb2_panel(PanelState& panel, const StationSnapshot& snapshot, bool* o
 
     const RouteCandidate* route = selected_route(panel, snapshot);
     const auto evaluation = route ? evaluate_route(*route, snapshot) : RouteEvaluation{};
-    const bool ready = route && route_lamp_ready(evaluation);
+    const bool ready = route && route_lamp_ready(*route, evaluation);
     ImGui::TextDisabled("Жовтий повторювач готовності та білі повторювачі зайнятості розміщені безпосередньо на колійних смугах.");
     if (route && !ready && !evaluation.reasons.empty())
         ImGui::TextDisabled("%s", evaluation.reasons.front().c_str());
