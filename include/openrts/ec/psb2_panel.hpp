@@ -35,6 +35,11 @@ struct TrackCircuitView {
     bool draw = true;
 };
 
+struct TurnoutRequirement {
+    std::string turnout_id;
+    TurnoutPosition required = TurnoutPosition::unknown;
+};
+
 struct TurnoutView {
     std::string id;
     std::string label;
