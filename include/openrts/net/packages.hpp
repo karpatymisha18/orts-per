@@ -202,6 +202,8 @@ enum class Package : std::uint16_t {
     crossing_command = 0x45D6, // client -> server: UID + CrossingCommandKind
     maneuver_signal_command = 0x45D3, // assigned player -> server: signal item ID + action (1 open, 2 automatic, 3 close)
     ponab_report = 0x45D2, // server -> players and dispatcher: authoritative ПОНАБ-3 passage report
+    ec_station_detail = 0x45CF, // server -> EC console: selected station's route points and routes
+    ec_station_select = 0x45D0, // EC console -> server: selected station name
     ec_station_list = 0x45D1, // server -> EC console: station names and route counts
     // Between openRTS's server and openRTS players (docs/net.md, "Players
     // and helpers"); a player sends them only after the server's hello.
