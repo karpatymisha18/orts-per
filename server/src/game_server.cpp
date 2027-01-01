@@ -3927,9 +3927,96 @@ void GameServer::handle_package(const ConnectionId connection, const std::uint16
             reply.u8(route.start ? 1 : 0);
             reply.u8(route.end ? 1 : 0);
         }
+        // Send only the track graph actually used by this station's route
+        // points and laid paths. The console receives read-only infrastructure;
+        // no commands or mutable state are accepted from this package.
+        std::set<std::uint32_t> station_nodes;
+        for (const auto& point : points) {
+            if (!point.data || point.data->station != station) continue;
+            if (point.place1) station_nodes.insert(point.place1->node);
+            if (point.place2) station_nodes.insert(point.place2->node);
+        }
+        const auto& paths = impl.station_routes->paths();
+        for (const auto& route : routes) {
+            if (!route.data || route.data->station != station) continue;
+            for (const auto path_index : route.paths) {
+                if (path_index >= paths.size()) continue;
+                const auto& path = paths[path_index];
+                const auto collect_leg = [&](const std::optional<simulation::RouteLeg>& leg) {
+                    if (!leg) return;
+                    for (const auto& span : leg->spans) station_nodes.insert(span.node);
+                    for (const auto& junction : leg->junctions) station_nodes.insert(junction.junction);
+                };
+                collect_leg(path.forward);
+                collect_leg(path.backward);
+                for (const auto& junction : path.junctions) station_nodes.insert(junction.first);
+            }
+        }
+        // Include the immediate linked junction/end nodes so that the ends
+        // of the received track graph are explicit, not silently cut off.
+        const std::vector<std::uint32_t> base_nodes(station_nodes.begin(), station_nodes.end());
+        for (const auto node_id : base_nodes) {
+            if (const auto* node = impl.network.node(node_id)) {
+                for (const auto& pin : node->pins) if (pin.node) station_nodes.insert(pin.node);
+            }
+        }
+        reply.u32(static_cast<std::uint32_t>(station_nodes.size()));
+        for (const auto node_id : station_nodes) {
+            const auto* node = impl.network.node(node_id);
+            reply.u32(node_id);
+            reply.u8(node ? static_cast<std::uint8_t>(node->kind) : 0xFFu);
+            reply.f32(node ? static_cast<float>(node->length) : 0.0f);
+            const auto pin_count = node ? static_cast<std::uint32_t>(node->pins.size()) : 0u;
+            reply.u32(pin_count);
+            if (node) for (const auto& pin : node->pins) { reply.u32(pin.node); reply.u32(pin.direction); }
+            const auto* junction_state = impl.network.junction(node_id);
+            reply.u8(junction_state ? 1 : 0);
+            if (junction_state) {
+                reply.u32(junction_state->selected);
+                reply.u32(junction_state->main_route);
+                reply.u8(junction_state->occupied ? 1 : 0);
+            }
+            std::vector<std::pair<double, simulation::TrackPoint>> samples;
+            if (node && node->kind == formats::TrackNodeKind::vector && node->length > 0.0) {
+                const auto count = static_cast<std::uint32_t>(std::min(5000.0, std::ceil(node->length / 20.0)));
+                samples.reserve(static_cast<std::size_t>(count) + 1);
+                for (std::uint32_t sample = 0; sample <= count; ++sample) {
+                    const double offset = sample == count ? node->length : node->length * sample / count;
+                    if (const auto position = impl.network.point(node_id, offset)) samples.emplace_back(offset, *position);
+                }
+            } else if (const auto position = impl.network.node_position(node_id)) {
+                samples.emplace_back(0.0, *position);
+            }
+            reply.u32(static_cast<std::uint32_t>(samples.size()));
+            for (const auto& [offset, position] : samples) {
+                reply.f32(static_cast<float>(offset));
+                reply.u32(static_cast<std::uint32_t>(position.tile_x));
+                reply.u32(static_cast<std::uint32_t>(position.tile_z));
+                reply.f32(static_cast<float>(position.x));
+                reply.f32(static_cast<float>(position.y));
+                reply.f32(static_cast<float>(position.z));
+            }
+            std::vector<const formats::TrackItem*> items;
+            if (node) {
+                const auto& database_items = impl.network.database().items;
+                for (const auto& placed : node->items)
+                    if (placed.item < database_items.size()) items.push_back(&database_items[placed.item]);
+            }
+            reply.u32(static_cast<std::uint32_t>(items.size()));
+            for (const auto* item : items) {
+                reply.u32(item->id);
+                reply.u8(static_cast<std::uint8_t>(item->kind));
+                reply.text_u32(net::from_utf8(item->keyword));
+                reply.text_u32(net::from_utf8(item->name));
+                reply.text_u32(net::from_utf8(item->station));
+                reply.f32(item->distance);
+                reply.u32(item->signal_flags);
+            }
+        }
         send_to(*user, framed(P(Package::ec_station_detail), reply.data()));
-        impl.note(trf("EC: station %s sent to %s (%u points, %u routes)", station.c_str(),
-                      utf8(user->nick).c_str(), static_cast<unsigned>(point_count), static_cast<unsigned>(route_count)));
+        impl.note(trf("EC: station %s sent to %s (%u points, %u routes, %u track nodes)",
+                      station.c_str(), utf8(user->nick).c_str(), static_cast<unsigned>(point_count),
+                      static_cast<unsigned>(route_count), static_cast<unsigned>(station_nodes.size())));
         return;
     }
 
