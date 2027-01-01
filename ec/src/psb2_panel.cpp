@@ -257,6 +257,46 @@ void draw_psb2_panel(PanelState& panel, const StationSnapshot& snapshot, bool* o
     ImGui::Separator();
     draw_relay_faceplate(snapshot);
     ImGui::Separator();
+    ImGui::TextUnformatted("НАБ · керування перегоном");
+    if (snapshot.nab_endpoints.empty()) {
+        ImGui::TextDisabled("На цій станції немає прив'язаних перегонів НАБ.");
+    } else {
+        for (const auto& endpoint : snapshot.nab_endpoints) {
+            ImGui::PushID(static_cast<int>(endpoint.stretch * 257u + endpoint.track * 17u + endpoint.station));
+            ImGui::SeparatorText((endpoint.stretch_name + " · " + endpoint.track_name).c_str());
+            draw_lamp("Згода НАБ", endpoint.consent, IM_COL32(235, 235, 225, 255));
+            ImGui::SameLine();
+            draw_lamp("Виклик", endpoint.call, IM_COL32(245, 194, 35, 255));
+            ImGui::SameLine();
+            draw_lamp("Відправлення", endpoint.departed, IM_COL32(220, 48, 42, 255));
+            ImGui::SameLine();
+            ImGui::TextDisabled("ВК: %u", endpoint.auxiliary_count);
+            const std::string binding = std::to_string(endpoint.stretch) + ":" +
+                std::to_string(endpoint.track) + ":" + std::to_string(endpoint.station);
+            const auto send_nab = [&](const char* label, std::uint8_t action, bool enabled) {
+                ImGui::BeginDisabled(!enabled);
+                if (ImGui::SmallButton(label)) {
+                    PanelCommand command;
+                    command.kind = PanelCommandKind::nab_control;
+                    command.object_id = binding;
+                    command.nab_action = action;
+                    panel.commands.push_back(std::move(command));
+                }
+                ImGui::EndDisabled();
+            };
+            send_nab("Дати згоду", 0, endpoint.controllable && !endpoint.consent);
+            ImGui::SameLine();
+            send_nab("Скасувати згоду", 1, endpoint.consent);
+            ImGui::SameLine();
+            send_nab("КВ", 2, endpoint.controllable && !endpoint.call);
+            ImGui::SameLine();
+            send_nab("КО", 3, endpoint.call);
+            ImGui::SameLine();
+            send_nab("ВК", 4, true);
+            ImGui::PopID();
+        }
+    }
+    ImGui::Separator();
 
     ImGui::TextUnformatted("Керування маршрутами");
     const char* kinds[] = {"ПРИЙМАННЯ", "ВІДПРАВЛЕННЯ", "МАНЕВРИ"};
