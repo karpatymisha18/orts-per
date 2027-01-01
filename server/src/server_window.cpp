@@ -3293,6 +3293,7 @@ private:
             case sg::Aspect::blue: shown = ec::SignalAspect::dark; break;
             default: shown = ec::SignalAspect::red; break;
             }
+            if (!bound) shown = ec::SignalAspect::unknown;
             const auto p = point(glyph.at);
             ec::SignalView view;
             view.id = glyph.name; view.label = glyph.name; view.aspect = shown;
