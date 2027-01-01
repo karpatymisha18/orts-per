@@ -170,7 +170,7 @@ void draw_station_diagram(const StationSnapshot& snapshot, PanelState& panel) {
 
 } // namespace
 
-void draw_psb2_panel(PanelState& panel, const StationSnapshot& snapshot, bool* open) {
+void draw_psb2_panel(PanelState& panel, const StationSnapshot& snapshot, bool* open, const std::vector<std::string>* station_names, int* selected_station) {
     panel.commands.clear();
     ImGui::SetNextWindowSize(ImVec2(1120.0f, 760.0f), ImGuiCond_FirstUseEver);
     if (!ImGui::Begin("Пульт ЕЦ · ПСБ-2", open)) {
@@ -179,6 +179,14 @@ void draw_psb2_panel(PanelState& panel, const StationSnapshot& snapshot, bool* o
     }
 
     ImGui::Text("СТАНЦІЙНА ЕЛЕКТРИЧНА ЦЕНТРАЛІЗАЦІЯ");
+    if (station_names && selected_station && !station_names->empty()) {
+        *selected_station = std::clamp(*selected_station, 0, static_cast<int>(station_names->size()) - 1);
+        std::vector<const char*> labels;
+        labels.reserve(station_names->size());
+        for (const auto& name : *station_names) labels.push_back(name.c_str());
+        ImGui::SetNextItemWidth(420.0f);
+        if (ImGui::Combo("Станція", selected_station, labels.data(), static_cast<int>(labels.size()))) panel = {};
+    }
     ImGui::Separator();
     draw_station_diagram(snapshot, panel);
     ImGui::Separator();
