@@ -3957,26 +3957,58 @@ void GameServer::handle_package(const ConnectionId connection, const std::uint16
         }
         // Station route definitions may be absent or incomplete. MSTS platform
         // TrItems carry their station name in the TDB; use those real database
-        // bindings as additional anchors so selecting a station still returns
-        // its actual track graph even when it has no laid route paths.
+        // bindings as anchors. Ignore surrounding whitespace because some route
+        // databases preserve it in platform station names.
         const auto& database_items = impl.network.database().items;
+        const auto same_station = [&](std::string_view candidate) {
+            const auto trim = [](std::string_view value) {
+                while (!value.empty() && std::isspace(static_cast<unsigned char>(value.front()))) value.remove_prefix(1);
+                while (!value.empty() && std::isspace(static_cast<unsigned char>(value.back()))) value.remove_suffix(1);
+                return value;
+            };
+            return trim(candidate) == trim(station);
+        };
         for (std::uint32_t node_id = 1; node_id < impl.network.node_count(); ++node_id) {
             const auto* node = impl.network.node(node_id);
             if (!node) continue;
             const bool belongs_to_station = std::any_of(node->items.begin(), node->items.end(),
                 [&](const auto& placed) {
                     return placed.item < database_items.size()
-                        && database_items[placed.item].station == station;
+                        && same_station(database_items[placed.item].station);
                 });
             if (belongs_to_station) station_nodes.insert(node_id);
         }
 
-        // Include the immediate linked junction/end nodes so that the ends
-        // of the received track graph are explicit, not silently cut off.
-        const std::vector<std::uint32_t> base_nodes(station_nodes.begin(), station_nodes.end());
-        for (const auto node_id : base_nodes) {
-            if (const auto* node = impl.network.node(node_id)) {
-                for (const auto& pin : node->pins) if (pin.node) station_nodes.insert(pin.node);
+        // Expand from the station's real TDB/route anchors along connected
+        // track topology. A one-pin neighbourhood only returned isolated
+        // junctions and a short piece of rail, so the graphical plan could
+        // appear empty or be cut off. Keep the view local to the station:
+        // include connected track up to 2500 m from an anchor.
+        std::map<std::uint32_t, double> graph_distance;
+        std::vector<std::uint32_t> pending;
+        for (const auto node_id : station_nodes) {
+            graph_distance[node_id] = 0.0;
+            pending.push_back(node_id);
+        }
+        constexpr double station_graph_radius = 2500.0;
+        for (std::size_t cursor = 0; cursor < pending.size(); ++cursor) {
+            const auto node_id = pending[cursor];
+            const auto* node = impl.network.node(node_id);
+            if (!node) continue;
+            const double next_distance = graph_distance[node_id] +
+                (node->kind == formats::TrackNodeKind::vector ? node->length : 0.0);
+            if (next_distance > station_graph_radius) continue;
+            for (const auto& pin : node->pins) {
+                if (!pin.node) continue;
+                const auto* linked = impl.network.node(pin.node);
+                if (!linked) continue;
+                const double candidate = next_distance;
+                const auto found = graph_distance.find(pin.node);
+                if (found != graph_distance.end() && found->second <= candidate) continue;
+                if (candidate > station_graph_radius) continue;
+                graph_distance[pin.node] = candidate;
+                station_nodes.insert(pin.node);
+                pending.push_back(pin.node);
             }
         }
         reply.u32(static_cast<std::uint32_t>(station_nodes.size()));
