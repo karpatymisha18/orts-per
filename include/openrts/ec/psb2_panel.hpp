@@ -110,6 +110,6 @@ struct PanelState {
 // Draws the independent PSB-2-style station panel. The snapshot must be filled
 // from authoritative server state. This function only emits operator intents;
 // it never changes infrastructure or interlocking state itself.
-void draw_psb2_panel(PanelState& panel, const StationSnapshot& snapshot, bool* open = nullptr);
+void draw_psb2_panel(PanelState& panel, const StationSnapshot& snapshot, bool* open = nullptr, const std::vector<std::string>* station_names = nullptr, int* selected_station = nullptr);
 
 } // namespace openrts::ec
