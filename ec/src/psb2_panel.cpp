@@ -111,45 +111,51 @@ void draw_station_diagram(const StationSnapshot& snapshot, PanelState& panel,
         }
         draw->AddText(ImVec2(a.x, a.y - 19.0f), IM_COL32(220, 220, 215, 255),
                       track.label.empty() ? track.id.c_str() : track.label.c_str());
-        // Place repeaters directly on the rail centreline. For multi-piece
-        // circuits use the midpoint of the complete geometry bounds rather
-        // than the first segment, which could put lamps on a remote fragment.
+        // Put every repeater on the longest actual rail segment. A bounding-box
+        // centre can fall in empty space on a curved/branched multi-piece circuit.
         ImVec2 mid((a.x + b.x) * 0.5f, a.y);
+        ImVec2 axis(1.0f, 0.0f);
         if (!track.geometry.empty()) {
-            float min_x = track.geometry.front().ax, max_x = min_x;
-            float min_y = track.geometry.front().ay, max_y = min_y;
+            const TrackGeometry* longest = &track.geometry.front();
+            float longest_sq = -1.0f;
             for (const auto& segment : track.geometry) {
-                min_x = std::min({min_x, segment.ax, segment.bx});
-                max_x = std::max({max_x, segment.ax, segment.bx});
-                min_y = std::min({min_y, segment.ay, segment.by});
-                max_y = std::max({max_y, segment.ay, segment.by});
+                const float dx = segment.bx - segment.ax;
+                const float dy = segment.by - segment.ay;
+                const float length_sq = dx * dx + dy * dy;
+                if (length_sq > longest_sq) {
+                    longest_sq = length_sq;
+                    longest = &segment;
+                }
             }
-            mid = ImVec2(origin.x + (min_x + max_x) * 0.5f,
-                         origin.y + (min_y + max_y) * 0.5f);
+            mid = ImVec2(origin.x + (longest->ax + longest->bx) * 0.5f,
+                         origin.y + (longest->ay + longest->by) * 0.5f);
+            const float length = std::sqrt(std::max(longest_sq, 1.0f));
+            axis = ImVec2((longest->bx - longest->ax) / length,
+                          (longest->by - longest->ay) / length);
         }
         // Occupancy and route lamps sit ON the grey track stripe; only the
         // lamp lenses change colour, never the rail itself.
         const bool known = track.state == TrackState::free || track.state == TrackState::occupied;
         const bool occupied = track.state == TrackState::occupied;
-        const bool has_second_occupancy = route &&
-            contains_id(route->occupancy_lamp_circuits, track.id) &&
-            route->occupancy_lamp_circuits.size() > 1 &&
-            route->occupancy_lamp_circuits[1] == track.id;
+        const auto occupancy_it = route
+            ? std::find(route->occupancy_lamp_circuits.begin(), route->occupancy_lamp_circuits.end(), track.id)
+            : std::vector<std::string>::const_iterator{};
+        const bool has_second_occupancy = route && occupancy_it != route->occupancy_lamp_circuits.end() &&
+            std::distance(route->occupancy_lamp_circuits.begin(), occupancy_it) == 1;
         const bool has_route_lamp = route && contains_id(route->track_circuits, track.id);
+        const auto along = [&](float distance) {
+            return ImVec2(mid.x + axis.x * distance, mid.y + axis.y * distance);
+        };
         const float lamp_radius = 4.0f;
-        if (has_second_occupancy) {
-            draw_track_lamp(draw, ImVec2(mid.x - 7.0f, mid.y),
-                            known && occupied, IM_COL32(238, 239, 232, 255), lamp_radius);
-            draw_track_lamp(draw, ImVec2(mid.x + 7.0f, mid.y),
-                            known && occupied, IM_COL32(238, 239, 232, 255), lamp_radius);
-        } else {
-            draw_track_lamp(draw, ImVec2(mid.x - (has_route_lamp ? 7.0f : 0.0f), mid.y),
-                            known && occupied, IM_COL32(238, 239, 232, 255), lamp_radius);
-        }
-        if (has_route_lamp) {
-            draw_track_lamp(draw, ImVec2(mid.x + 7.0f, mid.y),
-                            route_lamp_ready(*route, evaluation), IM_COL32(247, 195, 38, 255), lamp_radius);
-        }
+        draw_track_lamp(draw, along(has_second_occupancy ? -7.0f : (has_route_lamp ? -7.0f : 0.0f)),
+                        known && occupied, IM_COL32(238, 239, 232, 255), lamp_radius);
+        if (has_second_occupancy)
+            draw_track_lamp(draw, along(7.0f), known && occupied,
+                            IM_COL32(238, 239, 232, 255), lamp_radius);
+        if (has_route_lamp)
+            draw_track_lamp(draw, along(has_second_occupancy ? 14.0f : 7.0f),
+                            route_lamp_ready(*route, evaluation),
+                            IM_COL32(247, 195, 38, 255), lamp_radius);
     }
 
     // The signal heads are also the PSB-2 route buttons: select the start
