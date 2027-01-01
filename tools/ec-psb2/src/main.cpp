@@ -74,6 +74,8 @@ struct Psb2Client {
     std::vector<StationRouteView> station_routes;
     std::vector<StationTrackNode> station_track_nodes;
     std::string station_error;
+    std::string requested_station;
+    bool station_request_pending = false;
     bool connected = false;
 
     void select_station() {
@@ -83,8 +85,11 @@ struct Psb2Client {
         writer.text_u32(openrts::net::from_utf8(name));
         if (!connection.send(static_cast<std::uint16_t>(openrts::net::Package::ec_station_select), writer.data())) {
             station_error = "Не вдалося надіслати запит станції.";
+            station_request_pending = false;
             return;
         }
+        requested_station = name;
+        station_request_pending = true;
         detail_station.clear();
         station_points.clear();
         station_routes.clear();
@@ -116,6 +121,13 @@ struct Psb2Client {
             return;
         }
         connected = true;
+        detail_station.clear();
+        station_points.clear();
+        station_routes.clear();
+        station_track_nodes.clear();
+        station_request_pending = false;
+        requested_station.clear();
+        station_error.clear();
         status = "Підключено до " + std::string(address.data()) +
                  " · протокол " + std::to_string(result.protocol);
         server_description = openrts::net::to_utf8(result.reply->description);
@@ -175,14 +187,12 @@ struct Psb2Client {
                     stations = std::move(names);
                     station_route_counts = std::move(route_counts);
                     if (selected_station >= static_cast<int>(stations.size())) selected_station = -1;
-                    // The first station is selected by the UI by default. Request
-                    // its detail here as well: setting Combo's index to zero does
-                    // not generate an ImGui change event, so a single-station
-                    // route otherwise remains on the empty screen until the
-                    // dispatcher presses the separate Open button.
-                    if (selected_station < 0 && !stations.empty()) {
-                        selected_station = 0;
-                        select_station();
+                    if (selected_station < 0 && !stations.empty()) selected_station = 0;
+                    // Re-request after reconnects and station-list refreshes,
+                    // but never flood the server while one request is pending.
+                    if (selected_station >= 0 && !stations.empty()) {
+                        const auto& selected = stations[static_cast<std::size_t>(selected_station)];
+                        if (!station_request_pending && detail_station != selected) select_station();
                     }
                 }
             } else if (packet.id == static_cast<std::uint16_t>(openrts::net::Package::ec_station_detail)) {
@@ -277,6 +287,8 @@ struct Psb2Client {
                 }
                 if (reader.ok() && reader.at_end()) {
                     detail_station = name;
+                    station_request_pending = false;
+                    requested_station.clear();
                     station_points = std::move(points);
                     station_routes = std::move(routes);
                     station_track_nodes = std::move(track_nodes);
@@ -285,6 +297,8 @@ struct Psb2Client {
                            " маршрутних точок, " + std::to_string(station_routes.size()) + " маршрутів, " +
                            std::to_string(station_track_nodes.size()) + " вузлів колійної мережі.");
                 } else {
+                    station_request_pending = false;
+                    requested_station.clear();
                     station_error = "Помилка формату відповіді сервера (пакет інфраструктури обрізаний або має іншу структуру).";
                     append(station_error);
                 }
@@ -331,6 +345,7 @@ void draw_connection(Psb2Client& client) {
             ImGui::SameLine();
             if (ImGui::Button("Відкрити станцію")) client.select_station();
             if (!client.station_error.empty()) ImGui::TextWrapped("%s", client.station_error.c_str());
+            if (client.station_request_pending) ImGui::TextDisabled("Очікування відповіді сервера для станції: %s", client.requested_station.c_str());
             if (!client.detail_station.empty()) {
                 ImGui::Separator();
                 ImGui::Text("Інфраструктура станції: %s", client.detail_station.c_str());
