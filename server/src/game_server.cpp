@@ -3891,6 +3891,48 @@ void GameServer::handle_package(const ConnectionId connection, const std::uint16
         return;
     }
 
+    if (id == P(Package::ec_station_select)) {
+        if (!user->console || !impl.station_routes) return;
+        net::WireReader request(body);
+        const auto station = net::to_utf8(request.text_u32());
+        if (!request.ok() || !request.at_end() || station.empty()) return;
+        net::WireWriter reply;
+        reply.u8(1);
+        reply.text_u32(net::from_utf8(station));
+        const auto& points = impl.station_routes->points();
+        std::uint32_t point_count = 0;
+        for (const auto& point : points) if (point.data && point.data->station == station) ++point_count;
+        reply.u32(point_count);
+        for (const auto& point : points) {
+            if (!point.data || point.data->station != station) continue;
+            reply.text_u32(net::from_utf8(point.data->name));
+            reply.u32(point.data->type);
+            reply.u32(point.data->flags);
+            reply.u8(point.place1 ? 1 : 0);
+            if (point.place1) { reply.u32(point.place1->node); reply.f32(static_cast<float>(point.place1->offset)); }
+            reply.u8(point.place2 ? 1 : 0);
+            if (point.place2) { reply.u32(point.place2->node); reply.f32(static_cast<float>(point.place2->offset)); }
+        }
+        const auto& routes = impl.station_routes->routes();
+        std::uint32_t route_count = 0;
+        for (const auto& route : routes) if (route.data && route.data->station == station) ++route_count;
+        reply.u32(route_count);
+        for (const auto& route : routes) {
+            if (!route.data || route.data->station != station) continue;
+            reply.u32(route.data->id);
+            reply.text_u32(net::from_utf8(route.data->name));
+            reply.text_u32(net::from_utf8(route.data->start));
+            reply.text_u32(net::from_utf8(route.data->end));
+            reply.u32(route.data->flags);
+            reply.u8(route.start ? 1 : 0);
+            reply.u8(route.end ? 1 : 0);
+        }
+        send_to(*user, framed(P(Package::ec_station_detail), reply.data()));
+        impl.note(trf("EC: station %s sent to %s (%u points, %u routes)", station.c_str(),
+                      utf8(user->nick).c_str(), static_cast<unsigned>(point_count), static_cast<unsigned>(route_count)));
+        return;
+    }
+
     if (id == P(Package::console_place)) {
         if (!user->console) return;
         const auto place = net::decode_console_place(body);
