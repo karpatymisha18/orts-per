@@ -40,8 +40,18 @@ ImU32 track_color(TrackState) {
     return IM_COL32(155, 160, 162, 255);
 }
 
-bool contains_id(const std::vector<std::string>& ids, std::string_view id) {
-    return std::find(ids.begin(), ids.end(), id) != ids.end();
+bool physical_direction_proved(
+    const std::vector<TrackDirectionRequirement>& requirements,
+    const StationSnapshot& snapshot) {
+    // Empty or incomplete topology data must never create a permissive lamp.
+    if (requirements.empty()) return false;
+    for (const auto& requirement : requirements) {
+        if (requirement.required != TurnoutPosition::plus &&
+            requirement.required != TurnoutPosition::minus) return false;
+        const auto* turnout = find_turnout(snapshot, requirement.turnout_id);
+        if (!turnout || turnout->actual != requirement.required) return false;
+    }
+    return true;
 }
 
 bool route_lamp_ready(const RouteCandidate& route, const RouteEvaluation& e) {
@@ -58,6 +68,8 @@ void draw_track_lamp(ImDrawList* draw, ImVec2 center, bool lit, ImU32 color, flo
     draw->AddCircleFilled(center, radius, lit ? color : IM_COL32(42, 44, 45, 255));
     draw->AddCircle(center, radius, IM_COL32(22, 23, 24, 255), 16, 1.0f);
 }
+
+const TurnoutView* find_turnout(const StationSnapshot& snapshot, std::string_view id);
 
 const TurnoutView* find_turnout(const StationSnapshot& snapshot, std::string_view id) {
     const auto it = std::find_if(snapshot.turnouts.begin(), snapshot.turnouts.end(),
@@ -143,32 +155,13 @@ void draw_station_diagram(const StationSnapshot& snapshot, PanelState& panel,
         const auto along = [&](float distance) {
             return ImVec2(mid.x + axis.x * distance, mid.y + axis.y * distance);
         };
-        bool route_from_left = false;
-        bool route_from_right = false;
-        if (snapshot.interlocking_state_known && snapshot.interlocking_healthy && !snapshot.panel_fault) {
-            for (const auto& active_route : snapshot.routes) {
-                if (!active_route.locked || !contains_id(active_route.track_circuits, track.id)) continue;
-                // A route repeater indicates the established route, not
-                // whether its entry signal has already been cleared. Keep it
-                // steady while the route is locked and every turnout is
-                // physically proved in the required position.
-                const auto signal = std::find_if(snapshot.signals.begin(), snapshot.signals.end(),
-                    [&](const SignalView& value) { return value.id == active_route.start_signal; });
-                if (signal == snapshot.signals.end()) continue;
-                bool switches_correct = true;
-                for (const auto& requirement : active_route.turnouts) {
-                    const auto* turnout = find_turnout(snapshot, requirement.turnout_id);
-                    if (!turnout || turnout->actual != requirement.required) {
-                        switches_correct = false;
-                        break;
-                    }
-                }
-                if (!switches_correct) continue;
-                const float projection = (signal->x - mid.x) * axis.x + (signal->y - mid.y) * axis.y;
-                if (projection < -1.0f) route_from_left = true;
-                else if (projection > 1.0f) route_from_right = true;
-            }
-        }
+        // Direction repeaters are independent of EC route selection/locking,
+        // signal aspects and interlocking route evaluation. They are lit only
+        // when every turnout physically assigned to that track direction is
+        // proved in its required position. Moving, unknown, faulted or missing
+        // turnout feedback therefore fails dark.
+        const bool route_from_left = physical_direction_proved(track.from_left_turnouts, snapshot);
+        const bool route_from_right = physical_direction_proved(track.from_right_turnouts, snapshot);
         constexpr float lamp_radius = 4.0f;
         draw_track_lamp(draw, along(-9.0f), route_from_left,
                         IM_COL32(247, 195, 38, 255), lamp_radius);
