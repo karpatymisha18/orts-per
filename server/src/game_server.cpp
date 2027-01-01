@@ -3897,8 +3897,19 @@ void GameServer::handle_package(const ConnectionId connection, const std::uint16
         const auto station = net::to_utf8(request.text_u32());
         if (!request.ok() || !request.at_end() || station.empty()) return;
         const auto known_stations = impl.station_routes->stations();
+        const auto normalized_station = [](std::string_view value) {
+            while (!value.empty() && std::isspace(static_cast<unsigned char>(value.front()))) value.remove_prefix(1);
+            while (!value.empty() && std::isspace(static_cast<unsigned char>(value.back()))) value.remove_suffix(1);
+            std::string result(value);
+            std::transform(result.begin(), result.end(), result.begin(),
+                [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            return result;
+        };
+        const auto same_station = [&](std::string_view candidate) {
+            return normalized_station(candidate) == normalized_station(station);
+        };
         const bool station_exists = std::any_of(known_stations.begin(), known_stations.end(),
-            [&](const auto& entry) { return entry.first == station; });
+            [&](const auto& entry) { return same_station(entry.first); });
         net::WireWriter reply;
         reply.u8(station_exists ? 1 : 0);
         reply.text_u32(net::from_utf8(station));
@@ -3907,7 +3918,7 @@ void GameServer::handle_package(const ConnectionId connection, const std::uint16
         for (const auto& point : points) if (point.data && point.data->station == station) ++point_count;
         reply.u32(point_count);
         for (const auto& point : points) {
-            if (!point.data || point.data->station != station) continue;
+            if (!point.data || !same_station(point.data->station)) continue;
             reply.text_u32(net::from_utf8(point.data->name));
             reply.u32(point.data->type);
             reply.u32(point.data->flags);
@@ -3921,7 +3932,7 @@ void GameServer::handle_package(const ConnectionId connection, const std::uint16
         for (const auto& route : routes) if (route.data && route.data->station == station) ++route_count;
         reply.u32(route_count);
         for (const auto& route : routes) {
-            if (!route.data || route.data->station != station) continue;
+            if (!route.data || !same_station(route.data->station)) continue;
             reply.u32(route.data->id);
             reply.text_u32(net::from_utf8(route.data->name));
             reply.text_u32(net::from_utf8(route.data->start));
@@ -3960,21 +3971,18 @@ void GameServer::handle_package(const ConnectionId connection, const std::uint16
         // bindings as anchors. Ignore surrounding whitespace because some route
         // databases preserve it in platform station names.
         const auto& database_items = impl.network.database().items;
-        const auto same_station = [&](std::string_view candidate) {
-            const auto trim = [](std::string_view value) {
-                while (!value.empty() && std::isspace(static_cast<unsigned char>(value.front()))) value.remove_prefix(1);
-                while (!value.empty() && std::isspace(static_cast<unsigned char>(value.back()))) value.remove_suffix(1);
-                return value;
-            };
-            return trim(candidate) == trim(station);
-        };
-        for (std::uint32_t node_id = 1; node_id < impl.network.node_count(); ++node_id) {
-            const auto* node = impl.network.node(node_id);
-            if (!node) continue;
-            const bool belongs_to_station = std::any_of(node->items.begin(), node->items.end(),
-                [&](const auto& placed) {
-                    return placed.item < database_items.size()
-                        && same_station(database_items[placed.item].station);
+        // Use the parsed TDB node/item references directly. This avoids
+        // depending on the runtime node's auxiliary item cache and keeps the
+        // station-to-track binding tied to the source database.
+        const auto& database_nodes = impl.network.database().nodes;
+        for (std::uint32_t node_id = 1; node_id < database_nodes.size(); ++node_id) {
+            const auto& source_node = database_nodes[node_id];
+            if (source_node.index != node_id || source_node.kind != formats::TrackNodeKind::vector) continue;
+            const bool belongs_to_station = std::any_of(source_node.items.begin(), source_node.items.end(),
+                [&](const std::uint32_t item_id) {
+                    if (item_id >= database_items.size()) return false;
+                    const auto& item = database_items[item_id];
+                    return item.kind == formats::TrackItemKind::platform && same_station(item.station);
                 });
             if (belongs_to_station) station_nodes.insert(node_id);
         }
