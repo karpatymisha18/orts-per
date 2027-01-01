@@ -398,7 +398,8 @@ void draw_connection(Psb2Client& client) {
                                                 item.kind == 3 || item.kind == 4 ? IM_COL32(100, 180, 230, 255) :
                                                 item.kind == 5 ? IM_COL32(235, 190, 70, 255) : IM_COL32(190, 190, 190, 255);
                             draw->AddCircleFilled(*p, 4.0f, color);
-                            if (!item.name.empty()) draw->AddText(ImVec2(p->x + 5.0f, p->y - 12.0f), color, item.name.c_str());
+                            if (!item.name.empty()) draw->AddText(ImGui::GetFont(), ImGui::GetFontSize(),
+                                          ImVec2(p->x + 5.0f, p->y - 12.0f), color, item.name.c_str());
                         }
                     }
                     for (const auto& point : client.station_points) {
@@ -409,7 +410,9 @@ void draw_connection(Psb2Client& client) {
                             const auto p = locate(*node, offset);
                             if (!p) return;
                             draw->AddCircle(*p, 6.0f, IM_COL32(90, 220, 140, 255), 0, 2.0f);
-                            draw->AddText(ImVec2(p->x + 7.0f, p->y + 4.0f), IM_COL32(140, 235, 175, 255), point.name.c_str());
+                            draw->AddText(ImGui::GetFont(), ImGui::GetFontSize(),
+                                          ImVec2(p->x + 7.0f, p->y + 4.0f),
+                                          IM_COL32(140, 235, 175, 255), point.name.c_str());
                         };
                         if (point.has1) draw_point(point.node1, point.offset1);
                         if (point.has2) draw_point(point.node2, point.offset2);
