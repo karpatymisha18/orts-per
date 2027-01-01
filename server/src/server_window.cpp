@@ -3363,33 +3363,21 @@ private:
 
     void ec_window() {
         auto* host = s_.signalling_route();
-        if (!host) {
-            if (ImGui::Begin("Пульт ЕЦ ПСБ-2###ec_station_picker", &ec_panel_open_)) {
-                ImGui::TextWrapped("%s", tr("Для роботи ПСБ-2 увімкніть серверне блокування маршруту (--signalling-route)."));
-            }
-            ImGui::End();
-            return;
-        }
-        const auto& stations = host->line().infra->stations;
-        if (stations.empty()) return;
-        ec_station_index_ = std::clamp(ec_station_index_, 0, static_cast<int>(stations.size() - 1));
-        if (ImGui::Begin("ЕЦ · вибір станції###ec_station_picker", &ec_panel_open_)) {
-            std::vector<const char*> names;
-            names.reserve(stations.size());
-            for (const auto& station : stations) names.push_back(station.name.c_str());
-            if (ImGui::Combo(tr("Станція"), &ec_station_index_, names.data(), static_cast<int>(names.size()))) {
-                ec_panel_state_ = {};
-                ec_last_station_index_ = ec_station_index_;
+        std::vector<std::string> station_names;
+        ec::StationSnapshot snapshot;
+        if (host) {
+            const auto& stations = host->line().infra->stations;
+            station_names.reserve(stations.size());
+            for (const auto& station : stations) station_names.push_back(station.name);
+            if (!stations.empty()) {
+                ec_station_index_ = std::clamp(ec_station_index_, 0, static_cast<int>(stations.size()) - 1);
+                if (ec_last_station_index_ != ec_station_index_) { ec_panel_state_ = {}; ec_last_station_index_ = ec_station_index_; }
+                snapshot = ec_station_snapshot(*host, static_cast<std::size_t>(ec_station_index_));
             }
         }
-        ImGui::End();
-        if (!ec_panel_open_) return;
-        if (ec_last_station_index_ != ec_station_index_) {
-            ec_panel_state_ = {};
-            ec_last_station_index_ = ec_station_index_;
-        }
-        const auto snapshot = ec_station_snapshot(*host, static_cast<std::size_t>(ec_station_index_));
-        ec::draw_psb2_panel(ec_panel_state_, snapshot, &ec_panel_open_);
+        ec::draw_psb2_panel(ec_panel_state_, snapshot, &ec_panel_open_, &station_names, &ec_station_index_);
+        if (ec_last_station_index_ != ec_station_index_) { ec_panel_state_ = {}; ec_last_station_index_ = ec_station_index_; }
+        if (!host) return;
         const auto commands = ec_panel_state_.commands;
         for (const auto& command : commands) {
             const auto id = static_cast<std::uint32_t>(std::strtoul(command.object_id.c_str(), nullptr, 10));
@@ -3399,9 +3387,7 @@ private:
             case ec::PanelCommandKind::cancel_route: answer = host->cancel_route(id); break;
             case ec::PanelCommandKind::throw_turnout_plus: answer = host->throw_switch(id, false); break;
             case ec::PanelCommandKind::throw_turnout_minus: answer = host->throw_switch(id, true); break;
-            case ec::PanelCommandKind::artificial_release:
-                answer = tr("Штучне розмикання потребує окремого відповідального підтвердження.");
-                break;
+            case ec::PanelCommandKind::artificial_release: answer = tr("Штучне розмикання потребує окремого відповідального підтвердження."); break;
             }
             if (!answer.empty()) log(answer);
         }
