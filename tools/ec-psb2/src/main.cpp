@@ -20,6 +20,18 @@
 
 namespace {
 
+struct StationPointView {
+    std::string name;
+    std::uint32_t type{}, flags{}, node1{}, node2{};
+    float offset1{}, offset2{};
+    bool has1{}, has2{};
+};
+struct StationRouteView {
+    std::uint32_t id{}, flags{};
+    std::string name, start, end;
+    bool laid_start{}, laid_end{};
+};
+
 struct Psb2Client {
     openrts::net::RtsConnection connection;
     std::array<char, 128> address{};
@@ -33,7 +45,27 @@ struct Psb2Client {
     std::vector<std::string> stations;
     std::vector<std::uint32_t> station_route_counts;
     int selected_station = -1;
+    std::string detail_station;
+    std::vector<StationPointView> station_points;
+    std::vector<StationRouteView> station_routes;
+    std::string station_error;
     bool connected = false;
+
+    void select_station() {
+        if (!connected || selected_station < 0 || selected_station >= static_cast<int>(stations.size())) return;
+        const auto& name = stations[static_cast<std::size_t>(selected_station)];
+        openrts::net::WireWriter writer;
+        writer.text_u32(openrts::net::from_utf8(name));
+        if (!connection.send(static_cast<std::uint16_t>(openrts::net::Package::ec_station_select), writer.data())) {
+            station_error = "Не вдалося надіслати запит станції.";
+            return;
+        }
+        detail_station.clear();
+        station_points.clear();
+        station_routes.clear();
+        station_error = "Завантаження інфраструктури станції…";
+        append("Запит інфраструктури станції: " + name);
+    }
 
     Psb2Client() {
         std::snprintf(address.data(), address.size(), "%s", "127.0.0.1:800");
@@ -118,6 +150,46 @@ struct Psb2Client {
                     station_route_counts = std::move(route_counts);
                     if (selected_station >= static_cast<int>(stations.size())) selected_station = -1;
                 }
+            } else if (packet.id == static_cast<std::uint16_t>(openrts::net::Package::ec_station_detail)) {
+                openrts::net::WireReader reader(packet.body);
+                const auto ok = reader.u8();
+                const auto name = openrts::net::to_utf8(reader.text_u32());
+                const auto point_count = reader.u32();
+                if (point_count > 100000) continue;
+                std::vector<StationPointView> points;
+                for (std::uint32_t i = 0; i < point_count && reader.ok(); ++i) {
+                    StationPointView point;
+                    point.name = openrts::net::to_utf8(reader.text_u32());
+                    point.type = reader.u32();
+                    point.flags = reader.u32();
+                    point.has1 = reader.u8() != 0;
+                    if (point.has1) { point.node1 = reader.u32(); point.offset1 = reader.f32(); }
+                    point.has2 = reader.u8() != 0;
+                    if (point.has2) { point.node2 = reader.u32(); point.offset2 = reader.f32(); }
+                    points.push_back(std::move(point));
+                }
+                const auto route_count = reader.u32();
+                if (route_count > 100000) continue;
+                std::vector<StationRouteView> routes;
+                for (std::uint32_t i = 0; i < route_count && reader.ok(); ++i) {
+                    StationRouteView route;
+                    route.id = reader.u32();
+                    route.name = openrts::net::to_utf8(reader.text_u32());
+                    route.start = openrts::net::to_utf8(reader.text_u32());
+                    route.end = openrts::net::to_utf8(reader.text_u32());
+                    route.flags = reader.u32();
+                    route.laid_start = reader.u8() != 0;
+                    route.laid_end = reader.u8() != 0;
+                    routes.push_back(std::move(route));
+                }
+                if (reader.ok() && reader.at_end()) {
+                    detail_station = name;
+                    station_points = std::move(points);
+                    station_routes = std::move(routes);
+                    station_error = ok ? "" : "Сервер не знайшов станцію.";
+                    append("Отримано інфраструктуру " + name + ": " + std::to_string(station_points.size()) +
+                           " маршрутних точок, " + std::to_string(station_routes.size()) + " маршрутів.");
+                } else station_error = "Помилка формату відповіді сервера.";
             } else if (packet.id == static_cast<std::uint16_t>(openrts::net::Package::server_down)) {
                 connected = false;
                 status = "Сервер завершив з'єднання";
@@ -156,11 +228,49 @@ void draw_connection(Psb2Client& client) {
             labels.reserve(client.stations.size());
             for (const auto& name : client.stations) labels.push_back(name.c_str());
             if (client.selected_station < 0) client.selected_station = 0;
-            if (ImGui::Combo("Станція", &client.selected_station, labels.data(), static_cast<int>(labels.size()))) {
-                client.append("Вибрано станцію: " + client.stations[static_cast<std::size_t>(client.selected_station)]);
+            if (ImGui::Combo("Станція", &client.selected_station, labels.data(), static_cast<int>(labels.size())))
+                client.select_station();
+            ImGui::SameLine();
+            if (ImGui::Button("Відкрити станцію")) client.select_station();
+            if (!client.station_error.empty()) ImGui::TextWrapped("%s", client.station_error.c_str());
+            if (!client.detail_station.empty()) {
+                ImGui::Separator();
+                ImGui::Text("Інфраструктура станції: %s", client.detail_station.c_str());
+                ImGui::Text("Маршрутних точок: %zu · маршрутів: %zu", client.station_points.size(), client.station_routes.size());
+                if (ImGui::BeginTable("##ec_station_points", 4, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY,
+                                      ImVec2(0.0f, 190.0f))) {
+                    ImGui::TableSetupColumn("Точка");
+                    ImGui::TableSetupColumn("Тип / прапорці");
+                    ImGui::TableSetupColumn("Позиція 1");
+                    ImGui::TableSetupColumn("Позиція 2");
+                    ImGui::TableHeadersRow();
+                    for (const auto& point : client.station_points) {
+                        ImGui::TableNextRow();
+                        ImGui::TableNextColumn(); ImGui::TextUnformatted(point.name.c_str());
+                        ImGui::TableNextColumn(); ImGui::Text("%u / %u", point.type, point.flags);
+                        ImGui::TableNextColumn(); if (point.has1) ImGui::Text("вузол %u · %.1f м", point.node1, point.offset1); else ImGui::TextDisabled("—");
+                        ImGui::TableNextColumn(); if (point.has2) ImGui::Text("вузол %u · %.1f м", point.node2, point.offset2); else ImGui::TextDisabled("—");
+                    }
+                    ImGui::EndTable();
+                }
+                if (ImGui::BeginTable("##ec_station_routes", 4, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY,
+                                      ImVec2(0.0f, 190.0f))) {
+                    ImGui::TableSetupColumn("№");
+                    ImGui::TableSetupColumn("Маршрут");
+                    ImGui::TableSetupColumn("Початок → кінець");
+                    ImGui::TableSetupColumn("Прокладення");
+                    ImGui::TableHeadersRow();
+                    for (const auto& route : client.station_routes) {
+                        ImGui::TableNextRow();
+                        ImGui::TableNextColumn(); ImGui::Text("%u", route.id);
+                        ImGui::TableNextColumn(); ImGui::TextUnformatted(route.name.c_str());
+                        ImGui::TableNextColumn(); ImGui::Text("%s → %s", route.start.c_str(), route.end.c_str());
+                        ImGui::TableNextColumn(); ImGui::Text("%s / %s", route.laid_start ? "прямий" : "немає прямого",
+                                                               route.laid_end ? "зворотний" : "немає зворотного");
+                    }
+                    ImGui::EndTable();
+                }
             }
-            if (client.selected_station >= 0 && client.selected_station < static_cast<int>(client.station_route_counts.size()))
-                ImGui::Text("Станційних маршрутів у базі: %u", client.station_route_counts[static_cast<std::size_t>(client.selected_station)]);
         }
     }
     ImGui::Separator();
