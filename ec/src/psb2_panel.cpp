@@ -40,6 +40,8 @@ ImU32 track_color(TrackState) {
     return IM_COL32(155, 160, 162, 255);
 }
 
+const TurnoutView* find_turnout(const StationSnapshot& snapshot, std::string_view id);
+
 bool physical_direction_proved(
     const std::vector<TrackDirectionRequirement>& requirements,
     const StationSnapshot& snapshot) {
@@ -68,8 +70,6 @@ void draw_track_lamp(ImDrawList* draw, ImVec2 center, bool lit, ImU32 color, flo
     draw->AddCircleFilled(center, radius, lit ? color : IM_COL32(42, 44, 45, 255));
     draw->AddCircle(center, radius, IM_COL32(22, 23, 24, 255), 16, 1.0f);
 }
-
-const TurnoutView* find_turnout(const StationSnapshot& snapshot, std::string_view id);
 
 const TurnoutView* find_turnout(const StationSnapshot& snapshot, std::string_view id) {
     const auto it = std::find_if(snapshot.turnouts.begin(), snapshot.turnouts.end(),
