@@ -901,8 +901,8 @@ void World::Impl::conditions(const Command& command, std::vector<Reason>& reason
                     beyond_obstacles(in.at(inst->route), inst->id, reasons); // the last consent: the move is let out with it
             },
             [&](const NabArrival& c) {
-                if (c.entry == SignalId::none || ix(c.entry) >= in.signals.size() || ix(c.entry) >= nab_sections.size() ||
-                    in.at(c.entry).kind != SignalKind::entry || nab_sections[ix(c.entry)].first == SectionId::none) {
+                if (c.entry == SignalId::none || ix(c.entry) >= in.signals.size() ||
+                    in.at(c.entry).kind != SignalKind::entry) {
                     reasons.push_back(reason(ReasonCode::not_built));
                     return;
                 }
