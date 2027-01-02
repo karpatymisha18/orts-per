@@ -16,7 +16,7 @@ public:
         bool newly_proved = false;
     };
 
-    [[nodiscard]] Update observe(bool first_occupied, bool second_occupied, bool pedal_seen = true) noexcept;
+    [[nodiscard]] Update observe(bool first_occupied, bool second_occupied) noexcept;
     void reset() noexcept;
     [[nodiscard]] Phase phase() const noexcept { return phase_; }
     [[nodiscard]] bool arrival_proved() const noexcept { return phase_ == Phase::proved; }
