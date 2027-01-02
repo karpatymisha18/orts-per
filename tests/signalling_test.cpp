@@ -189,6 +189,9 @@ void test_nab_world_integration() {
     tick_with({});
     check(!world.state().signals[0].arrival_proved, "НДП/ЧДП sends the arrival block signal and clears ФП");
 
+    // The sealed artificial proving is a station command and must not depend
+    // on manually configured or currently bound arrival circuit IDs.
+    world.set_nab_detectors({});
     Command artificial;
     artificial.id = 2;
     artificial.actor.role = Role::server;
