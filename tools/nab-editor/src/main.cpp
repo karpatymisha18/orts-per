@@ -275,27 +275,8 @@ struct NabEditorApp {
 
     bool save() {
         if (!loaded || !changed) return true;
-        // Refuse to write an incomplete НАБ configuration. A half-configured
-        // detector must never be mistaken for a working arrival interlocking.
-        for (const auto& block : database.block_systems) {
-            if (block.system != 1) continue;
-            const auto check_direction = [&](const std::string& from, const std::string& to) {
-                const auto found = std::find_if(database.nab_directions.begin(), database.nab_directions.end(), [&](const auto& d) {
-                    return setting_key(d.station_from) == setting_key(from) &&
-                           setting_key(d.station_to) == setting_key(to) &&
-                           setting_key(d.track) == setting_key(block.track);
-                });
-                if (found == database.nab_directions.end()) return false;
-                return !found->entry_signal.empty() && !found->exit_signal.empty() &&
-                       found->first_circuit != 0xFFFFFFFFu && found->second_circuit != 0xFFFFFFFFu &&
-                       found->first_circuit != found->second_circuit;
-            };
-            if (!check_direction(block.station_a, block.station_b) ||
-                !check_direction(block.station_b, block.station_a)) {
-                error = "НАБ не збережено: для обох напрямків потрібні вхідний/вихідний сигнали та два різні рейкові кола.";
-                return false;
-            }
-        }
+        // Arrival detection uses the server's route topology; the editor does not
+        // require manual 1ІД/2ІД circuit IDs.
         std::string why;
         const auto bytes = openrts::formats::write_route_database(original, database, why);
         if (bytes.empty()) { error = "Не вдалося сформувати .rtsdb: " + why; return false; }
@@ -826,16 +807,12 @@ struct NabEditorApp {
             }
             static char entry[2][128]{}, exit_signal[2][128]{};
             static char editor_key[2][512]{};
-            static std::uint32_t first[2]{0xFFFFFFFFu, 0xFFFFFFFFu};
-            static std::uint32_t second[2]{0xFFFFFFFFu, 0xFFFFFFFFu};
-            if (ImGui::BeginTable("nab_direction_settings", 6,
+            if (ImGui::BeginTable("nab_direction_settings", 4,
                     ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable |
-                    ImGuiTableFlags_ScrollX | ImGuiTableFlags_SizingStretchProp)) {
+                    ImGuiTableFlags_SizingStretchProp)) {
                 ImGui::TableSetupColumn("Напрямок", ImGuiTableColumnFlags_WidthStretch, 1.2f);
                 ImGui::TableSetupColumn("Вхідний сигнал", ImGuiTableColumnFlags_WidthStretch, 1.0f);
                 ImGui::TableSetupColumn("Вихідний сигнал", ImGuiTableColumnFlags_WidthStretch, 1.0f);
-                ImGui::TableSetupColumn("1ІД · ID кола", ImGuiTableColumnFlags_WidthFixed, 112.0f);
-                ImGui::TableSetupColumn("2ІД · ID кола", ImGuiTableColumnFlags_WidthFixed, 112.0f);
                 ImGui::TableSetupColumn("Стан", ImGuiTableColumnFlags_WidthFixed, 112.0f);
                 ImGui::TableHeadersRow();
                 for (std::size_t d = 0; d < 2; ++d) {
@@ -846,8 +823,6 @@ struct NabEditorApp {
                         std::snprintf(editor_key[d], sizeof(editor_key[d]), "%s", key);
                         std::snprintf(entry[d], sizeof(entry[d]), "%s", config.entry_signal.c_str());
                         std::snprintf(exit_signal[d], sizeof(exit_signal[d]), "%s", config.exit_signal.c_str());
-                        first[d] = config.first_circuit;
-                        second[d] = config.second_circuit;
                     }
                     bool edited = false;
                     ImGui::PushID(static_cast<int>(d));
@@ -862,22 +837,12 @@ struct NabEditorApp {
                     ImGui::SetNextItemWidth(-1.0f);
                     edited |= ImGui::InputText("##exit", exit_signal[d], sizeof(exit_signal[d]));
                     ImGui::TableNextColumn();
-                    ImGui::SetNextItemWidth(-1.0f);
-                    edited |= ImGui::InputScalar("##first", ImGuiDataType_U32, &first[d], nullptr, nullptr, "%08X");
-                    ImGui::TableNextColumn();
-                    ImGui::SetNextItemWidth(-1.0f);
-                    edited |= ImGui::InputScalar("##second", ImGuiDataType_U32, &second[d], nullptr, nullptr, "%08X");
-                    ImGui::TableNextColumn();
                     if (edited) {
                         config.entry_signal = entry[d];
                         config.exit_signal = exit_signal[d];
-                        config.first_circuit = first[d];
-                        config.second_circuit = second[d];
                         changed = true;
                     }
-                    const bool valid = !config.entry_signal.empty() && !config.exit_signal.empty() &&
-                        config.first_circuit != 0xFFFFFFFFu && config.second_circuit != 0xFFFFFFFFu &&
-                        config.first_circuit != config.second_circuit;
+                    const bool valid = !config.entry_signal.empty() && !config.exit_signal.empty();
                     ImGui::TextColored(valid ? ImVec4(0.35f, 0.85f, 0.48f, 1.0f)
                                               : ImVec4(1.0f, 0.68f, 0.25f, 1.0f),
                                        valid ? "Заповнено" : "Не повністю");
@@ -885,7 +850,7 @@ struct NabEditorApp {
                 }
                 ImGui::EndTable();
             }
-            ImGui::TextWrapped("ID вводяться у шістнадцятковому форматі (TrItem ID з TDB); FFFFFFFF — об'єкт не задано. Для ФП використовується послідовність 1ІД → 1ІД+2ІД → тільки 2ІД. Педаль не потрібна; заповніть обидва напрямки.");
+            ImGui::TextWrapped("Для прибуття редактору не потрібно задавати ID рейкових кіл або педалі. Послідовність проходження визначається автоматично за колійною топологією маршруту RTS.");
         }
         ImGui::Text("Легенда: зелений — АБ за маршрутом; синій — примусово АБ; жовтий — НАБ; * — ручне налаштування.");
         ImGui::Text("Після збереження перезапустіть сервер або перебудуйте лінію, щоб застосувати зміни.");
