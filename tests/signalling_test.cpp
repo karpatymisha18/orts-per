@@ -157,10 +157,8 @@ void test_nab_world_integration() {
     tick_with({1, 0});
     check(!world.state().signals[0].arrival_proved, "overlap alone does not set ФП");
     tick_with({0});
-    check(!world.state().signals[0].arrival_proved, "the three circuit tacts without the physical arrival pedal do not set ФП");
-    tick_with({0}, true); // the separately detected physical pedal event
-    check(world.state().signals[0].arrival_pedal_seen, "the real arrival pedal is latched by the server");
-    check(world.state().signals[0].arrival_proved, "the real third tact and arrival pedal set server ФП");
+    check(world.state().signals[0].arrival_proved, "the three circuit tacts set ФП without a physical arrival pedal");
+    check(!world.state().signals[0].arrival_pedal_seen, "the НАБ arrival detector does not require or latch a physical pedal");
     check(mirror.state.signals[0].arrival_proved, "the real ФП state reaches the АРМ mirror");
     World restored(shared, game_settings(), 9);
     const auto load_error = restored.load(world.save());
@@ -215,7 +213,7 @@ void test_nab_world_integration() {
     world.submit(arrival);
     tick_with({});
     check(!world.state().signals[0].arrival_proved && !world.state().signals[0].arrival_pedal_seen,
-          "НДП/ЧДП resets an artificially set ФП and clears the pedal latch");
+          "НДП/ЧДП resets an artificially set ФП");
 
     Command nab_control;
     nab_control.actor.role = Role::server;
@@ -539,10 +537,10 @@ void test_nab_training_line(const std::shared_ptr<const sim::Line>& line) {
     const auto reception = arrival.command(arrival.route("Н", "IП"));
     check(reception.outcome == Outcome::done, "the НАБ training reception route opens: " + arrival.why(reception));
     arrival.run(1800);
-    check(arrival.st().signals[ix(entry)].arrival_pedal_seen,
-          "the trainer operates the physical НАБ pedal when train 301 crosses the entry point");
+    check(!arrival.st().signals[ix(entry)].arrival_pedal_seen,
+          "the trainer does not need a physical НАБ arrival pedal");
     check(arrival.st().signals[ix(entry)].arrival_proved,
-          "the trainer proves ФП from 1ІД/2ІД sequence plus the physical pedal");
+          "the trainer proves ФП from the 1ІД/2ІД three-tact sequence alone");
 
     const Route* straight = nullptr;
     RouteId straight_id = RouteId::none;
