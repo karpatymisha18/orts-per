@@ -40,6 +40,7 @@
 #include <imgui_impl_wgpu.h>
 
 #include <openrts/assets/route_content.hpp>
+#include <openrts/ec/psb2_panel.hpp>
 #include <openrts/net/placement.hpp>
 #include <openrts/core/core.hpp>
 #include <openrts/core/installation.hpp>
@@ -639,6 +640,7 @@ public:
         }
         ImGui::End();
         if (ponab_window_open_) ponab_window();
+        if (ec_panel_open_) ec_window();
         ++frames_;
         return running;
     }
@@ -786,6 +788,8 @@ private:
         if (ImGui::Checkbox(tr("Take new players"), &admit)) game.set_admit(admit);
         ImGui::SameLine();
         if (ImGui::Button(tr("ПОНАБ"))) ponab_window_open_ = !ponab_window_open_;
+        ImGui::SameLine();
+        if (ImGui::Button(tr("Пульт ЕЦ ПСБ-2"))) ec_panel_open_ = !ec_panel_open_;
         // The packet dump (packet_dump.hpp): every package, for taking a game
         // apart; its size while it writes.
         if (auto* dump = game.packet_dump()) {
@@ -3115,6 +3119,359 @@ private:
         if (ImGui::Button(tr("Protect train signals"))) crossings->block_protecting_signals(selected_crossing_uid_);
     }
 
+    ec::StationSnapshot ec_station_snapshot(const SignallingRouteHost& host, const std::size_t station_index) const {
+        ec::StationSnapshot out;
+        const auto& line = host.line();
+        const auto& in = *line.infra;
+        const auto& state = host.world().state();
+        if (station_index >= in.stations.size() || station_index >= line.diagrams.size()) return out;
+        const auto station_id = static_cast<sg::StationId>(station_index);
+        const auto& station = in.stations[station_index];
+        if (!line.diagrams[station_index].made) return out;
+        const auto& station_layout = line.diagrams[station_index].built.layout;
+        constexpr float scale = 25.0f;
+        const float left = static_cast<float>(station_layout.view[0]);
+        const float bottom = static_cast<float>(station_layout.view[1]);
+        const float right = static_cast<float>(station_layout.view[2]);
+        const float top = static_cast<float>(station_layout.view[3]);
+        // Start with the authored view, then expand it to include every
+        // track endpoint, switch glyph point and signal point. Some legacy
+        // station plans have stale view bounds, which used to clip valid rails.
+        float min_x = left, max_x = right, min_y = bottom, max_y = top;
+        const auto include_point = [&](const diagram::Point& p) {
+            min_x = std::min(min_x, static_cast<float>(p.x));
+            max_x = std::max(max_x, static_cast<float>(p.x));
+            min_y = std::min(min_y, static_cast<float>(p.y));
+            max_y = std::max(max_y, static_cast<float>(p.y));
+        };
+        for (const auto& piece : station_layout.tracks) { include_point(piece.a); include_point(piece.b); }
+        for (const auto& glyph : station_layout.switches) {
+            include_point(glyph.at); include_point(glyph.stem);
+            include_point(glyph.plus); include_point(glyph.minus);
+        }
+        for (const auto& glyph : station_layout.signals) include_point(glyph.at);
+        const float diagram_left = min_x, diagram_top = max_y;
+        const auto point = [&](const diagram::Point& p) {
+            return ImVec2(24.0f + (static_cast<float>(p.x) - diagram_left) * scale,
+                          24.0f + (diagram_top - static_cast<float>(p.y)) * scale);
+        };
+        out.diagram_width = std::max(520.0f, (max_x - min_x) * scale + 48.0f);
+        out.diagram_height = std::max(190.0f, (max_y - min_y) * scale + 48.0f);
+        out.interlocking_state_known = true;
+        out.interlocking_healthy = true;
+
+        // НАБ endpoints are station-specific: expose only tracks whose actual
+        // infrastructure declares semi-automatic block, with live relay state.
+        for (std::size_t si = 0; si < in.stretches.size() && si < state.stretches.size(); ++si) {
+            const auto& stretch = in.stretches[si];
+            const bool is_a = stretch.a == station_id;
+            const bool is_b = stretch.b == station_id;
+            if (!is_a && !is_b) continue;
+            for (std::size_t ti = 0; ti < stretch.tracks.size() && ti < state.stretches[si].size(); ++ti) {
+                const auto& track = stretch.tracks[ti];
+                if (track.block_system != sg::StretchBlockSystem::semi_automatic) continue;
+                const auto& live = state.stretches[si][ti];
+                ec::NabEndpointView endpoint;
+                endpoint.stretch = static_cast<std::uint32_t>(si);
+                endpoint.track = static_cast<std::uint8_t>(ti);
+                endpoint.station = static_cast<std::uint16_t>(station_index);
+                endpoint.stretch_name = stretch.name;
+                endpoint.track_name = track.name;
+                endpoint.consent = is_a ? live.nab_consent_b_to_a : live.nab_consent_a_to_b;
+                endpoint.call = is_a ? live.nab_call_a : live.nab_call_b;
+                endpoint.departed = is_a ? live.nab_departed_a_to_b : live.nab_departed_b_to_a;
+                endpoint.auxiliary_count = live.nab_aux_count;
+                bool free = true;
+                for (const auto section_id : track.sections) {
+                    if (section_id == sg::SectionId::none || sg::ix(section_id) >= state.sections.size() ||
+                        state.sections[sg::ix(section_id)].occupancy != sg::Occupancy::free) {
+                        free = false;
+                        break;
+                    }
+                }
+                endpoint.controllable = free && !track.sections.empty();
+                out.nab_endpoints.push_back(std::move(endpoint));
+            }
+        }
+
+        std::map<std::uint32_t, std::size_t> track_rows;
+        std::size_t unbound_piece_index = 0;
+        for (const auto& piece : station_layout.tracks) {
+            sg::SectionId section_id = in.section(station.name + ":" + piece.section);
+            if (section_id == sg::SectionId::none) section_id = in.section(piece.section);
+            if (section_id == sg::SectionId::none) {
+                for (std::size_t n = 0; n < in.sections.size(); ++n) {
+                    if (in.sections[n].station == station_id && in.sections[n].name == piece.section) {
+                        section_id = static_cast<sg::SectionId>(n);
+                        break;
+                    }
+                }
+            }
+            // Keep every authored diagram segment. A piece without a section
+            // binding is still real station geometry; it is drawn neutrally
+            // and deliberately has no occupancy/route repeater.
+            if (section_id == sg::SectionId::none || sg::ix(section_id) >= state.sections.size()) {
+                ec::TrackCircuitView view;
+                view.id = "diagram-unbound-" + std::to_string(unbound_piece_index++);
+                view.label = piece.section;
+                view.state = ec::TrackState::unknown;
+                const auto a = point(piece.a), b = point(piece.b);
+                view.x1 = a.x; view.x2 = b.x; view.y = a.y;
+                view.geometry.push_back({a.x, a.y, b.x, b.y});
+                out.tracks.push_back(std::move(view));
+                continue;
+            }
+            const auto key = static_cast<std::uint32_t>(section_id);
+            auto found = track_rows.find(key);
+            if (found == track_rows.end()) {
+                const auto& section = in.at(section_id);
+                ec::TrackCircuitView view;
+                view.id = std::to_string(key);
+                view.label = section.name;
+                const auto occupancy = state.sections[sg::ix(section_id)].occupancy;
+                view.state = occupancy == sg::Occupancy::free ? ec::TrackState::free
+                    : occupancy == sg::Occupancy::occupied ? ec::TrackState::occupied : ec::TrackState::unknown;
+                if (occupancy == sg::Occupancy::unknown) out.panel_fault = true;
+                out.tracks.push_back(std::move(view));
+                found = track_rows.emplace(key, out.tracks.size() - 1).first;
+            }
+            const auto a = point(piece.a), b = point(piece.b);
+            auto& view = out.tracks[found->second];
+            view.geometry.push_back({a.x, a.y, b.x, b.y});
+            if (view.geometry.size() == 1) {
+                view.x1 = a.x; view.y = a.y; view.x2 = b.x;
+            }
+        }
+
+        for (const auto section_id : station.sections) {
+            if (section_id == sg::SectionId::none || sg::ix(section_id) >= state.sections.size()) continue;
+            const auto key = static_cast<std::uint32_t>(section_id);
+            if (track_rows.contains(key)) continue;
+            const auto& section = in.at(section_id);
+            ec::TrackCircuitView view;
+            view.id = std::to_string(key);
+            view.label = section.name;
+            view.draw = false;
+            const auto occupancy = state.sections[sg::ix(section_id)].occupancy;
+            view.state = occupancy == sg::Occupancy::free ? ec::TrackState::free
+                : occupancy == sg::Occupancy::occupied ? ec::TrackState::occupied : ec::TrackState::unknown;
+            if (occupancy == sg::Occupancy::unknown) out.panel_fault = true;
+            track_rows.emplace(key, out.tracks.size());
+            out.tracks.push_back(std::move(view));
+        }
+
+        for (const auto route_id : station.routes) {
+            for (const auto section_id : in.at(route_id).sections) {
+                if (section_id == sg::SectionId::none || sg::ix(section_id) >= state.sections.size()) continue;
+                const auto key = static_cast<std::uint32_t>(section_id);
+                if (track_rows.contains(key)) continue;
+                const auto& section = in.at(section_id);
+                ec::TrackCircuitView view;
+                view.id = std::to_string(key);
+                view.label = section.name;
+                view.draw = false;
+                const auto occupancy = state.sections[sg::ix(section_id)].occupancy;
+                view.state = occupancy == sg::Occupancy::free ? ec::TrackState::free
+                    : occupancy == sg::Occupancy::occupied ? ec::TrackState::occupied : ec::TrackState::unknown;
+                if (occupancy == sg::Occupancy::unknown) out.panel_fault = true;
+                track_rows.emplace(key, out.tracks.size());
+                out.tracks.push_back(std::move(view));
+            }
+        }
+        std::set<std::uint32_t> shown_switches;
+        for (const auto& glyph : station_layout.switches) {
+            const auto switch_id = in.sw(station.name + ":" + glyph.number);
+            if (switch_id == sg::SwitchId::none || sg::ix(switch_id) >= state.switches.size()) continue;
+            shown_switches.insert(static_cast<std::uint32_t>(switch_id));
+            const auto& actual = state.switches[sg::ix(switch_id)];
+            ec::TurnoutView view;
+            view.id = std::to_string(sg::ix(switch_id));
+            view.label = glyph.number;
+            view.actual = actual.position == sg::Position::plus ? ec::TurnoutPosition::plus
+                : actual.position == sg::Position::minus ? ec::TurnoutPosition::minus
+                : actual.position == sg::Position::moving ? ec::TurnoutPosition::moving
+                : ec::TurnoutPosition::fault;
+            const auto root = point(glyph.at), stem = point(glyph.stem), plus = point(glyph.plus), minus = point(glyph.minus);
+            view.x = root.x; view.y = root.y;
+            view.stem = {stem.x, stem.y, root.x, root.y};
+            view.plus = {root.x, root.y, plus.x, plus.y};
+            view.minus = {root.x, root.y, minus.x, minus.y};
+            view.has_geometry = true;
+            view.controllable = actual.position != sg::Position::moving && actual.position != sg::Position::lost &&
+                actual.locked_by == sg::RouteInstanceId::none && !actual.blocked && !actual.local && !actual.run_through;
+            if (view.actual == ec::TurnoutPosition::fault) out.panel_fault = true;
+            out.turnouts.push_back(std::move(view));
+        }
+
+        for (const auto switch_id : station.switches) {
+            if (switch_id == sg::SwitchId::none || sg::ix(switch_id) >= state.switches.size() ||
+                shown_switches.contains(static_cast<std::uint32_t>(switch_id))) continue;
+            const auto& sw = in.at(switch_id);
+            const auto& actual = state.switches[sg::ix(switch_id)];
+            ec::TurnoutView view;
+            view.id = std::to_string(sg::ix(switch_id));
+            view.label = sw.number;
+            view.actual = actual.position == sg::Position::plus ? ec::TurnoutPosition::plus
+                : actual.position == sg::Position::minus ? ec::TurnoutPosition::minus
+                : actual.position == sg::Position::moving ? ec::TurnoutPosition::moving
+                : ec::TurnoutPosition::fault;
+            view.controllable = actual.position != sg::Position::moving && actual.position != sg::Position::lost &&
+                actual.locked_by == sg::RouteInstanceId::none && !actual.blocked && !actual.local && !actual.run_through;
+            if (view.actual == ec::TurnoutPosition::fault) out.panel_fault = true;
+            out.turnouts.push_back(std::move(view));
+        }
+
+        for (const auto& glyph : station_layout.signals) {
+            const auto signal_id = in.signal(station.name + ":" + glyph.name);
+            const bool bound = signal_id != sg::SignalId::none && sg::ix(signal_id) < state.signals.size();
+            const auto* signal_state = bound ? &state.signals[sg::ix(signal_id)] : nullptr;
+            if (signal_state && signal_state->fault != sg::LampFault::none) out.panel_fault = true;
+            const auto aspect = signal_state ? signal_state->shown : sg::Aspect::off;
+            ec::SignalAspect shown = ec::SignalAspect::unknown;
+            switch (aspect) {
+            case sg::Aspect::yellow:
+            case sg::Aspect::two_yellow:
+            case sg::Aspect::two_yellow_flashing:
+            case sg::Aspect::yellow_flashing:
+            case sg::Aspect::yellow_white:
+            case sg::Aspect::two_yellow_white:
+            case sg::Aspect::two_yellow_flashing_white: shown = ec::SignalAspect::yellow; break;
+            case sg::Aspect::green:
+            case sg::Aspect::green_white: shown = ec::SignalAspect::green; break;
+            case sg::Aspect::white:
+            case sg::Aspect::invitation: shown = ec::SignalAspect::white; break;
+            case sg::Aspect::off:
+            case sg::Aspect::blue: shown = ec::SignalAspect::dark; break;
+            default: shown = ec::SignalAspect::red; break;
+            }
+            if (!bound) shown = ec::SignalAspect::unknown;
+            const auto p = point(glyph.at);
+            ec::SignalView view;
+            view.id = glyph.name; view.label = glyph.name; view.aspect = shown;
+            view.x = p.x; view.y = p.y;
+            if (bound) for (const auto route_id : station.routes) {
+                const auto& route = in.at(route_id);
+                if (route.start == signal_id) view.selectable_as_start = true;
+                if (route.end_signal == signal_id) view.selectable_as_end = true;
+            }
+            out.signals.push_back(std::move(view));
+        }
+
+        for (const auto route_id : station.routes) {
+            const auto& route = in.at(route_id);
+            ec::RouteCandidate candidate;
+            candidate.id = std::to_string(sg::ix(route_id));
+            candidate.label = route.name;
+            candidate.start_signal = route.start != sg::SignalId::none ? in.at(route.start).name : std::string{};
+            if (route.end_signal != sg::SignalId::none) candidate.end_signal = in.at(route.end_signal).name;
+            else {
+                const auto end_section = route.destination != sg::SectionId::none ? route.destination : route.beyond;
+                if (end_section != sg::SectionId::none) candidate.end_signal = in.at(end_section).name;
+                else if (route.next_signal != sg::SignalId::none) candidate.end_signal = in.at(route.next_signal).name;
+            }
+            candidate.kind = route.kind == sg::RouteKind::shunting ? ec::RouteKind::shunting
+                : route.cls == sg::RouteClass::departure ? ec::RouteKind::departure : ec::RouteKind::arrival;
+            for (const auto& setting : route.switches) {
+                if (setting.sw == sg::SwitchId::none) continue;
+                candidate.turnouts.push_back({std::to_string(sg::ix(setting.sw)),
+                    setting.minus ? ec::TurnoutPosition::minus : ec::TurnoutPosition::plus});
+            }
+            for (const auto section : route.sections) {
+                if (section == sg::SectionId::none) continue;
+                candidate.track_circuits.push_back(std::to_string(sg::ix(section)));
+            }
+            if (!route.dead_end) {
+                if (!route.sections.empty()) {
+                    const auto middle = route.sections.size() / 2;
+                    candidate.occupancy_lamp_circuits.push_back(std::to_string(sg::ix(route.sections[middle])));
+                    if (middle + 1 < route.sections.size())
+                        candidate.occupancy_lamp_circuits.push_back(std::to_string(sg::ix(route.sections[middle + 1])));
+                    else if (route.destination != sg::SectionId::none && route.destination != route.sections[middle])
+                        candidate.occupancy_lamp_circuits.push_back(std::to_string(sg::ix(route.destination)));
+                    else if (route.beyond != sg::SectionId::none && route.beyond != route.sections[middle])
+                        candidate.occupancy_lamp_circuits.push_back(std::to_string(sg::ix(route.beyond)));
+                }
+                while (candidate.occupancy_lamp_circuits.size() < 2)
+                    candidate.occupancy_lamp_circuits.emplace_back();
+            } else if (!route.sections.empty()) {
+                candidate.occupancy_lamp_circuits.push_back(std::to_string(sg::ix(route.sections[route.sections.size() / 2])));
+            }
+            for (const auto& active : state.routes) {
+                if (active.route == route_id && active.phase != sg::Phase::ended && active.phase != sg::Phase::refused) {
+                    candidate.locked = true;
+                    if (out.locked_route_id.empty()) out.locked_route_id = candidate.id;
+                }
+            }
+            sg::SetRoute ask;
+            ask.start = route.start;
+            ask.kind = route.kind;
+            ask.route = route_id;
+            if (route.cls == sg::RouteClass::departure) ask.end.section = route.beyond;
+            else if (route.behind_signal || route.destination == sg::SectionId::none)
+                ask.end.signal = route.end_signal != sg::SignalId::none ? route.end_signal : route.next_signal;
+            else ask.end.section = route.destination;
+            if (ask.end.signal == sg::SignalId::none && ask.end.section == sg::SectionId::none)
+                ask.end.section = route.beyond;
+            const auto preview = host.world().preview(ask);
+            const bool permitted = preview.route == route_id && preview.reasons.empty();
+            candidate.conflicts_clear = permitted;
+            candidate.ec_dependencies_ok = permitted;
+            const bool ab_required = route.cls == sg::RouteClass::departure && route.stretch != sg::StretchId::none &&
+                sg::ix(route.stretch) < in.stretches.size() &&
+                route.stretch_track < in.at(route.stretch).tracks.size() &&
+                in.at(route.stretch).tracks[route.stretch_track].block_system == sg::StretchBlockSystem::automatic;
+            candidate.ab_permission = !ab_required ? ec::AbPermission::not_required
+                : permitted ? ec::AbPermission::permitted : ec::AbPermission::unknown;
+            out.routes.push_back(std::move(candidate));
+        }
+        return out;
+    }
+
+    void ec_window() {
+        auto* host = s_.signalling_route();
+        std::vector<std::string> station_names;
+        ec::StationSnapshot snapshot;
+        if (host) {
+            const auto& stations = host->line().infra->stations;
+            station_names.reserve(stations.size());
+            for (const auto& station : stations) station_names.push_back(station.name);
+            if (!stations.empty()) {
+                ec_station_index_ = std::clamp(ec_station_index_, 0, static_cast<int>(stations.size()) - 1);
+                if (ec_last_station_index_ != ec_station_index_) { ec_panel_state_ = {}; ec_last_station_index_ = ec_station_index_; }
+                snapshot = ec_station_snapshot(*host, static_cast<std::size_t>(ec_station_index_));
+            }
+        }
+        ec::draw_psb2_panel(ec_panel_state_, snapshot, &ec_panel_open_, &station_names, &ec_station_index_);
+        if (ec_last_station_index_ != ec_station_index_) { ec_panel_state_ = {}; ec_last_station_index_ = ec_station_index_; }
+        if (!host) return;
+        const auto commands = ec_panel_state_.commands;
+        for (const auto& command : commands) {
+            const auto id = static_cast<std::uint32_t>(std::strtoul(command.object_id.c_str(), nullptr, 10));
+            std::string answer;
+            switch (command.kind) {
+            case ec::PanelCommandKind::request_route: answer = host->request_route(id); break;
+            case ec::PanelCommandKind::cancel_route: answer = host->cancel_route(id); break;
+            case ec::PanelCommandKind::throw_turnout_plus: answer = host->throw_switch(id, false); break;
+            case ec::PanelCommandKind::throw_turnout_minus: answer = host->throw_switch(id, true); break;
+            case ec::PanelCommandKind::artificial_release: answer = tr("Штучне розмикання потребує окремого відповідального підтвердження."); break;
+            case ec::PanelCommandKind::nab_control: {
+                const auto first = command.object_id.find(':');
+                const auto second = first == std::string::npos ? first : command.object_id.find(':', first + 1);
+                if (first == std::string::npos || second == std::string::npos) {
+                    answer = tr("Некоректна прив'язка НАБ.");
+                } else {
+                    const auto stretch = command.object_id.substr(0, first);
+                    const auto track = command.object_id.substr(first + 1, second - first - 1);
+                    const auto station = command.object_id.substr(second + 1);
+                    answer = host->command({"signalling", "nab", stretch, track, station, std::to_string(command.nab_action)});
+                }
+                break;
+            }
+            }
+            if (!answer.empty()) log(answer);
+        }
+    }
+
     void block_directions_tab() {
         auto* host = s_.signalling_route();
         if (!host) {
@@ -3993,6 +4350,10 @@ private:
     std::map<std::uint32_t, std::uint32_t> crossing_tracks_;
     std::uint32_t selected_crossing_uid_ = 0;
     bool ponab_window_open_ = false;
+    bool ec_panel_open_ = false;
+    int ec_station_index_ = 0;
+    int ec_last_station_index_ = -1;
+    ec::PanelState ec_panel_state_;
     double retarder_sent_at_ = -1.0;
     std::map<std::uint32_t, std::string> names_; // signal object -> its name
     std::deque<std::string> log_;
