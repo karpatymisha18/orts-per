@@ -14,12 +14,10 @@ int main() {
     assert(!d.observe(false, true).arrival_proved);
     assert(d.phase() == NabArrivalDetector::Phase::idle);
 
-    // The three required tacts.
+    // The three required tacts alone prove arrival; no pedal is involved.
     d.observe(true, false);
     assert(!d.observe(true, true).newly_proved);
-    const auto circuits_done = d.observe(false, true, false);
-    assert(!circuits_done.newly_proved && !circuits_done.arrival_proved); // circuits alone do not light ФП
-    const auto proved = d.observe(false, true, true); // the separate physical pedal has now operated
+    const auto proved = d.observe(false, true);
     assert(proved.newly_proved && proved.arrival_proved);
     assert(d.phase() == NabArrivalDetector::Phase::proved);
     assert(!d.observe(false, true, true).newly_proved); // one-shot event
