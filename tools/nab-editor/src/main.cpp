@@ -288,12 +288,11 @@ struct NabEditorApp {
                 if (found == database.nab_directions.end()) return false;
                 return !found->entry_signal.empty() && !found->exit_signal.empty() &&
                        found->first_circuit != 0xFFFFFFFFu && found->second_circuit != 0xFFFFFFFFu &&
-                       found->first_circuit != found->second_circuit &&
-                       found->arrival_pedal != 0xFFFFFFFFu;
+                       found->first_circuit != found->second_circuit;
             };
             if (!check_direction(block.station_a, block.station_b) ||
                 !check_direction(block.station_b, block.station_a)) {
-                error = "НАБ не збережено: для обох напрямків потрібні вхідний/вихідний сигнали, два різні рейкові кола та педаль прибуття.";
+                error = "НАБ не збережено: для обох напрямків потрібні вхідний/вихідний сигнали та два різні рейкові кола.";
                 return false;
             }
         }
@@ -829,8 +828,7 @@ struct NabEditorApp {
             static char editor_key[2][512]{};
             static std::uint32_t first[2]{0xFFFFFFFFu, 0xFFFFFFFFu};
             static std::uint32_t second[2]{0xFFFFFFFFu, 0xFFFFFFFFu};
-            static std::uint32_t pedal[2]{0xFFFFFFFFu, 0xFFFFFFFFu};
-            if (ImGui::BeginTable("nab_direction_settings", 7,
+            if (ImGui::BeginTable("nab_direction_settings", 6,
                     ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable |
                     ImGuiTableFlags_ScrollX | ImGuiTableFlags_SizingStretchProp)) {
                 ImGui::TableSetupColumn("Напрямок", ImGuiTableColumnFlags_WidthStretch, 1.2f);
@@ -838,7 +836,6 @@ struct NabEditorApp {
                 ImGui::TableSetupColumn("Вихідний сигнал", ImGuiTableColumnFlags_WidthStretch, 1.0f);
                 ImGui::TableSetupColumn("1ІД · ID кола", ImGuiTableColumnFlags_WidthFixed, 112.0f);
                 ImGui::TableSetupColumn("2ІД · ID кола", ImGuiTableColumnFlags_WidthFixed, 112.0f);
-                ImGui::TableSetupColumn("Педаль · ID", ImGuiTableColumnFlags_WidthFixed, 112.0f);
                 ImGui::TableSetupColumn("Стан", ImGuiTableColumnFlags_WidthFixed, 112.0f);
                 ImGui::TableHeadersRow();
                 for (std::size_t d = 0; d < 2; ++d) {
@@ -851,7 +848,6 @@ struct NabEditorApp {
                         std::snprintf(exit_signal[d], sizeof(exit_signal[d]), "%s", config.exit_signal.c_str());
                         first[d] = config.first_circuit;
                         second[d] = config.second_circuit;
-                        pedal[d] = config.arrival_pedal;
                     }
                     bool edited = false;
                     ImGui::PushID(static_cast<int>(d));
@@ -872,20 +868,16 @@ struct NabEditorApp {
                     ImGui::SetNextItemWidth(-1.0f);
                     edited |= ImGui::InputScalar("##second", ImGuiDataType_U32, &second[d], nullptr, nullptr, "%08X");
                     ImGui::TableNextColumn();
-                    ImGui::SetNextItemWidth(-1.0f);
-                    edited |= ImGui::InputScalar("##pedal", ImGuiDataType_U32, &pedal[d], nullptr, nullptr, "%08X");
-                    ImGui::TableNextColumn();
                     if (edited) {
                         config.entry_signal = entry[d];
                         config.exit_signal = exit_signal[d];
                         config.first_circuit = first[d];
                         config.second_circuit = second[d];
-                        config.arrival_pedal = pedal[d];
                         changed = true;
                     }
                     const bool valid = !config.entry_signal.empty() && !config.exit_signal.empty() &&
                         config.first_circuit != 0xFFFFFFFFu && config.second_circuit != 0xFFFFFFFFu &&
-                        config.first_circuit != config.second_circuit && config.arrival_pedal != 0xFFFFFFFFu;
+                        config.first_circuit != config.second_circuit;
                     ImGui::TextColored(valid ? ImVec4(0.35f, 0.85f, 0.48f, 1.0f)
                                               : ImVec4(1.0f, 0.68f, 0.25f, 1.0f),
                                        valid ? "Заповнено" : "Не повністю");
@@ -893,7 +885,7 @@ struct NabEditorApp {
                 }
                 ImGui::EndTable();
             }
-            ImGui::TextWrapped("ID вводяться у шістнадцятковому форматі (TrItem ID з TDB); FFFFFFFF — об'єкт не задано. Для збереження НАБ мають бути заповнені обидва напрямки.");
+            ImGui::TextWrapped("ID вводяться у шістнадцятковому форматі (TrItem ID з TDB); FFFFFFFF — об'єкт не задано. Для ФП використовується послідовність 1ІД → 1ІД+2ІД → тільки 2ІД. Педаль не потрібна; заповніть обидва напрямки.");
         }
         ImGui::Text("Легенда: зелений — АБ за маршрутом; синій — примусово АБ; жовтий — НАБ; * — ручне налаштування.");
         ImGui::Text("Після збереження перезапустіть сервер або перебудуйте лінію, щоб застосувати зміни.");
