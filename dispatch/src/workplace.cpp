@@ -2558,15 +2558,12 @@ struct Workplace::Impl {
                     if (entry.station != station || entry.kind != sg::SignalKind::entry) continue;
                     has_entry_signal = true;
                     const char* arrival_name = entry.dir > 0 ? "НДП · Дача прибуття" : "ЧДП · Дача прибуття";
-                    const bool can_arrive = signal_state.arrival_pedal_seen && signal_state.arrival_proved &&
+                    const bool can_arrive = signal_state.arrival_proved &&
                                             signal_state.shown == sg::Aspect::red && can_control;
                     ImGui::SeparatorText(tr("Підтвердження прибуття"));
                     ImGui::Text("%s · %s", entry.name.c_str(), entry.dir > 0 ? "непарний напрямок" : "парний напрямок");
                     const char* arrival_lamp = entry.dir > 0 ? "НП" : "ЧП";
                     directional_lamp(arrival_lamp, signal_state.arrival_proved, white);
-                    ImGui::SameLine();
-                    ImGui::TextColored(signal_state.arrival_pedal_seen ? white : dim, "%s ПЕДАЛЬ",
-                                       signal_state.arrival_pedal_seen ? "●" : "○");
                     ImGui::SameLine();
                     ImGui::TextColored(signal_state.arrival_proved ? white : dim, "%s ФП",
                                        signal_state.arrival_proved ? "●" : "○");
@@ -2585,8 +2582,7 @@ struct Workplace::Impl {
                         desk->perform("desk.nab-arrival:" + entry.key);
                     ImGui::EndDisabled();
                     if (!can_arrive)
-                        ImGui::TextDisabled("%s", !signal_state.arrival_pedal_seen ? tr("Очікується контроль педалі НП/ЧП")
-                            : !signal_state.arrival_proved ? tr("Очікується підтвердження ФП за двома рейковими колами")
+                        ImGui::TextDisabled("%s", !signal_state.arrival_proved ? tr("Очікується підтвердження фактичного прибуття (ФП)")
                             : signal_state.shown != sg::Aspect::red ? tr("Вхідний світлофор має бути закритий")
                             : !can_control ? tr("Немає права керування перегоном") : tr("Дія недоступна"));
                     const bool can_artificial = !signal_state.arrival_proved &&
