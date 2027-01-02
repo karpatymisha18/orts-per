@@ -99,8 +99,8 @@ struct SignalState {
     Aspect shown = Aspect::red;
     bool blocked = false;
     LampFault fault = LampFault::none;
-    bool arrival_pedal_seen = false; // НП/ЧП: the physical arrival pedal has been passed
-    bool arrival_proved = false; // ФП: circuits' three-tact sequence AND the pedal
+    bool arrival_pedal_seen = false; // legacy snapshot field; no longer gates arrival
+    bool arrival_proved = false; // ФП: the three-tact 1ІД/2ІД sequence or responsible artificial proving
     friend bool operator==(const SignalState&, const SignalState&) = default;
 };
 
