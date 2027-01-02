@@ -1424,6 +1424,7 @@ std::span<const TextPair> signalling_texts() {
         {"the station is not an end of this stretch", "станция не является концом этого перегона"},
         {"НАБ command %u at %s, %s track %s", "команда НАБ %u на станции %s, путь %s колеи %s"},
         {"НАБ command sent to the interlocking", "команда НАБ передана в систему блокировки"},
+        {"НАБ: ФП proved at %s after the 1ІД/2ІД circuit sequence", "НАБ: ФП зафиксировано на светофоре %s по последовательности рельсовых цепей 1ІД/2ІД"},
         {"НАБ: ДП at %s acknowledges the complete arrival from %s on track %s; ФП and arrival lamps reset", "НАБ: ДП на станции %s подтверждает полное прибытие со станции %s по пути %s; ФП и лампы прибытия сброшены"},
         {"НАБ: arrival acknowledgement received from %s on track %s", "НАБ: получено подтверждение прибытия от станции %s по пути %s"},
         {"entry signal %s is not closed", "входной светофор %s не закрыт"},
