@@ -906,6 +906,18 @@ void World::Impl::conditions(const Command& command, std::vector<Reason>& reason
                     reasons.push_back(reason(ReasonCode::not_built));
                     return;
                 }
+                const auto behind = in.at(c.entry).behind;
+                if (behind == SectionId::none || ix(behind) >= in.sections.size()) {
+                    reasons.push_back(reason(ReasonCode::not_built));
+                    return;
+                }
+                const auto& block_section = in.at(behind);
+                if (block_section.stretch == StretchId::none || ix(block_section.stretch) >= in.stretches.size() ||
+                    block_section.stretch_track >= in.at(block_section.stretch).tracks.size() ||
+                    in.at(block_section.stretch).tracks[block_section.stretch_track].block_system != StretchBlockSystem::semi_automatic) {
+                    reasons.push_back(reason(ReasonCode::not_built));
+                    return;
+                }
                 const auto& signal = st.signals[ix(c.entry)];
                 const auto* route = st.from_signal(in, c.entry);
                 const bool closed = signal.shown == Aspect::red && (!route || !route->signal_open);
