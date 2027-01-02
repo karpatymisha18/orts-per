@@ -233,18 +233,8 @@ void World::Impl::field(const Field& f) {
         s.occupancy = occupancy[i];
         touch(static_cast<SectionId>(i));
     }
-    // The arrival pedal is a separate physical event. It is latched until НДП/ЧДП;
-    // train disappearance or circuit release never substitutes for it.
-    for (const auto entry : f.pedal_passages) {
-        if (entry == SignalId::none || ix(entry) >= st.signals.size()) continue;
-        auto& signal = st.signals[ix(entry)];
-        if (!signal.arrival_pedal_seen) {
-            signal.arrival_pedal_seen = true;
-            touch(entry);
-            say(JournalKind::event, in.at(entry).station, trf("НАБ: arrival pedal at %s operated", in.at(entry).name.c_str()));
-        }
-    }
-    // ФП is proved only by 1ІД → overlap with 2ІД → 1ІД clear AND the pedal.
+    // ФП is proved by the three-tact sequence: 1ІД occupied, overlap with 2ІД,
+    // then 1ІД clear while 2ІД remains occupied. No arrival pedal is required.
     // An unknown circuit breaks an in-progress sequence; it never fabricates proof.
     for (std::size_t i = 0; i < nab_sections.size(); ++i) {
         const auto [first, second] = nab_sections[i];
@@ -257,16 +247,13 @@ void World::Impl::field(const Field& f) {
             nab_detectors[i].reset();
             continue;
         }
-        // Once the three-tact circuit sequence is complete, a later unknown
-        // sample cannot erase that physical proof while it waits for the pedal.
         const auto update = nab_detectors[i].observe(first_occupancy == Occupancy::occupied,
-                                                      second_occupancy == Occupancy::occupied,
-                                                      st.signals[i].arrival_pedal_seen);
+                                                      second_occupancy == Occupancy::occupied);
         if (update.arrival_proved && !st.signals[i].arrival_proved) {
             st.signals[i].arrival_proved = true;
             touch(static_cast<SignalId>(i));
             say(JournalKind::event, in.at(static_cast<SignalId>(i)).station,
-                trf("НАБ: ФП proved at %s after the circuit sequence and arrival pedal", in.at(static_cast<SignalId>(i)).name.c_str()));
+                trf("НАБ: ФП proved at %s after the 1ІД/2ІД circuit sequence", in.at(static_cast<SignalId>(i)).name.c_str()));
         }
     }
     if (marks != st.trains) {
